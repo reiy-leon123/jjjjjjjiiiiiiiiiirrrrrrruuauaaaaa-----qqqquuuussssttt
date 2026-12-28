@@ -1,8 +1,20 @@
 "use client";
 
-import { type Application, Assets, Graphics, type Texture } from "pixi.js";
+import {
+  type Application,
+  Assets,
+  Graphics,
+  Rectangle,
+  Texture,
+} from "pixi.js";
 import type { CharacterGender, JlptLevel } from "@/db/schema";
-import { JLPT_STAGE_PALETTES, type StagePalette } from "@/lib/assets";
+import {
+  type FrameRect,
+  getMvBattlerMotionRects,
+  isAnimatedBattlerSheet,
+  JLPT_STAGE_PALETTES,
+  type StagePalette,
+} from "@/lib/assets";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
 
 export interface LoadedPlayerFrames {
@@ -13,10 +25,18 @@ export interface LoadedPlayerFrames {
   jump: Texture[];
 }
 
+export interface LoadedMonsterFrames {
+  idle: Texture[];
+  attack: Texture[];
+  hurt: Texture[];
+  dead: Texture[];
+  isAnimated: boolean;
+}
+
 export interface LoadedGameAssets {
   playerFrames: LoadedPlayerFrames;
-  monsterTextures: Texture[];
-  bossTexture: Texture;
+  monsterFrames: LoadedMonsterFrames[];
+  bossFrames: LoadedMonsterFrames;
   parallaxTextures: {
     far: Texture;
     mid: Texture;
@@ -374,6 +394,44 @@ const ZONE_MONSTER_COLORS: Record<JlptLevel, Array<[number, number]>> = {
   ],
 };
 
+function buildMonsterFrames(
+  baseTex: Texture,
+  trackSliced: (t: Texture) => Texture,
+): LoadedMonsterFrames {
+  if (!isAnimatedBattlerSheet(baseTex.width, baseTex.height)) {
+    return {
+      idle: [baseTex],
+      attack: [baseTex],
+      hurt: [baseTex],
+      dead: [baseTex],
+      isAnimated: false,
+    };
+  }
+
+  const rects = getMvBattlerMotionRects(baseTex.width, baseTex.height);
+  const toSubTexture = (r: FrameRect): Texture =>
+    trackSliced(
+      new Texture({
+        source: baseTex.source,
+        frame: new Rectangle(r.x, r.y, r.width, r.height),
+      }),
+    );
+
+  const idleBase = rects.idle.map(toSubTexture);
+  const idle =
+    idleBase.length === 3 && idleBase[0] && idleBase[1] && idleBase[2]
+      ? [idleBase[0], idleBase[1], idleBase[2], idleBase[1]]
+      : idleBase;
+
+  return {
+    idle,
+    attack: rects.attack.map(toSubTexture),
+    hurt: rects.hurt.map(toSubTexture),
+    dead: rects.dead.map(toSubTexture),
+    isAnimated: true,
+  };
+}
+
 export async function loadGameAssets(
   app: Application,
   gender: CharacterGender,
@@ -382,8 +440,13 @@ export async function loadGameAssets(
 ): Promise<LoadedGameAssets> {
   const palette = JLPT_STAGE_PALETTES[jlptLevel];
   const generatedTextures: Texture[] = [];
+  const slicedTextures: Texture[] = [];
   const track = (t: Texture): Texture => {
     generatedTextures.push(t);
+    return t;
+  };
+  const trackSliced = (t: Texture): Texture => {
+    slicedTextures.push(t);
     return t;
   };
 
@@ -404,7 +467,7 @@ export async function loadGameAssets(
   const hurt = hurtRaw.length > 0 ? hurtRaw : idle;
   const jump = jumpRaw.length > 0 ? jumpRaw : run;
 
-  const monsterTextures =
+  const monsterBaseTextures =
     monsterRaw.length > 0
       ? monsterRaw
       : (ZONE_MONSTER_COLORS[jlptLevel] ?? ZONE_MONSTER_COLORS.N5).map(
@@ -413,12 +476,16 @@ export async function loadGameAssets(
               createProceduralMonsterTexture(app, accent, secondary, idx % 3),
             ),
         );
+  const monsterFrames = monsterBaseTextures.map((tex) =>
+    buildMonsterFrames(tex, trackSliced),
+  );
 
   const bossLoaded = manifest.boss
     ? await safeLoadTexture(manifest.boss)
     : null;
-  const bossTexture =
+  const bossBaseTexture =
     bossLoaded ?? track(createProceduralBossTexture(app, jlptLevel));
+  const bossFrames = buildMonsterFrames(bossBaseTexture, trackSliced);
 
   const [farLoaded, midLoaded, groundLoaded] = await Promise.all([
     manifest.backgrounds.far
@@ -443,12 +510,17 @@ export async function loadGameAssets(
 
   return {
     playerFrames: { idle, run, attack, hurt, jump },
-    monsterTextures,
-    bossTexture,
+    monsterFrames,
+    bossFrames,
     parallaxTextures,
     toriiTexture,
     shrineTexture,
     disposeGenerated: () => {
+      for (const tex of slicedTextures) {
+        if (!tex.destroyed) {
+          tex.destroy(false);
+        }
+      }
       for (const tex of generatedTextures) {
         if (!tex.destroyed) {
           tex.destroy(true);

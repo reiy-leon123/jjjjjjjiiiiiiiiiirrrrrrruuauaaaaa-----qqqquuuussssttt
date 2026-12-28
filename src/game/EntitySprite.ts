@@ -4,13 +4,15 @@ import {
   AnimatedSprite,
   Container,
   Graphics,
-  Sprite,
   Text,
   type Texture,
 } from "pixi.js";
-import type { LoadedPlayerFrames } from "./AssetLoader";
+import type { CharacterGender } from "@/db/schema";
+import { PLAYER_ANIM_FRAMING, type PlayerSpriteState } from "@/lib/assets";
+import type { LoadedMonsterFrames, LoadedPlayerFrames } from "./AssetLoader";
 
-export type PlayerAnimState = "idle" | "run" | "attack" | "hurt" | "jump";
+export type PlayerAnimState = PlayerSpriteState;
+export type MonsterAnimState = "idle" | "attack" | "hurt" | "dead";
 
 function computeScaleToHeight(texture: Texture, targetHeight: number): number {
   const h = Math.max(1, texture.height);
@@ -22,10 +24,12 @@ export class PlayerEntity {
   private readonly sprite: AnimatedSprite;
   private readonly shadow: Graphics;
   private readonly frames: LoadedPlayerFrames;
+  private readonly gender: CharacterGender;
   private state: PlayerAnimState = "run";
   private baseX = 140;
   private baseY = 240;
   private targetHeight = 152;
+  private footOffsetY = 0;
   private timer = 0;
   private actionTimer = 0;
   private lungeTimer = 0;
@@ -33,8 +37,9 @@ export class PlayerEntity {
   private jumpTimer = 0;
   private flashColor = 0xffffff;
 
-  constructor(frames: LoadedPlayerFrames) {
+  constructor(frames: LoadedPlayerFrames, gender: CharacterGender = "male") {
     this.frames = frames;
+    this.gender = gender;
 
     this.shadow = new Graphics();
     this.shadow.ellipse(0, 0, 34, 8).fill({ color: 0x000000, alpha: 0.42 });
@@ -64,8 +69,13 @@ export class PlayerEntity {
   private applyScale(): void {
     const tex = this.sprite.textures[0] as Texture | undefined;
     if (!tex) return;
-    const scale = computeScaleToHeight(tex, this.targetHeight);
+    const framing = PLAYER_ANIM_FRAMING[this.gender][this.state];
+    const scale =
+      computeScaleToHeight(tex, this.targetHeight) * framing.scaleFactor;
     this.sprite.scale.set(scale, scale);
+    // Hanya terapkan kompensasi celah bawah pada sprite beresolusi penuh (bukan fallback prosedural kecil)
+    this.footOffsetY =
+      tex.height >= 256 ? framing.bottomGapRatio * tex.height * scale : 0;
   }
 
   public setState(next: PlayerAnimState): void {
@@ -157,7 +167,7 @@ export class PlayerEntity {
 
     this.container.x = this.baseX + offsetX;
     this.container.y = this.baseY;
-    this.sprite.y = offsetY;
+    this.sprite.y = offsetY + this.footOffsetY;
     this.sprite.rotation = rotation;
     this.shadow.scale.set(1 + offsetY / 260, 1);
   }
@@ -166,12 +176,15 @@ export class PlayerEntity {
 export class MonsterEntity {
   public readonly container = new Container();
   private readonly aura: Graphics;
-  private readonly sprite: Sprite;
+  private readonly sprite: AnimatedSprite;
   private readonly shadow: Graphics;
-  private readonly textures: Texture[];
-  private readonly bossTexture: Texture;
+  private readonly monsterSets: LoadedMonsterFrames[];
+  private readonly bossSet: LoadedMonsterFrames;
+  private currentSet: LoadedMonsterFrames;
+  private animState: MonsterAnimState = "idle";
   private isBoss = false;
   private visible = false;
+  private actionTimer = 0;
   private defeatTimer = 0;
   private lungeTimer = 0;
   private flashTimer = 0;
@@ -182,9 +195,13 @@ export class MonsterEntity {
   private targetHeight = 132;
   private stageWidth = 760;
 
-  constructor(textures: Texture[], bossTexture: Texture) {
-    this.textures = textures;
-    this.bossTexture = bossTexture;
+  constructor(
+    monsterSets: LoadedMonsterFrames[],
+    bossSet: LoadedMonsterFrames,
+  ) {
+    this.monsterSets = monsterSets;
+    this.bossSet = bossSet;
+    this.currentSet = monsterSets[0] ?? bossSet;
     this.shadow = new Graphics();
     this.shadow.ellipse(0, 0, 38, 8).fill({ color: 0x000000, alpha: 0.45 });
 
@@ -197,8 +214,10 @@ export class MonsterEntity {
     });
     this.aura.visible = false;
 
-    this.sprite = new Sprite(textures[0]);
+    this.sprite = new AnimatedSprite(this.currentSet.idle);
     this.sprite.anchor.set(0.5, 1);
+    this.sprite.animationSpeed = 0.11;
+    this.sprite.play();
     this.container.addChild(this.shadow, this.aura, this.sprite);
     this.container.visible = false;
   }
@@ -218,30 +237,52 @@ export class MonsterEntity {
   }
 
   private effectiveHeight(): number {
+    if (this.currentSet.isAnimated) {
+      return this.isBoss ? this.targetHeight * 1.8 : this.targetHeight * 1.28;
+    }
     return this.isBoss ? this.targetHeight * 1.5 : this.targetHeight;
   }
 
   private applyScale(): void {
-    if (!this.sprite.texture) return;
-    const scale = computeScaleToHeight(
-      this.sprite.texture,
-      this.effectiveHeight(),
-    );
+    const tex = this.sprite.textures[0] as Texture | undefined;
+    if (!tex) return;
+    const scale = computeScaleToHeight(tex, this.effectiveHeight());
     this.sprite.scale.set(scale, scale);
     this.shadow.scale.set(this.isBoss ? 1.55 : 1, 1);
   }
 
+  private setAnimState(next: MonsterAnimState, force = false): void {
+    if (!force && this.animState === next) return;
+    this.animState = next;
+    const frames = this.currentSet[next];
+    this.sprite.textures = frames;
+    this.sprite.loop = next === "idle";
+    this.sprite.animationSpeed =
+      next === "idle"
+        ? 0.11
+        : next === "attack"
+          ? 0.22
+          : next === "hurt"
+            ? 0.2
+            : 0.16;
+    this.applyScale();
+    if (frames.length > 1) {
+      this.sprite.gotoAndPlay(0);
+    } else {
+      this.sprite.gotoAndStop(0);
+    }
+  }
+
   public spawn(variantIndex: number, isBoss = false): void {
     this.isBoss = isBoss;
-    const tex = isBoss
-      ? this.bossTexture
-      : (this.textures[variantIndex % this.textures.length] ??
-        this.textures[0]);
-    if (tex) {
-      this.sprite.texture = tex;
-    }
+    this.currentSet = isBoss
+      ? this.bossSet
+      : (this.monsterSets[variantIndex % this.monsterSets.length] ??
+        this.monsterSets[0] ??
+        this.bossSet);
     this.aura.visible = isBoss;
     this.visible = true;
+    this.actionTimer = 0;
     this.defeatTimer = 0;
     this.lungeTimer = 0;
     this.flashTimer = 0;
@@ -250,40 +291,58 @@ export class MonsterEntity {
     this.container.visible = true;
     this.sprite.tint = 0xffffff;
     this.sprite.y = 0;
-    this.applyScale();
+    this.setAnimState("idle", true);
   }
 
   public hideImmediate(): void {
     this.visible = false;
     this.isBoss = false;
     this.aura.visible = false;
+    this.actionTimer = 0;
     this.defeatTimer = 0;
     this.container.visible = false;
   }
 
   public playHurt(isCritical: boolean): void {
+    this.setAnimState("hurt", true);
+    this.actionTimer = isCritical ? 0.42 : 0.34;
     this.flashTimer = isCritical ? 0.34 : 0.24;
   }
 
   public playAttack(): void {
+    this.setAnimState("attack", true);
+    this.actionTimer = 0.48;
     this.lungeTimer = 0.36;
   }
 
   public playDefeat(): void {
-    this.defeatTimer = this.isBoss ? 0.72 : 0.52;
+    this.setAnimState("dead", true);
+    this.actionTimer = 0;
+    this.defeatTimer = this.isBoss ? 0.85 : 0.65;
   }
 
   public update(deltaSec: number): void {
     if (!this.visible) return;
     this.timer += deltaSec;
 
+    if (this.defeatTimer <= 0 && this.actionTimer > 0) {
+      this.actionTimer -= deltaSec;
+      if (this.actionTimer <= 0 && this.animState !== "idle") {
+        this.setAnimState("idle");
+      }
+    }
+
     // Slide masuk dari kanan
     this.currentX +=
       (this.targetX - this.currentX) * Math.min(1, deltaSec * 6.5);
 
     let offsetX = 0;
-    const offsetY =
-      Math.sin(this.timer * (this.isBoss ? 2.4 : 3.1)) * (this.isBoss ? 5 : 4);
+    const offsetY = this.currentSet.isAnimated
+      ? this.animState === "dead"
+        ? 0
+        : Math.sin(this.timer * 2.6) * 2
+      : Math.sin(this.timer * (this.isBoss ? 2.4 : 3.1)) *
+        (this.isBoss ? 5 : 4);
 
     if (this.isBoss && this.defeatTimer <= 0) {
       const pulse = 0.94 + Math.sin(this.timer * 4.2) * 0.08;
@@ -309,16 +368,22 @@ export class MonsterEntity {
     }
 
     if (this.defeatTimer > 0) {
-      const total = this.isBoss ? 0.72 : 0.52;
+      const total = this.isBoss ? 0.85 : 0.65;
       this.defeatTimer -= deltaSec;
       const ratio = Math.max(0, this.defeatTimer / total);
-      this.container.alpha = ratio;
-      this.sprite.y = -(1 - ratio) * 28;
-      const baseScale = computeScaleToHeight(
-        this.sprite.texture,
-        this.effectiveHeight(),
-      );
-      this.sprite.scale.set(baseScale * (0.6 + ratio * 0.4));
+      if (this.currentSet.isAnimated) {
+        // Tahan pose tumbang sejenak sebelum memudar halus di lantai
+        this.container.alpha = ratio > 0.65 ? 1 : ratio / 0.65;
+        this.sprite.y = 0;
+      } else {
+        this.container.alpha = ratio;
+        this.sprite.y = -(1 - ratio) * 28;
+        const tex = this.sprite.textures[0] as Texture | undefined;
+        if (tex) {
+          const baseScale = computeScaleToHeight(tex, this.effectiveHeight());
+          this.sprite.scale.set(baseScale * (0.6 + ratio * 0.4));
+        }
+      }
       if (this.defeatTimer <= 0) {
         this.visible = false;
         this.isBoss = false;

@@ -47,3 +47,10 @@ test-results/
 Thumbs.db
 .idea/
 .vscode/
+
+# Raw monster asset packs (keep only optimized public/monsters/n5..n1/*.webp)
+public/monsters/*.zip
+public/monsters/*.crdownload
+public/monsters/aekashics/
+public/monsters/aekashics-animated/
+public/monsters/pipoya/

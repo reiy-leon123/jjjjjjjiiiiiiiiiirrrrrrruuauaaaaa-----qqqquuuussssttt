@@ -92,10 +92,10 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
       shrineSprite.anchor.set(0.5, 1);
       shrineSprite.visible = false;
 
-      const player = new PlayerEntity(assets.playerFrames);
+      const player = new PlayerEntity(assets.playerFrames, gender);
       const monster = new MonsterEntity(
-        assets.monsterTextures,
-        assets.bossTexture,
+        assets.monsterFrames,
+        assets.bossFrames,
       );
       const floatingText = new FloatingTextManager();
 

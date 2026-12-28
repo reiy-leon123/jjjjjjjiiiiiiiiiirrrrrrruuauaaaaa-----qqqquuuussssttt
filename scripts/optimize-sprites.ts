@@ -14,6 +14,7 @@ const TARGET_DIRS = [
   path.join(ROOT_DIR, "public", "monsters"),
 ];
 const PORTRAIT_NAMES = new Set(["male.png", "female.png"]);
+const IGNORED_DIRS = new Set(["aekashics", "aekashics-animated", "pipoya"]);
 const CONCURRENCY = 4;
 
 function collectPngFiles(dir: string): string[] {
@@ -22,6 +23,7 @@ function collectPngFiles(dir: string): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const abs = path.join(dir, entry.name);
     if (entry.isDirectory()) {
+      if (IGNORED_DIRS.has(entry.name.toLowerCase())) continue;
       results.push(...collectPngFiles(abs));
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".png")) {
       results.push(abs);
@@ -37,10 +39,23 @@ async function convertOne(pngPath: string): Promise<{
 }> {
   const baseName = path.basename(pngPath).toLowerCase();
   const isPortrait = PORTRAIT_NAMES.has(baseName);
+  const isZoneMonster = /[\\/]public[\\/]monsters[\\/]n[1-5][\\/]/i.test(
+    pngPath,
+  );
   const maxHeight = isPortrait ? 768 : 640;
-  const quality = isPortrait ? "92" : "90";
+  const quality = isZoneMonster ? "84" : isPortrait ? "92" : "90";
   const webpPath = pngPath.replace(/\.png$/i, ".webp");
   const beforeBytes = fs.statSync(pngPath).size;
+
+  // Untuk monster 9x6 di public/monsters/n5..n1/, crop otomatis 12 frame aktif -> 3x4 (<=768x1024)
+  const filterArgs = isZoneMonster
+    ? [
+        "-filter_complex",
+        "[0:v]split=4[s0][s1][s2][s3];[s0]crop=iw/3:ih/6:0:0[r0];[s1]crop=iw/3:ih/6:iw/3:0[r1];[s2]crop=iw/3:ih/6:0:ih*4/6[r2];[s3]crop=iw/3:ih/6:iw*2/3:ih*5/6[r3];[r0][r1][r2][r3]vstack=inputs=4,scale='if(gt(ih,1024),768,iw)':'if(gt(ih,1024),1024,ih)':flags=lanczos[out]",
+        "-map",
+        "[out]",
+      ]
+    : ["-vf", `scale=-2:'min(ih,${maxHeight})':flags=lanczos`];
 
   const proc = Bun.spawn(
     [
@@ -50,8 +65,7 @@ async function convertOne(pngPath: string): Promise<{
       "error",
       "-i",
       pngPath,
-      "-vf",
-      `scale=-2:'min(ih,${maxHeight})':flags=lanczos`,
+      ...filterArgs,
       "-pix_fmt",
       "yuva420p",
       "-c:v",
@@ -59,7 +73,7 @@ async function convertOne(pngPath: string): Promise<{
       "-quality",
       quality,
       "-compression_level",
-      "6",
+      "5",
       webpPath,
     ],
     { stdout: "pipe", stderr: "pipe" },

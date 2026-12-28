@@ -70,8 +70,6 @@ export const YUKI_SPRITE_FRAMES = {
     "/character/female/female_run2.webp",
     "/character/female/female_run3.webp",
     "/character/female/female_run4.webp",
-    "/character/female/female_run5.webp",
-    "/character/female/female_run6.webp",
   ],
   attack: [
     "/character/female/female_att1.webp",
@@ -88,6 +86,140 @@ export const YUKI_SPRITE_FRAMES = {
     "/character/female/female_jump2.webp",
   ],
 } as const;
+
+export type PlayerSpriteState = "idle" | "run" | "attack" | "hurt" | "jump";
+
+export interface SpriteStateFraming {
+  /** Faktor skala agar tinggi visual karakter konsisten antar-state */
+  scaleFactor: number;
+  /** Rasio celah transparan di bawah kaki terhadap tinggi kanvas frame */
+  bottomGapRatio: number;
+}
+
+/**
+ * Normalisasi skala & posisi kaki berdasarkan bounding box aktual sprite di public/character/.
+ * Mencegah karakter tiba-tiba membesar/mengecil atau melayang saat transisi idle <-> run <-> hurt.
+ */
+export const PLAYER_ANIM_FRAMING: Record<
+  CharacterGender,
+  Record<PlayerSpriteState, SpriteStateFraming>
+> = {
+  male: {
+    idle: { scaleFactor: 1.0, bottomGapRatio: 44 / 640 },
+    run: { scaleFactor: 1.0, bottomGapRatio: 49 / 640 },
+    attack: { scaleFactor: 1.1, bottomGapRatio: 71 / 640 },
+    hurt: { scaleFactor: 1.03, bottomGapRatio: 50 / 640 },
+    jump: { scaleFactor: 1.04, bottomGapRatio: 56 / 640 },
+  },
+  female: {
+    idle: { scaleFactor: 0.88, bottomGapRatio: 24 / 640 },
+    run: { scaleFactor: 1.0, bottomGapRatio: 56 / 640 },
+    attack: { scaleFactor: 1.04, bottomGapRatio: 56 / 640 },
+    hurt: { scaleFactor: 1.22, bottomGapRatio: 90 / 640 },
+    jump: { scaleFactor: 1.04, bottomGapRatio: 76 / 640 },
+  },
+};
+
+export const MV_BATTLER_COLS = 9;
+export const MV_BATTLER_ROWS = 6;
+export const COMPACT_BATTLER_COLS = 3;
+export const COMPACT_BATTLER_ROWS = 4;
+
+export interface FrameRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface MvBattlerMotionRects {
+  idle: FrameRect[];
+  attack: FrameRect[];
+  hurt: FrameRect[];
+  dead: FrameRect[];
+}
+
+/** Deteksi sprite sheet ringkas 3x4 (12 frame aktif: idle, attack, hurt, dead) */
+export function isCompactBattlerSheet(width: number, height: number): boolean {
+  if (width < 384 || height < 512) return false;
+  if (
+    width % COMPACT_BATTLER_COLS !== 0 ||
+    height % COMPACT_BATTLER_ROWS !== 0
+  ) {
+    return false;
+  }
+  const cellW = width / COMPACT_BATTLER_COLS;
+  const cellH = height / COMPACT_BATTLER_ROWS;
+  return Math.abs(cellW - cellH) <= 1;
+}
+
+/** Deteksi sprite sheet RPG Maker MV 9x6 (rasio 3:2, sel persegi, lebar minimal 576px) */
+export function isMvBattlerSheet(width: number, height: number): boolean {
+  if (width < 576 || height < 384) return false;
+  if (width % MV_BATTLER_COLS !== 0 || height % MV_BATTLER_ROWS !== 0) {
+    return false;
+  }
+  const cellW = width / MV_BATTLER_COLS;
+  const cellH = height / MV_BATTLER_ROWS;
+  return Math.abs(cellW - cellH) <= 1;
+}
+
+/** True jika tekstur adalah sheet monster animasi (3x4 ringkas atau 9x6 penuh RPG Maker MV) */
+export function isAnimatedBattlerSheet(width: number, height: number): boolean {
+  return (
+    isCompactBattlerSheet(width, height) || isMvBattlerSheet(width, height)
+  );
+}
+
+/**
+ * Mengembalikan koordinat frame idle, attack, hurt, dead:
+ * - Sheet ringkas 3x4: baris 0=idle, 1=attack, 2=hurt, 3=dead (kolom 0..2)
+ * - Sheet penuh 9x6  : idle(r0 c0..2), attack(r0 c3..5), hurt(r4 c0..2), dead(r5 c6..8)
+ */
+export function getMvBattlerMotionRects(
+  width: number,
+  height: number,
+): MvBattlerMotionRects {
+  if (isCompactBattlerSheet(width, height)) {
+    const cellW = Math.floor(width / COMPACT_BATTLER_COLS);
+    const cellH = Math.floor(height / COMPACT_BATTLER_ROWS);
+    const sliceCompactRow = (row: number): FrameRect[] =>
+      Array.from({ length: 3 }, (_, idx) => ({
+        x: idx * cellW,
+        y: row * cellH,
+        width: cellW,
+        height: cellH,
+      }));
+    return {
+      idle: sliceCompactRow(0),
+      attack: sliceCompactRow(1),
+      hurt: sliceCompactRow(2),
+      dead: sliceCompactRow(3),
+    };
+  }
+
+  const cellW = Math.floor(width / MV_BATTLER_COLS);
+  const cellH = Math.floor(height / MV_BATTLER_ROWS);
+
+  const sliceRow = (
+    row: number,
+    startCol: number,
+    count: number,
+  ): FrameRect[] =>
+    Array.from({ length: count }, (_, idx) => ({
+      x: (startCol + idx) * cellW,
+      y: row * cellH,
+      width: cellW,
+      height: cellH,
+    }));
+
+  return {
+    idle: sliceRow(0, 0, 3),
+    attack: sliceRow(0, 3, 3),
+    hurt: sliceRow(4, 0, 3),
+    dead: sliceRow(5, 6, 3),
+  };
+}
 
 export const JLPT_ZONE_META: Record<
   JlptLevel,

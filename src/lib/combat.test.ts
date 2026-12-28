@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
 import { JLPT_LEVELS } from "@/db/schema";
+import {
+  getMvBattlerMotionRects,
+  isAnimatedBattlerSheet,
+  isCompactBattlerSheet,
+  isMvBattlerSheet,
+  KENJI_SPRITE_FRAMES,
+  YUKI_SPRITE_FRAMES,
+} from "./assets";
 import {
   calculateCheckpointHeal,
   calculateCoinReward,
@@ -12,6 +22,7 @@ import {
   getQuestionTimeLimitSec,
   isBossCheckpointSegment,
 } from "./combat";
+import { resolveAdventureAssetManifest } from "./sprite-manifest";
 
 describe("calculatePlayerDamage", () => {
   test("menghitung damage normal dan batas Critical Hit >= 0.70", () => {
@@ -179,5 +190,123 @@ describe("Fase 4 Boss Battle & coin rewards", () => {
     expect(calculateCoinReward("shortcut", true, false)).toBe(25);
     expect(calculateCoinReward("boss", true, false)).toBe(0);
     expect(calculateCoinReward("boss", true, true)).toBe(100);
+  });
+});
+
+describe("Animated Monster Sheet (3x4 & 9x6) & Manifest", () => {
+  test("isCompactBattlerSheet dan isMvBattlerSheet mendeteksi grid valid dan menolak tekstur non-grid", () => {
+    expect(isCompactBattlerSheet(384, 512)).toBe(true);
+    expect(isCompactBattlerSheet(768, 1024)).toBe(true);
+    expect(isCompactBattlerSheet(512, 512)).toBe(false);
+    expect(isMvBattlerSheet(1152, 768)).toBe(true);
+    expect(isMvBattlerSheet(2304, 1536)).toBe(true);
+    expect(isMvBattlerSheet(4608, 3072)).toBe(true);
+    expect(isMvBattlerSheet(128, 132)).toBe(false);
+    expect(isAnimatedBattlerSheet(768, 1024)).toBe(true);
+    expect(isAnimatedBattlerSheet(2304, 1536)).toBe(true);
+    expect(isAnimatedBattlerSheet(512, 512)).toBe(false);
+  });
+
+  test("getMvBattlerMotionRects memotong idle, attack, hurt, dead untuk sheet 3x4 dan 9x6", () => {
+    const compact = getMvBattlerMotionRects(768, 1024);
+    expect(compact.idle).toEqual([
+      { x: 0, y: 0, width: 256, height: 256 },
+      { x: 256, y: 0, width: 256, height: 256 },
+      { x: 512, y: 0, width: 256, height: 256 },
+    ]);
+    expect(compact.attack[0]).toEqual({
+      x: 0,
+      y: 256,
+      width: 256,
+      height: 256,
+    });
+    expect(compact.hurt[0]).toEqual({
+      x: 0,
+      y: 512,
+      width: 256,
+      height: 256,
+    });
+    expect(compact.dead[2]).toEqual({
+      x: 512,
+      y: 768,
+      width: 256,
+      height: 256,
+    });
+
+    const fullMv = getMvBattlerMotionRects(2304, 1536);
+    expect(fullMv.attack[0]).toEqual({
+      x: 768,
+      y: 0,
+      width: 256,
+      height: 256,
+    });
+    expect(fullMv.hurt[0]).toEqual({
+      x: 0,
+      y: 1024,
+      width: 256,
+      height: 256,
+    });
+    expect(fullMv.dead[2]).toEqual({
+      x: 2048,
+      y: 1280,
+      width: 256,
+      height: 256,
+    });
+  });
+
+  test("resolveAdventureAssetManifest memuat 3 monster terurut + 1 boss WebP di setiap zona N5-N1", () => {
+    const publicDir = path.join(process.cwd(), "public");
+    for (const jlpt of JLPT_LEVELS) {
+      const manifest = resolveAdventureAssetManifest("male", jlpt);
+      expect(manifest.monsters.length).toBe(3);
+      expect(manifest.boss).toBeTruthy();
+
+      for (let i = 0; i < manifest.monsters.length; i++) {
+        const rel = manifest.monsters[i];
+        expect(rel).toMatch(
+          new RegExp(`^/monsters/${jlpt.toLowerCase()}/0${i + 1}-.+\\.webp$`),
+        );
+        expect(fs.existsSync(path.join(publicDir, rel ?? ""))).toBe(true);
+      }
+
+      expect(manifest.boss).toMatch(
+        new RegExp(`^/monsters/${jlpt.toLowerCase()}/boss-.+\\.webp$`),
+      );
+      expect(fs.existsSync(path.join(publicDir, manifest.boss ?? ""))).toBe(
+        true,
+      );
+    }
+  });
+
+  test("resolveAdventureAssetManifest memuat seluruh frame Kenji dan Yuki sesuai assets.ts", () => {
+    const publicDir = path.join(process.cwd(), "public");
+    const pairs = [
+      ["male", KENJI_SPRITE_FRAMES] as const,
+      ["female", YUKI_SPRITE_FRAMES] as const,
+    ];
+
+    for (const [gender, expected] of pairs) {
+      const manifest = resolveAdventureAssetManifest(gender, "N5");
+      expect(manifest.character.portrait).toBe(
+        `/character/${gender}/${gender}.webp`,
+      );
+      expect(manifest.character.idle).toEqual([...expected.idle]);
+      expect(manifest.character.run).toEqual([...expected.run]);
+      expect(manifest.character.attack).toEqual([...expected.attack]);
+      expect(manifest.character.hurt).toEqual([...expected.hurt]);
+      expect(manifest.character.jump).toEqual([...expected.jump]);
+
+      const allPaths = [
+        manifest.character.portrait ?? "",
+        ...manifest.character.idle,
+        ...manifest.character.run,
+        ...manifest.character.attack,
+        ...manifest.character.hurt,
+        ...manifest.character.jump,
+      ];
+      for (const rel of allPaths) {
+        expect(fs.existsSync(path.join(publicDir, rel))).toBe(true);
+      }
+    }
   });
 });
