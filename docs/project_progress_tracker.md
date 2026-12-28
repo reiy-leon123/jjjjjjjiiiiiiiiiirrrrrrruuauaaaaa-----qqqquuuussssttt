@@ -3,7 +3,7 @@
 > **Instruksi untuk AI Agent (Antigravity):** Perbarui status `[ ]` menjadi `[x]` segera setelah setiap task selesai dan terverifikasi (`bun run check` / skill `jalankan-check`). Catat juga keputusan teknis penting di bagian *Notes* agar sesi berikutnya tidak mengulang pekerjaan.
 
 ## Status Global
-- **Fase Aktif:** Fase 1 Selesai -> Siap Masuk Fase 2 (Core Game Loop & Combat PixiJS v8)
+- **Fase Aktif:** Fase 2 Selesai -> Siap Masuk Fase 3 (Learning Dojo & Smart History)
 - **Terakhir Diperbarui:** 2026-12-28
 
 ---
@@ -27,12 +27,12 @@
 - [x] Verifikasi Build, Audit & Typecheck Fase 1 (`bun run check`)
 
 ## Fase 2: Core Game Loop & Combat (`docs/phase_2_core_game_loop_combat.md`)
-- [ ] Task 2.1: Setup PixiJS v8 + Zustand State Bridge
-- [ ] Task 2.2: Scene Jalan Lurus (*Parallax*) & Encounter Monster
-- [ ] Task 2.3: Sistem Combat (Kuis 4 Opsi, Timer, ATK/DEF/HP, Level Up)
-- [ ] Task 2.4: Mekanik Jalan Pintas (*Shortcut Gate*)
-- [ ] Task 2.5: Checkpoint, Auto-Save, Manual Save/Load & Respawn
-- [ ] Verifikasi Build, Audit & Typecheck Fase 2 (`bun run check`)
+- [x] Task 2.1: Setup PixiJS v8 + Zustand State Bridge
+- [x] Task 2.2: Scene Jalan Lurus (*Parallax*) & Encounter Monster
+- [x] Task 2.3: Sistem Combat (Kuis 4 Opsi, Timer, ATK/DEF/HP, Level Up)
+- [x] Task 2.4: Mekanik Jalan Pintas (*Shortcut Gate*)
+- [x] Task 2.5: Checkpoint, Auto-Save, Manual Save/Load & Respawn
+- [x] Verifikasi Build, Audit & Typecheck Fase 2 (`bun run check`)
 
 ## Fase 3: Learning Dojo & Smart History (`docs/phase_3_learning_dojo_smart_history.md`)
 - [ ] Task 3.1: Halaman Dojo (Hiragana, Katakana, Kanji + Trik Hafal Cepat)
@@ -62,3 +62,9 @@
   - Aset Kenji asli sudah tertata di `public/character/male/male.png` (serta frame `male_idle1..4`, `male_att1..4`, `male_hurt1..2`, `male_jump` yang siap dipakai Fase 2); terpusat di `src/lib/assets.ts` bersama fallback bersih untuk Yuki (`public/character/female/female.png`).
   - Database `aruji-quest.db` berisi 14 tabel (4 Better Auth + 10 domain) dan seed idempotent terverifikasi 2× (35 materi Dojo + 45 soal JLPT N5–N1).
   - Seluruh gerbang kualitas `bun run check` lulus (Biome 0 error/warning, `tsc --noEmit`, 11/11 `bun test`, 6/6 `audit:all`, `next build`). Ringkasan tersimpan di `.agents/HASIL.md`.
+- **2026-12-28 (Fase 2 — Selesai & Terverifikasi):**
+  - Dependensi terpasang: `pixi.js@8.24.0` (WebGPU dengan fallback otomatis WebGL), diisolasi di `src/game/` dan dimuat via `next/dynamic(..., { ssr: false })` dengan cleanup Strict Mode ketat.
+  - Seluruh sprite karakter `public/character/{male,female}/` dioptimasi ke WebP transparan via `scripts/optimize-sprites.ts` (`bun run assets:optimize`); `src/lib/sprite-manifest.ts` memindai otomatis frame `.webp`/`.png` terbaru (termasuk `run` Kenji/Yuki yang sedang diperbarui) tanpa hardcode jumlah frame dan bebas error 404.
+  - Monster & background parallax 3 lapis sementara dibuat prosedural per zona N5–N1 di `src/game/AssetLoader.ts` dengan auto-deteksi opsional untuk `public/monsters/` dan `public/backgrounds/`.
+  - Engine combat deterministik (`src/lib/combat.ts`), HMAC `challenge-token.ts`, dan 4 API route server-authoritative (`/api/adventure/question`, `/api/adventure/answer`, `/api/adventure/checkpoint`, `/api/saves`) terintegrasi dengan `useGameStore` (zero `correctIndex` sebelum dijawab), `AdventureHUD`, `QuizModal` tersemat di bawah kanvas, `ShortcutGateModal`, `CheckpointModal`, `GameOverModal`, `SaveLoadModal`, `HubClient`, dan `SaveSlotsPanel` di `/history`.
+  - Seluruh gerbang kualitas `bun run check` lulus (exit code `0`, 17/17 `bun test`, 6/6 `audit:all`, `next build`). Ringkasan tersimpan di `.agents/HASIL.md`.

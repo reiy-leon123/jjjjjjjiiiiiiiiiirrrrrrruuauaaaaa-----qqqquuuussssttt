@@ -10,6 +10,7 @@ import {
   History,
   LogOut,
   Play,
+  RotateCcw,
   ScrollText,
   Shield,
   Sparkles,
@@ -22,7 +23,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { Modal } from "@/components/ui/Modal";
-import type { Character, StageProgress } from "@/db/schema";
+import type { Character, JlptLevel, StageProgress } from "@/db/schema";
 import { CHARACTER_ASSETS, JLPT_ZONE_META } from "@/lib/assets";
 import { signOut } from "@/lib/auth-client";
 import type { DojoSummary } from "@/lib/character-service";
@@ -51,6 +52,10 @@ export function HubClient({
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const [restartTarget, setRestartTarget] = useState<JlptLevel | null>(null);
+  const [isRestarting, setIsRestarting] = useState(false);
+  const [restartError, setRestartError] = useState<string | null>(null);
 
   const profile = CHARACTER_ASSETS[character.gender];
   const expTarget = expToNextLevel(character.level);
@@ -84,6 +89,42 @@ export function HubClient({
       setLogoutError("Gagal keluar dari sesi. Silakan coba lagi.");
       isSubmittingRef.current = false;
       setIsLoggingOut(false);
+    }
+  }
+
+  async function handleConfirmRestart() {
+    if (isSubmittingRef.current || !restartTarget) return;
+    isSubmittingRef.current = true;
+    setIsRestarting(true);
+    setRestartError(null);
+
+    try {
+      const res = await fetch("/api/adventure/checkpoint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jlptLevel: restartTarget,
+          mode: "restart_stage",
+        }),
+      });
+      if (!res.ok) {
+        const json = (await res.json()) as { error?: { message?: string } };
+        setRestartError(json.error?.message ?? "Gagal memulai ulang zona.");
+        isSubmittingRef.current = false;
+        setIsRestarting(false);
+        return;
+      }
+
+      const target = restartTarget;
+      setRestartTarget(null);
+      isSubmittingRef.current = false;
+      setIsRestarting(false);
+      router.push(`/adventure/${target}`);
+      router.refresh();
+    } catch {
+      setRestartError("Koneksi terputus saat memulai ulang zona.");
+      isSubmittingRef.current = false;
+      setIsRestarting(false);
     }
   }
 
@@ -430,13 +471,33 @@ export function HubClient({
                     </div>
                   </div>
 
-                  <Link
-                    href={`/adventure/${stage.jlptLevel}`}
-                    className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-950/90 px-3 py-2 text-xs font-bold text-slate-100 transition hover:border-gold-400/70 hover:text-gold-400"
-                  >
-                    <span>Masuk Zona</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
+                  <div className="mt-4 flex flex-col gap-2">
+                    <Link
+                      href={`/adventure/${stage.jlptLevel}`}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-950/90 px-3 py-2 text-xs font-bold text-slate-100 transition hover:border-gold-400/70 hover:text-gold-400"
+                    >
+                      <span>
+                        {stage.lastCheckpoint > 0
+                          ? `Lanjut CP ${stage.lastCheckpoint}`
+                          : "Mulai Zona"}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+
+                    {stage.lastCheckpoint > 0 || stage.currentStage > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRestartError(null);
+                          setRestartTarget(stage.jlptLevel);
+                        }}
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-slate-800 bg-transparent px-3 py-1.5 text-[11px] font-medium text-slate-400 transition hover:border-rose-500/40 hover:text-rose-200"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Mulai Ulang Stage</span>
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}
@@ -477,6 +538,43 @@ export function HubClient({
             className="rounded-xl bg-crimson-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-crimson-500 disabled:opacity-60"
           >
             {isLoggingOut ? "Keluar..." : "Ya, Keluar"}
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={restartTarget !== null}
+        onClose={() => {
+          if (!isRestarting) setRestartTarget(null);
+        }}
+        title={`Mulai Ulang Zona ${restartTarget ?? ""}?`}
+        description="Stage dan Checkpoint di zona ini akan kembali ke Stage 1 CP 0 dengan HP penuh. Level, EXP, dan Checkpoint tertinggi tetap aman."
+        dismissible={!isRestarting}
+      >
+        {restartError ? (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200"
+          >
+            {restartError}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-3">
+          <button
+            type="button"
+            disabled={isRestarting}
+            onClick={() => setRestartTarget(null)}
+            className="rounded-xl border border-slate-700 bg-night-850 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-500 disabled:opacity-50"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={isRestarting}
+            onClick={() => void handleConfirmRestart()}
+            className="rounded-xl bg-crimson-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-crimson-500 disabled:opacity-60"
+          >
+            {isRestarting ? "Mereset..." : "Ya, Mulai Ulang"}
           </button>
         </div>
       </Modal>

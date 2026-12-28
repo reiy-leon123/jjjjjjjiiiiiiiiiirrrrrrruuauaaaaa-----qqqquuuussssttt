@@ -24,6 +24,7 @@
     "lucide-react": "^1.96.0",
     "motion": "^15.0.3",
     "next": "16",
+    "pixi.js": "^8.24.0",
     "react": "19",
     "react-dom": "19",
     "zod": "^4.6.7",

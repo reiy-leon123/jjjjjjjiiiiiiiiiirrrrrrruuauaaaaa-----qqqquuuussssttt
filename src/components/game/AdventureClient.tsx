@@ -1,0 +1,533 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Character, JlptLevel, StageProgress } from "@/db/schema";
+import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
+import { type ActiveQuestion, useGameStore } from "@/stores/useGameStore";
+import { AdventureHUD } from "./AdventureHUD";
+import { CheckpointModal } from "./CheckpointModal";
+import { GameOverModal } from "./GameOverModal";
+import { type QuizAnswerFeedback, QuizModal } from "./QuizModal";
+import { SaveLoadModal } from "./SaveLoadModal";
+import { ShortcutGateModal } from "./ShortcutGateModal";
+
+const PixiStage = dynamic(
+  () => import("@/game/PixiStage").then((mod) => mod.PixiStage),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[270px] w-full flex-col items-center justify-center rounded-2xl border border-slate-800 bg-night-950 sm:h-[330px]">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold-400 border-t-transparent" />
+        <p className="mt-3 text-xs font-medium text-slate-400">
+          Menyiapkan panggung petualangan PixiJS v8...
+        </p>
+      </div>
+    ),
+  },
+);
+
+interface AdventureClientProps {
+  character: Character;
+  initialStage: StageProgress;
+  jlptLevel: JlptLevel;
+  manifest: AdventureAssetManifest;
+}
+
+export function AdventureClient({
+  character,
+  initialStage,
+  jlptLevel,
+  manifest,
+}: AdventureClientProps) {
+  const isSubmittingRef = useRef(false);
+  const autoCheckpointFiredRef = useRef(false);
+
+  const phase = useGameStore((s) => s.phase);
+  const isPaused = useGameStore((s) => s.isPaused);
+  const currentStage = useGameStore((s) => s.currentStage);
+  const currentCheckpoint = useGameStore((s) => s.currentCheckpoint);
+  const startedFromCheckpoint = useGameStore((s) => s.startedFromCheckpoint);
+  const encounterIndex = useGameStore((s) => s.encounterIndex);
+  const playerStats = useGameStore((s) => s.playerStats);
+  const currentMonster = useGameStore((s) => s.currentMonster);
+  const activeQuestion = useGameStore((s) => s.activeQuestion);
+  const sessionStats = useGameStore((s) => s.sessionStats);
+
+  const initSession = useGameStore((s) => s.initSession);
+  const setPhase = useGameStore((s) => s.setPhase);
+  const setPaused = useGameStore((s) => s.setPaused);
+  const setActiveQuestion = useGameStore((s) => s.setActiveQuestion);
+  const triggerVisualCue = useGameStore((s) => s.triggerVisualCue);
+  const recordQuestionSeen = useGameStore((s) => s.recordQuestionSeen);
+  const applyAnswerOutcome = useGameStore((s) => s.applyAnswerOutcome);
+  const advanceDistanceByShortcut = useGameStore(
+    (s) => s.advanceDistanceByShortcut,
+  );
+  const applyCheckpointReached = useGameStore((s) => s.applyCheckpointReached);
+  const applyRespawn = useGameStore((s) => s.applyRespawn);
+  const resetForNextSegment = useGameStore((s) => s.resetForNextSegment);
+  const clearMonster = useGameStore((s) => s.clearMonster);
+
+  const [fetchingQuestion, setFetchingQuestion] = useState(false);
+  const [submittingAnswer, setSubmittingAnswer] = useState(false);
+  const [quizFeedback, setQuizFeedback] = useState<QuizAnswerFeedback | null>(
+    null,
+  );
+  const [quizError, setQuizError] = useState<string | null>(null);
+  const [shortcutMode, setShortcutMode] = useState(false);
+
+  const [savingCheckpoint, setSavingCheckpoint] = useState(false);
+  const [checkpointHealed, setCheckpointHealed] = useState(0);
+  const [checkpointError, setCheckpointError] = useState<string | null>(null);
+  const [respawning, setRespawning] = useState(false);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+
+  useEffect(() => {
+    autoCheckpointFiredRef.current = false;
+    setQuizFeedback(null);
+    setQuizError(null);
+    setShortcutMode(false);
+    initSession({
+      jlptLevel,
+      gender: character.gender,
+      characterName: character.name,
+      currentStage: initialStage.currentStage,
+      currentCheckpoint: initialStage.lastCheckpoint,
+      highestCheckpoint: initialStage.highestCheckpoint,
+      playerStats: {
+        hp: initialStage.currentHp,
+        maxHp: character.maxHp,
+        atk: character.atk,
+        def: character.def,
+        level: character.level,
+        exp: character.exp,
+      },
+    });
+  }, [
+    jlptLevel,
+    character.gender,
+    character.name,
+    character.maxHp,
+    character.atk,
+    character.def,
+    character.level,
+    character.exp,
+    initialStage.currentStage,
+    initialStage.lastCheckpoint,
+    initialStage.highestCheckpoint,
+    initialStage.currentHp,
+    initSession,
+  ]);
+
+  const fetchNextQuestion = useCallback(
+    async (difficulty: "normal" | "shortcut") => {
+      setFetchingQuestion(true);
+      setQuizError(null);
+      setQuizFeedback(null);
+
+      try {
+        const exclude = useGameStore
+          .getState()
+          .sessionStats.recentQuestionIds.join(",");
+        const params = new URLSearchParams({ jlptLevel, difficulty });
+        if (exclude) params.set("exclude", exclude);
+
+        const res = await fetch(`/api/adventure/question?${params.toString()}`);
+        const json = (await res.json()) as {
+          question?: Omit<ActiveQuestion, "challengeToken">;
+          challengeToken?: string;
+          error?: { message?: string };
+        };
+
+        if (!res.ok || !json.question || !json.challengeToken) {
+          setQuizError(json.error?.message ?? "Gagal memuat soal dari server.");
+          return;
+        }
+
+        const q: ActiveQuestion = {
+          ...json.question,
+          challengeToken: json.challengeToken,
+        };
+        recordQuestionSeen(q.id);
+        setActiveQuestion(q);
+        setPhase("COMBAT_TURN");
+      } catch {
+        setQuizError("Koneksi terputus saat mengambil soal.");
+      } finally {
+        setFetchingQuestion(false);
+      }
+    },
+    [jlptLevel, recordQuestionSeen, setActiveQuestion, setPhase],
+  );
+
+  // Saat memasuki ENCOUNTER, tunggu animasi monster masuk sejenak lalu ambil soal
+  useEffect(() => {
+    if (phase !== "ENCOUNTER" || activeQuestion) return;
+    setShortcutMode(false);
+    const timer = window.setTimeout(() => {
+      void fetchNextQuestion("normal");
+    }, 620);
+    return () => window.clearTimeout(timer);
+  }, [phase, activeQuestion, fetchNextQuestion]);
+
+  // Saat mencapai Checkpoint (100%), jalankan Auto-Save ke server
+  useEffect(() => {
+    if (phase !== "CHECKPOINT_REACHED") {
+      autoCheckpointFiredRef.current = false;
+      return;
+    }
+    if (autoCheckpointFiredRef.current) return;
+    autoCheckpointFiredRef.current = true;
+    void handleReachCheckpoint();
+
+    async function handleReachCheckpoint() {
+      if (isSubmittingRef.current) return;
+      isSubmittingRef.current = true;
+      setSavingCheckpoint(true);
+      setCheckpointError(null);
+
+      try {
+        const stats = useGameStore.getState().sessionStats;
+        const res = await fetch("/api/adventure/checkpoint", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jlptLevel,
+            mode: "reach",
+            startedFromCheckpoint,
+            monstersDefeated: stats.monstersDefeated,
+            questionsCorrect: stats.questionsCorrect,
+            questionsWrong: stats.questionsWrong,
+          }),
+        });
+        const json = (await res.json()) as {
+          stageProgress?: StageProgress;
+          healedAmount?: number;
+          error?: { message?: string };
+        };
+        if (!res.ok || !json.stageProgress) {
+          setCheckpointError(
+            json.error?.message ?? "Auto-save checkpoint gagal.",
+          );
+          return;
+        }
+        setCheckpointHealed(json.healedAmount ?? 0);
+        applyCheckpointReached({
+          currentStage: json.stageProgress.currentStage,
+          lastCheckpoint: json.stageProgress.lastCheckpoint,
+          highestCheckpoint: json.stageProgress.highestCheckpoint,
+          currentHp: json.stageProgress.currentHp,
+        });
+      } catch {
+        setCheckpointError("Koneksi terputus saat menyimpan checkpoint.");
+      } finally {
+        isSubmittingRef.current = false;
+        setSavingCheckpoint(false);
+      }
+    }
+  }, [phase, jlptLevel, startedFromCheckpoint, applyCheckpointReached]);
+
+  async function handleSubmitAnswer(payload: {
+    selectedIndex: number | null;
+    isTimeout: boolean;
+    elapsedMs: number;
+  }) {
+    if (isSubmittingRef.current || !activeQuestion) return;
+    isSubmittingRef.current = true;
+    setSubmittingAnswer(true);
+    setQuizError(null);
+
+    try {
+      const res = await fetch("/api/adventure/answer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          questionId: activeQuestion.id,
+          jlptLevel,
+          difficulty: activeQuestion.difficulty,
+          selectedIndex: payload.selectedIndex,
+          isTimeout: payload.isTimeout,
+          elapsedMs: payload.elapsedMs,
+          encounterIndex,
+          monsterRemainingHp: currentMonster?.hp,
+          challengeToken: activeQuestion.challengeToken,
+        }),
+      });
+      const json = (await res.json()) as {
+        isCorrect: boolean;
+        isTimeout: boolean;
+        correctIndex: number;
+        explanation: string;
+        damageDealt: number;
+        damageTaken: number;
+        isCritical: boolean;
+        expGained: number;
+        monsterDefeated: boolean;
+        monsterHpAfter: number;
+        leveledUp: boolean;
+        levelsGained: number;
+        isGameOver: boolean;
+        updatedCharacter: {
+          level: number;
+          exp: number;
+          maxHp: number;
+          atk: number;
+          def: number;
+        };
+        updatedStageHp: number;
+        error?: { message?: string };
+      };
+
+      if (!res.ok) {
+        setQuizError(json.error?.message ?? "Gagal memverifikasi jawaban.");
+        return;
+      }
+
+      if (json.isCorrect) {
+        if (shortcutMode) {
+          triggerVisualCue({ kind: "player_jump", label: "LOMPAT +35%!" });
+        } else {
+          triggerVisualCue({
+            kind: json.isCritical ? "player_crit" : "player_attack",
+            value: json.damageDealt,
+          });
+          if (json.monsterDefeated) {
+            window.setTimeout(() => {
+              triggerVisualCue({ kind: "monster_defeat", label: "KALAH!" });
+            }, 260);
+          }
+        }
+        if (json.leveledUp) {
+          window.setTimeout(() => {
+            triggerVisualCue({ kind: "level_up", label: "LEVEL UP!" });
+          }, 420);
+        }
+      } else {
+        triggerVisualCue({ kind: "player_hurt", value: json.damageTaken });
+      }
+
+      applyAnswerOutcome({
+        isCorrect: json.isCorrect,
+        monsterHpAfter: json.monsterHpAfter,
+        monsterDefeated: json.monsterDefeated,
+        isGameOver: json.isGameOver,
+        updatedCharacter: json.updatedCharacter,
+        updatedStageHp: json.updatedStageHp,
+        wrongItem: json.isCorrect
+          ? undefined
+          : {
+              questionId: activeQuestion.id,
+              prompt: activeQuestion.prompt,
+              subPrompt: activeQuestion.subPrompt,
+              correctAnswerText:
+                activeQuestion.options[json.correctIndex] ?? "-",
+              explanation: json.explanation,
+            },
+      });
+
+      setQuizFeedback({
+        isCorrect: json.isCorrect,
+        isTimeout: json.isTimeout,
+        correctIndex: json.correctIndex,
+        explanation: json.explanation,
+        damageDealt: json.damageDealt,
+        damageTaken: json.damageTaken,
+        isCritical: json.isCritical,
+        expGained: json.expGained,
+        leveledUp: json.leveledUp,
+        levelsGained: json.levelsGained,
+        monsterDefeated: json.monsterDefeated,
+        isGameOver: json.isGameOver,
+      });
+    } catch {
+      setQuizError("Koneksi terputus saat memverifikasi jawaban.");
+    } finally {
+      isSubmittingRef.current = false;
+      setSubmittingAnswer(false);
+    }
+  }
+
+  function handleContinueAfterFeedback() {
+    const fb = quizFeedback;
+    setQuizFeedback(null);
+    setQuizError(null);
+
+    if (!fb) return;
+    if (fb.isGameOver) {
+      setActiveQuestion(null);
+      setPhase("GAME_OVER");
+      return;
+    }
+
+    if (shortcutMode) {
+      setShortcutMode(false);
+      if (fb.isCorrect) {
+        advanceDistanceByShortcut();
+      } else {
+        setActiveQuestion(null);
+      }
+      setPhase("EXPLORING");
+      return;
+    }
+
+    if (fb.monsterDefeated) {
+      setActiveQuestion(null);
+      setPhase("VICTORY_ENCOUNTER");
+      window.setTimeout(() => {
+        clearMonster();
+        setPhase("EXPLORING");
+      }, 460);
+      return;
+    }
+
+    // Monster masih hidup -> ambil soal berikutnya
+    setActiveQuestion(null);
+    void fetchNextQuestion("normal");
+  }
+
+  async function handleRespawn() {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setRespawning(true);
+
+    try {
+      const stats = useGameStore.getState().sessionStats;
+      const res = await fetch("/api/adventure/checkpoint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jlptLevel,
+          mode: "respawn",
+          startedFromCheckpoint,
+          monstersDefeated: stats.monstersDefeated,
+          questionsCorrect: stats.questionsCorrect,
+          questionsWrong: stats.questionsWrong,
+        }),
+      });
+      const json = (await res.json()) as {
+        stageProgress?: StageProgress;
+      };
+      applyRespawn(json.stageProgress?.currentHp ?? playerStats.maxHp);
+    } finally {
+      isSubmittingRef.current = false;
+      setRespawning(false);
+    }
+  }
+
+  function handleTakeShortcut() {
+    setShortcutMode(true);
+    void fetchNextQuestion("shortcut");
+  }
+
+  function handleSkipShortcut() {
+    setShortcutMode(false);
+    setActiveQuestion(null);
+    setPhase("EXPLORING");
+  }
+
+  return (
+    <div className="space-y-4">
+      <AdventureHUD
+        onOpenSave={() => setSaveModalOpen(true)}
+        onTogglePause={() => setPaused(!isPaused)}
+      />
+
+      <PixiStage
+        jlptLevel={jlptLevel}
+        gender={character.gender}
+        manifest={manifest}
+      />
+
+      {/* Panel Kuis Tersemat di bawah kanvas agar animasi combat tetap terlihat */}
+      {phase === "COMBAT_TURN" && activeQuestion ? (
+        <QuizModal
+          question={activeQuestion}
+          submitting={submittingAnswer}
+          feedback={quizFeedback}
+          errorMessage={quizError}
+          onSubmitAnswer={handleSubmitAnswer}
+          onContinue={handleContinueAfterFeedback}
+        />
+      ) : (
+        <div className="flex min-h-[104px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-night-900/60 px-4 py-5 text-center">
+          {quizError ? (
+            <p className="text-sm font-medium text-rose-300">{quizError}</p>
+          ) : fetchingQuestion ? (
+            <p className="text-sm font-medium text-gold-400">
+              Menyiapkan soal pertempuran...
+            </p>
+          ) : phase === "EXPLORING" ? (
+            <>
+              <p className="text-sm font-semibold text-slate-200">
+                {isPaused
+                  ? "Petualangan dijeda. Tekan Lanjut untuk berlari kembali."
+                  : `${character.name} sedang menjelajahi jalur JLPT ${jlptLevel}...`}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                Monster muncul di 25%, 65%, dan 82%. Gerbang Jalan Pintas
+                menanti di 50%.
+              </p>
+            </>
+          ) : phase === "ENCOUNTER" ? (
+            <p className="text-sm font-bold text-rose-300">
+              {currentMonster?.name ?? "Monster"} menghadang jalurmu! Bersiap
+              menjawab...
+            </p>
+          ) : phase === "VICTORY_ENCOUNTER" ? (
+            <p className="text-sm font-bold text-emerald-300">
+              Monster dikalahkan! Melanjutkan perjalanan...
+            </p>
+          ) : (
+            <p className="text-sm text-slate-400">
+              Ikuti pilihan pada dialog untuk melanjutkan petualangan.
+            </p>
+          )}
+        </div>
+      )}
+
+      <ShortcutGateModal
+        open={phase === "SHORTCUT_GATE" && !activeQuestion}
+        loading={fetchingQuestion}
+        onTakeShortcut={handleTakeShortcut}
+        onTakeNormalPath={handleSkipShortcut}
+      />
+
+      <CheckpointModal
+        open={phase === "CHECKPOINT_REACHED" && !saveModalOpen}
+        saving={savingCheckpoint}
+        jlptLevel={jlptLevel}
+        stageNumber={currentStage}
+        checkpointNumber={currentCheckpoint}
+        currentHp={playerStats.hp}
+        maxHp={playerStats.maxHp}
+        healedAmount={checkpointHealed}
+        errorMessage={checkpointError}
+        onContinue={() => resetForNextSegment()}
+        onOpenManualSave={() => setSaveModalOpen(true)}
+      />
+
+      <GameOverModal
+        open={phase === "GAME_OVER"}
+        respawning={respawning}
+        checkpointNumber={currentCheckpoint}
+        wrongQuestions={sessionStats.wrongQuestionsList}
+        onRespawn={() => void handleRespawn()}
+      />
+
+      <SaveLoadModal
+        open={saveModalOpen}
+        onClose={() => setSaveModalOpen(false)}
+        jlptLevel={jlptLevel}
+        stageNumber={currentStage}
+        checkpointNumber={currentCheckpoint}
+        sessionMeta={{
+          startedFromCheckpoint,
+          monstersDefeated: sessionStats.monstersDefeated,
+          questionsCorrect: sessionStats.questionsCorrect,
+          questionsWrong: sessionStats.questionsWrong,
+        }}
+      />
+    </div>
+  );
+}

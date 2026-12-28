@@ -1,0 +1,390 @@
+"use client";
+
+import { Application, Sprite } from "pixi.js";
+import { useEffect, useRef } from "react";
+import type { CharacterGender, JlptLevel } from "@/db/schema";
+import { JLPT_STAGE_PALETTES } from "@/lib/assets";
+import { getMonsterForEncounter } from "@/lib/combat";
+import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
+import { useGameStore } from "@/stores/useGameStore";
+import { loadGameAssets } from "./AssetLoader";
+import {
+  FloatingTextManager,
+  MonsterEntity,
+  PlayerEntity,
+} from "./EntitySprite";
+import { ParallaxController } from "./ParallaxController";
+
+interface PixiStageProps {
+  jlptLevel: JlptLevel;
+  gender: CharacterGender;
+  manifest: AdventureAssetManifest;
+}
+
+export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const phase = useGameStore((s) => s.phase);
+  const isPaused = useGameStore((s) => s.isPaused);
+  const currentMonster = useGameStore((s) => s.currentMonster);
+  const distanceProgress = useGameStore((s) => s.distanceProgress);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let cancelled = false;
+    let initialized = false;
+    let unsubscribe = () => {};
+    let resizeObserver: ResizeObserver | null = null;
+    let disposeGenerated = () => {};
+    const app = new Application();
+    const palette = JLPT_STAGE_PALETTES[jlptLevel];
+
+    async function boot() {
+      if (!container) return;
+      const initOptions = {
+        resizeTo: container,
+        backgroundColor: palette.skyTop,
+        antialias: true,
+        autoDensity: true,
+        resolution: Math.min(window.devicePixelRatio || 1, 2),
+      };
+
+      try {
+        await app.init({ ...initOptions, preference: "webgpu" });
+      } catch {
+        await app.init({ ...initOptions, preference: "webgl" });
+      }
+
+      if (cancelled) {
+        app.destroy(true, { children: true, texture: false });
+        return;
+      }
+
+      initialized = true;
+      container.replaceChildren(app.canvas);
+
+      const assets = await loadGameAssets(app, gender, jlptLevel, manifest);
+      if (cancelled) {
+        assets.disposeGenerated();
+        app.destroy(true, { children: true, texture: false });
+        return;
+      }
+      disposeGenerated = assets.disposeGenerated;
+
+      const stageW = Math.max(320, app.screen.width);
+      const stageH = Math.max(240, app.screen.height);
+
+      const parallax = new ParallaxController(
+        assets.parallaxTextures,
+        stageW,
+        stageH,
+      );
+      const toriiSprite = new Sprite(assets.toriiTexture);
+      toriiSprite.anchor.set(0.5, 1);
+      toriiSprite.visible = false;
+
+      const shrineSprite = new Sprite(assets.shrineTexture);
+      shrineSprite.anchor.set(0.5, 1);
+      shrineSprite.visible = false;
+
+      const player = new PlayerEntity(assets.playerFrames);
+      const monster = new MonsterEntity(assets.monsterTextures);
+      const floatingText = new FloatingTextManager();
+
+      app.stage.addChild(
+        parallax.container,
+        toriiSprite,
+        shrineSprite,
+        player.container,
+        monster.container,
+        floatingText.container,
+      );
+
+      let playerX = Math.max(92, stageW * 0.22);
+      let monsterX = Math.min(stageW - 92, stageW * 0.74);
+      let groundY = parallax.getGroundTopY(stageH);
+
+      const syncLayout = () => {
+        const w = Math.max(320, app.screen.width);
+        const h = Math.max(240, app.screen.height);
+        parallax.resize(w, h);
+        groundY = parallax.getGroundTopY(h);
+        playerX = Math.max(88, Math.min(240, w * 0.22));
+        monsterX = Math.min(w - 88, Math.max(w * 0.68, playerX + 180));
+        const charH = Math.max(122, Math.min(182, h * 0.56));
+        const monsterH = Math.max(106, Math.min(156, h * 0.48));
+        player.setBasePosition(playerX, groundY, charH);
+        monster.setLayout(w, monsterX, groundY, monsterH);
+
+        toriiSprite.x = monsterX - 18;
+        toriiSprite.y = groundY + 4;
+        shrineSprite.x = monsterX - 10;
+        shrineSprite.y = groundY + 4;
+      };
+      syncLayout();
+
+      resizeObserver = new ResizeObserver(syncLayout);
+      resizeObserver.observe(container);
+
+      let internalDistance = useGameStore.getState().distanceProgress;
+      let lastBroadcastDistance = Math.floor(internalDistance);
+      let lastPhase = useGameStore.getState().phase;
+      let lastCueSeq = useGameStore.getState().cueSeq;
+      let shakeTimer = 0;
+
+      const handleStoreChange = (
+        state: ReturnType<typeof useGameStore.getState>,
+      ) => {
+        if (Math.abs(state.distanceProgress - internalDistance) > 4) {
+          internalDistance = state.distanceProgress;
+          lastBroadcastDistance = Math.floor(internalDistance);
+        }
+
+        if (state.phase !== lastPhase) {
+          lastPhase = state.phase;
+          if (state.phase === "EXPLORING") {
+            toriiSprite.visible = false;
+            shrineSprite.visible = false;
+            monster.hideImmediate();
+          } else if (state.phase === "ENCOUNTER") {
+            toriiSprite.visible = false;
+            shrineSprite.visible = false;
+            monster.spawn(state.currentCheckpoint + state.encounterIndex);
+          } else if (state.phase === "SHORTCUT_GATE") {
+            shrineSprite.visible = false;
+            monster.hideImmediate();
+            toriiSprite.visible = true;
+          } else if (state.phase === "CHECKPOINT_REACHED") {
+            toriiSprite.visible = false;
+            monster.hideImmediate();
+            shrineSprite.visible = true;
+            floatingText.spawn(
+              "CHECKPOINT!",
+              monsterX - 12,
+              groundY - 140,
+              0xfbbf24,
+              22,
+            );
+          } else if (state.phase === "GAME_OVER") {
+            player.playHurt();
+          }
+        }
+
+        if (state.combatCue && state.combatCue.seq !== lastCueSeq) {
+          lastCueSeq = state.combatCue.seq;
+          const cue = state.combatCue;
+          if (cue.kind === "player_attack") {
+            player.playAttack(false);
+            monster.playHurt(false);
+            shakeTimer = 0.14;
+            floatingText.spawn(
+              `-${cue.value ?? 0}`,
+              monsterX,
+              groundY - 128,
+              0xf8fafc,
+              24,
+            );
+          } else if (cue.kind === "player_crit") {
+            player.playAttack(true);
+            monster.playHurt(true);
+            shakeTimer = 0.28;
+            floatingText.spawn(
+              `CRIT -${cue.value ?? 0}!`,
+              monsterX,
+              groundY - 142,
+              0xfbbf24,
+              28,
+            );
+          } else if (cue.kind === "player_hurt") {
+            monster.playAttack();
+            player.playHurt();
+            shakeTimer = 0.24;
+            floatingText.spawn(
+              `-${cue.value ?? 0}`,
+              playerX,
+              groundY - 146,
+              0xf43f5e,
+              24,
+            );
+          } else if (cue.kind === "player_jump") {
+            player.playJump();
+            toriiSprite.visible = false;
+            floatingText.spawn(
+              cue.label ?? "LOMPAT +35%!",
+              playerX + 40,
+              groundY - 160,
+              0x34d399,
+              22,
+            );
+          } else if (cue.kind === "monster_defeat") {
+            monster.playDefeat();
+            floatingText.spawn(
+              cue.label ?? "KALAH!",
+              monsterX,
+              groundY - 102,
+              0x34d399,
+              20,
+            );
+          } else if (cue.kind === "level_up") {
+            floatingText.spawn(
+              cue.label ?? "LEVEL UP!",
+              playerX,
+              groundY - 178,
+              0xfbbf24,
+              26,
+            );
+          }
+        }
+      };
+
+      unsubscribe = useGameStore.subscribe(handleStoreChange);
+
+      app.ticker.add((ticker) => {
+        const deltaSec = Math.min(0.05, ticker.deltaMS / 1000);
+        const state = useGameStore.getState();
+        const isRunning = state.phase === "EXPLORING" && !state.isPaused;
+
+        parallax.update(ticker.deltaTime, isRunning);
+        player.update(deltaSec, isRunning ? "run" : "idle");
+        monster.update(deltaSec);
+        floatingText.update(deltaSec);
+
+        if (shakeTimer > 0) {
+          shakeTimer -= deltaSec;
+          const intensity = (shakeTimer / 0.28) * 6;
+          app.stage.x = (Math.random() - 0.5) * intensity * 2;
+          app.stage.y = (Math.random() - 0.5) * intensity * 1.4;
+        } else {
+          app.stage.x = 0;
+          app.stage.y = 0;
+        }
+
+        if (!isRunning) return;
+
+        internalDistance = Math.min(100, internalDistance + deltaSec * 12);
+        const floored = Math.floor(internalDistance);
+        if (floored !== lastBroadcastDistance) {
+          lastBroadcastDistance = floored;
+          state.setDistanceProgress(floored);
+        }
+
+        const m = state.triggeredMilestones;
+        if (!m.monster1 && internalDistance >= 25) {
+          state.markMilestone("monster1");
+          state.spawnEncounter(
+            getMonsterForEncounter(
+              state.jlptLevel,
+              state.currentStage,
+              state.currentCheckpoint,
+              0,
+            ),
+            0,
+          );
+          state.setPhase("ENCOUNTER");
+        } else if (!m.shortcut && internalDistance >= 50) {
+          state.markMilestone("shortcut");
+          state.setPhase("SHORTCUT_GATE");
+        } else if (!m.monster2 && internalDistance >= 65) {
+          state.markMilestone("monster2");
+          state.spawnEncounter(
+            getMonsterForEncounter(
+              state.jlptLevel,
+              state.currentStage,
+              state.currentCheckpoint,
+              1,
+            ),
+            1,
+          );
+          state.setPhase("ENCOUNTER");
+        } else if (!m.monster3 && internalDistance >= 82) {
+          state.markMilestone("monster3");
+          state.spawnEncounter(
+            getMonsterForEncounter(
+              state.jlptLevel,
+              state.currentStage,
+              state.currentCheckpoint,
+              2,
+            ),
+            2,
+          );
+          state.setPhase("ENCOUNTER");
+        } else if (internalDistance >= 100) {
+          state.setDistanceProgress(100);
+          state.setPhase("CHECKPOINT_REACHED");
+        }
+      });
+    }
+
+    void boot();
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      resizeObserver?.disconnect();
+      if (initialized) {
+        disposeGenerated();
+        app.destroy(true, { children: true, texture: false });
+      }
+    };
+  }, [jlptLevel, gender, manifest]);
+
+  const monsterHpPct = currentMonster
+    ? Math.max(0, Math.round((currentMonster.hp / currentMonster.maxHp) * 100))
+    : 0;
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-night-950 shadow-2xl shadow-black/50">
+      <div
+        ref={containerRef}
+        role="img"
+        className="h-[270px] w-full sm:h-[330px]"
+        aria-label={`Kanvas petualangan 2D zona JLPT ${jlptLevel}`}
+      />
+
+      {/* Lencana status di pojok kiri atas arena */}
+      <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-2">
+        <span className="rounded-full border border-slate-700/80 bg-night-950/85 px-3 py-1 text-[11px] font-bold tracking-wide text-slate-200 uppercase backdrop-blur-sm">
+          {isPaused
+            ? "Dijeda"
+            : phase === "EXPLORING"
+              ? `Menjelajah · ${distanceProgress}%`
+              : phase === "ENCOUNTER"
+                ? "Monster Muncul!"
+                : phase === "COMBAT_TURN"
+                  ? "Pertarungan Kuis"
+                  : phase === "VICTORY_ENCOUNTER"
+                    ? "Menang!"
+                    : phase === "SHORTCUT_GATE"
+                      ? "Gerbang Jalan Pintas"
+                      : phase === "CHECKPOINT_REACHED"
+                        ? "Checkpoint Tercapai"
+                        : "Tumbang"}
+        </span>
+      </div>
+
+      {/* Bar HP monster aktif di pojok kanan atas arena */}
+      {currentMonster ? (
+        <div className="pointer-events-none absolute top-3 right-3 w-44 rounded-xl border border-rose-500/40 bg-night-950/85 p-2.5 backdrop-blur-sm sm:w-52">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="truncate font-bold text-rose-200">
+              {currentMonster.name}
+            </span>
+            <span className="font-mono text-[11px] text-rose-300">
+              {currentMonster.hp}/{currentMonster.maxHp}
+            </span>
+          </div>
+          <p className="font-jp text-[10px] text-slate-400">
+            {currentMonster.titleJp} · ATK {currentMonster.atk}
+          </p>
+          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-900">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-rose-600 to-amber-500 transition-all duration-300"
+              style={{ width: `${monsterHpPct}%` }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

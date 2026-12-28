@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  checkpointActionSchema,
   createCharacterSchema,
+  createSaveSchema,
   expToNextLevel,
   parseJlptLevelParam,
+  submitAnswerSchema,
 } from "./validators";
 
 describe("createCharacterSchema", () => {
@@ -62,5 +65,71 @@ describe("expToNextLevel & parseJlptLevelParam", () => {
     expect(parseJlptLevelParam("N1")).toBe("N1");
     expect(parseJlptLevelParam("N6")).toBeNull();
     expect(parseJlptLevelParam("../etc")).toBeNull();
+  });
+});
+
+describe("phase 2 anti-cheat strict schemas", () => {
+  test("submitAnswerSchema menolak field cheat dari client (.strict())", () => {
+    const valid = submitAnswerSchema.safeParse({
+      questionId: "q-n5-001",
+      jlptLevel: "N5",
+      difficulty: "normal",
+      selectedIndex: 1,
+      isTimeout: false,
+      elapsedMs: 2400,
+      encounterIndex: 0,
+    });
+    expect(valid.success).toBe(true);
+
+    expect(
+      submitAnswerSchema.safeParse({
+        questionId: "q-n5-001",
+        jlptLevel: "N5",
+        difficulty: "normal",
+        selectedIndex: 1,
+        elapsedMs: 1000,
+        damageDealt: 999,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      submitAnswerSchema.safeParse({
+        questionId: "q-n5-001",
+        jlptLevel: "N5",
+        difficulty: "normal",
+        selectedIndex: 1,
+        elapsedMs: 1000,
+        expGained: 9999,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      submitAnswerSchema.safeParse({
+        questionId: "q-n5-001",
+        jlptLevel: "N5",
+        difficulty: "normal",
+        selectedIndex: 1,
+        elapsedMs: 1000,
+        correctIndex: 1,
+      }).success,
+    ).toBe(false);
+  });
+
+  test("checkpointActionSchema & createSaveSchema menolak userId/savedHp dari client", () => {
+    expect(
+      checkpointActionSchema.safeParse({
+        jlptLevel: "N5",
+        mode: "reach",
+        userId: "attacker",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createSaveSchema.safeParse({
+        slotName: "Slot 1",
+        jlptLevel: "N5",
+        savedHp: 999,
+      }).success,
+    ).toBe(false);
   });
 });

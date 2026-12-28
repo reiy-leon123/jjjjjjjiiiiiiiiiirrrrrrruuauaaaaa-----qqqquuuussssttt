@@ -1,8 +1,30 @@
 import { desc, eq } from "drizzle-orm";
-import { ArrowLeft, History, Save, Sparkles } from "lucide-react";
+import { ArrowLeft, History, Sparkles } from "lucide-react";
 import Link from "next/link";
+import { SaveSlotsPanel } from "@/components/history/SaveSlotsPanel";
 import { adventureLogs, db, saveSlots } from "@/db";
 import { requireCharacterPage } from "@/lib/character-service";
+
+export const dynamic = "force-dynamic";
+
+const OUTCOME_LABEL: Record<string, { label: string; className: string }> = {
+  checkpoint: {
+    label: "Checkpoint",
+    className: "border-emerald-500/35 bg-emerald-500/15 text-emerald-300",
+  },
+  saved: {
+    label: "Simpan Manual",
+    className: "border-gold-400/35 bg-gold-500/15 text-gold-400",
+  },
+  game_over: {
+    label: "Tumbang",
+    className: "border-rose-500/35 bg-rose-500/15 text-rose-300",
+  },
+  stage_clear: {
+    label: "Stage Selesai",
+    className: "border-sky-500/35 bg-sky-500/15 text-sky-300",
+  },
+};
 
 export default async function HistoryPage() {
   const { character } = await requireCharacterPage();
@@ -50,33 +72,64 @@ export default async function HistoryPage() {
 
           <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/10 px-3.5 py-1 text-xs font-semibold text-gold-400">
             <Sparkles className="h-3.5 w-3.5" />
-            Save/Load &amp; Grimoire di Fase 2–3
+            Grimoire Soal &amp; SRS Aktif di Fase 3
           </span>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="rounded-2xl border border-slate-800 bg-night-950/80 p-5">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
-              <Save className="h-4 w-4 text-gold-400" />
-              <span>Slot Simpan ({slots.length})</span>
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-slate-400">
-              {slots.length === 0
-                ? "Belum ada slot simpan. Auto-save dan hingga 3 slot manual akan tercipta saat mencapai checkpoint di Mode Petualangan (Fase 2)."
-                : `Tersedia ${slots.length} snapshot simpan untuk dimuat ulang.`}
-            </p>
+            <SaveSlotsPanel initialSlots={slots} />
           </div>
 
           <div className="rounded-2xl border border-slate-800 bg-night-950/80 p-5">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
               <History className="h-4 w-4 text-emerald-400" />
-              <span>Catatan Petualangan ({logs.length})</span>
+              <span>Catatan Petualangan Terbaru ({logs.length})</span>
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-slate-400">
-              {logs.length === 0
-                ? "Belum ada sesi petualangan tercatat. Riwayat monster dikalahkan, akurasi kuis, dan Grimoire soal sulit akan muncul otomatis."
-                : `Tersedia ${logs.length} log sesi petualangan terbaru.`}
-            </p>
+
+            {logs.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-dashed border-slate-800 px-4 py-6 text-center text-xs text-slate-400">
+                Belum ada sesi petualangan tercatat. Selesaikan pertempuran atau
+                capai Checkpoint untuk mengisi riwayat otomatis.
+              </p>
+            ) : (
+              <ul className="mt-3 max-h-80 space-y-2.5 overflow-y-auto pr-1">
+                {logs.map((log) => {
+                  const badge = OUTCOME_LABEL[log.outcome] ?? {
+                    label: log.outcome,
+                    className: "border-slate-700 bg-slate-800 text-slate-300",
+                  };
+                  return (
+                    <li
+                      key={log.id}
+                      className="rounded-xl border border-slate-800 bg-night-900/90 p-3 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-slate-100">
+                          {log.jlptLevel} · CP {log.startedFromCheckpoint} → CP{" "}
+                          {log.endedAtCheckpoint}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-slate-400">
+                        Monster: {log.monstersDefeated} · Benar:{" "}
+                        <span className="text-emerald-300">
+                          {log.questionsCorrect}
+                        </span>{" "}
+                        · Salah:{" "}
+                        <span className="text-rose-300">
+                          {log.questionsWrong}
+                        </span>
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </div>
       </section>

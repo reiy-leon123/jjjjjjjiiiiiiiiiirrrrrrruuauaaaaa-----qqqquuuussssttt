@@ -1,8 +1,12 @@
 import { z } from "zod";
 import { JLPT_LEVELS, type JlptLevel } from "@/db/schema";
+import { expToNextLevel } from "./combat";
+
+export { expToNextLevel };
 
 export const jlptLevelSchema = z.enum(JLPT_LEVELS);
 export const characterGenderSchema = z.enum(["male", "female"]);
+export const questionDifficultySchema = z.enum(["normal", "shortcut", "boss"]);
 
 export const createCharacterSchema = z
   .object({
@@ -21,6 +25,72 @@ export const createCharacterSchema = z
 
 export type CreateCharacterInput = z.infer<typeof createCharacterSchema>;
 
+export const questionQuerySchema = z
+  .object({
+    jlptLevel: jlptLevelSchema,
+    difficulty: questionDifficultySchema.default("normal"),
+    excludeIds: z.array(z.string().min(1).max(64)).max(20).optional(),
+  })
+  .strict();
+
+export const submitAnswerSchema = z
+  .object({
+    questionId: z.string().min(1).max(64),
+    jlptLevel: jlptLevelSchema,
+    difficulty: questionDifficultySchema,
+    selectedIndex: z.number().int().min(0).max(3).nullable(),
+    isTimeout: z.boolean().default(false),
+    elapsedMs: z.number().int().min(0).max(120_000),
+    encounterIndex: z.number().int().min(0).max(5).default(0),
+    monsterRemainingHp: z.number().int().min(0).max(500).optional(),
+    challengeToken: z.string().min(10).max(1024).optional(),
+  })
+  .strict();
+
+export const checkpointActionSchema = z
+  .object({
+    jlptLevel: jlptLevelSchema,
+    mode: z.enum(["reach", "respawn", "restart_stage"]),
+    startedFromCheckpoint: z.number().int().min(0).max(9999).default(0),
+    monstersDefeated: z.number().int().min(0).max(500).default(0),
+    questionsCorrect: z.number().int().min(0).max(500).default(0),
+    questionsWrong: z.number().int().min(0).max(500).default(0),
+  })
+  .strict();
+
+export const createSaveSchema = z
+  .object({
+    slotName: z
+      .string()
+      .trim()
+      .min(2, "Nama slot minimal 2 karakter.")
+      .max(40, "Nama slot maksimal 40 karakter."),
+    jlptLevel: jlptLevelSchema,
+    overwriteSlotId: z.string().min(1).max(64).optional(),
+    logSession: z
+      .object({
+        startedFromCheckpoint: z.number().int().min(0).max(9999),
+        monstersDefeated: z.number().int().min(0).max(500),
+        questionsCorrect: z.number().int().min(0).max(500),
+        questionsWrong: z.number().int().min(0).max(500),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export const loadSaveSchema = z
+  .object({
+    slotId: z.string().min(1).max(64),
+  })
+  .strict();
+
+export const deleteSaveSchema = z
+  .object({
+    slotId: z.string().min(1).max(64),
+  })
+  .strict();
+
 export const INITIAL_CHARACTER_STATS = {
   level: 1,
   exp: 0,
@@ -30,11 +100,6 @@ export const INITIAL_CHARACTER_STATS = {
   coins: 0,
   lastPlayedJlpt: "N5" as JlptLevel,
 } as const;
-
-export function expToNextLevel(level: number): number {
-  const safeLevel = Math.max(1, Math.floor(level));
-  return safeLevel * 50;
-}
 
 export function parseJlptLevelParam(raw: string): JlptLevel | null {
   const parsed = jlptLevelSchema.safeParse(raw.trim().toUpperCase());

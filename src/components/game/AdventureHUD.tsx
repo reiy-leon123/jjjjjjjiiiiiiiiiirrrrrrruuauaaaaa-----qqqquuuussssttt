@@ -1,0 +1,192 @@
+"use client";
+
+import {
+  Flag,
+  Heart,
+  Pause,
+  Play,
+  Save,
+  Shield,
+  Sparkles,
+  Sword,
+} from "lucide-react";
+import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
+import { JLPT_ZONE_META } from "@/lib/assets";
+import { useGameStore } from "@/stores/useGameStore";
+
+interface AdventureHUDProps {
+  onOpenSave: () => void;
+  onTogglePause: () => void;
+}
+
+export function AdventureHUD({ onOpenSave, onTogglePause }: AdventureHUDProps) {
+  const jlptLevel = useGameStore((s) => s.jlptLevel);
+  const gender = useGameStore((s) => s.gender);
+  const characterName = useGameStore((s) => s.characterName);
+  const currentStage = useGameStore((s) => s.currentStage);
+  const currentCheckpoint = useGameStore((s) => s.currentCheckpoint);
+  const distanceProgress = useGameStore((s) => s.distanceProgress);
+  const phase = useGameStore((s) => s.phase);
+  const isPaused = useGameStore((s) => s.isPaused);
+  const playerStats = useGameStore((s) => s.playerStats);
+
+  const zoneMeta = JLPT_ZONE_META[jlptLevel];
+  const hpPct = Math.max(
+    0,
+    Math.min(100, Math.round((playerStats.hp / playerStats.maxHp) * 100)),
+  );
+  const expPct = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round((playerStats.exp / playerStats.expToNextLevel) * 100),
+    ),
+  );
+  const canSave = phase === "EXPLORING" || phase === "CHECKPOINT_REACHED";
+  const canTogglePause = phase === "EXPLORING";
+
+  const hpBarColor =
+    hpPct > 50
+      ? "from-emerald-600 to-emerald-400"
+      : hpPct > 25
+        ? "from-amber-600 to-amber-400"
+        : "from-rose-700 to-rose-400";
+
+  return (
+    <section
+      aria-label="Status petualangan"
+      className="rounded-2xl border border-slate-800 bg-night-900/95 p-4 shadow-lg shadow-black/40"
+    >
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        {/* Identitas & Bar HP/EXP */}
+        <div className="flex items-center gap-3.5">
+          <CharacterAvatar gender={gender} size="sm" className="shrink-0" />
+          <div className="min-w-0 flex-1 space-y-2 sm:w-72">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-base font-bold text-slate-50">
+                {characterName}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/40 bg-gold-500/15 px-2.5 py-0.5 text-[11px] font-bold text-gold-400">
+                <Sparkles className="h-3 w-3" />
+                Lv. {playerStats.level}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-night-950 px-2 py-0.5 text-[11px] text-rose-300">
+                <Sword className="h-3 w-3" />
+                {playerStats.atk}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-night-950 px-2 py-0.5 text-[11px] text-sky-300">
+                <Shield className="h-3 w-3" />
+                {playerStats.def}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <div>
+                <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <Heart className="h-3 w-3" />
+                    HP
+                  </span>
+                  <span className="font-mono text-slate-200">
+                    {playerStats.hp}/{playerStats.maxHp}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-night-950">
+                  <div
+                    className={`h-full rounded-full bg-gradient-to-r transition-all duration-300 ${hpBarColor}`}
+                    style={{ width: `${hpPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-0.5 flex items-center justify-between text-[11px]">
+                  <span className="text-gold-400">EXP</span>
+                  <span className="font-mono text-slate-300">
+                    {playerStats.exp}/{playerStats.expToNextLevel}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-night-950">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-500 to-gold-400 transition-all duration-300"
+                    style={{ width: `${expPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Info Zona & Tombol Aksi */}
+        <div className="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
+          <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2 text-right">
+            <p className="text-[11px] font-semibold tracking-wider text-gold-400 uppercase">
+              JLPT {jlptLevel} · {zoneMeta.label}
+            </p>
+            <p className="text-xs font-bold text-slate-100">
+              Stage {currentStage} · Checkpoint {currentCheckpoint}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!canTogglePause}
+              onClick={onTogglePause}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-950 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-400 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {isPaused ? (
+                <>
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Lanjut</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3.5 w-3.5" />
+                  <span>Jeda</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={!canSave}
+              onClick={onOpenSave}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-gold-400/40 bg-gold-500/10 px-3.5 py-2 text-xs font-semibold text-gold-400 transition hover:bg-gold-500/20 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>Simpan Game</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Bar Jarak menuju Checkpoint Berikutnya */}
+      <div className="mt-4">
+        <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-300">
+            <Flag className="h-3.5 w-3.5 text-gold-400" />
+            Jarak ke Checkpoint {currentCheckpoint + 1}
+          </span>
+          <span className="font-mono text-gold-400">{distanceProgress}%</span>
+        </div>
+        <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-night-950">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-crimson-600 via-rose-500 to-gold-400 transition-all duration-200"
+            style={{ width: `${distanceProgress}%` }}
+          />
+          {[25, 50, 65, 82].map((mark) => (
+            <span
+              key={mark}
+              title={mark === 50 ? "Gerbang Jalan Pintas" : "Encounter Monster"}
+              className={`absolute top-0 h-full w-0.5 ${
+                mark === 50 ? "bg-gold-400/80" : "bg-slate-400/50"
+              }`}
+              style={{ left: `${mark}%` }}
+            />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}

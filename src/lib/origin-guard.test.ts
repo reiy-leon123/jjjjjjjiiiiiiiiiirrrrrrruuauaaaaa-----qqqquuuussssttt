@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { assertSameOriginMutation, isSameOriginMutation } from "./origin-guard";
+import {
+  assertSameOriginMutation,
+  isSameOriginMutation,
+  resolveTrustedOrigins,
+} from "./origin-guard";
 
 describe("origin-guard", () => {
   test("mengizinkan permintaan dengan Origin yang sama", () => {
@@ -40,5 +44,34 @@ describe("origin-guard", () => {
       method: "POST",
     });
     expect(isSameOriginMutation(req)).toBe(false);
+  });
+
+  test("resolveTrustedOrigins otomatis mendukung apex, www, Vercel URL, dan env tambahan", () => {
+    expect(resolveTrustedOrigins("http://localhost:3000", {})).toEqual([
+      "http://localhost:3000",
+    ]);
+
+    expect(
+      resolveTrustedOrigins("https://aruji-quest.web.id", {
+        VERCEL_PROJECT_PRODUCTION_URL: "aruji-quest.vercel.app",
+        VERCEL_URL: "aruji-quest-preview.vercel.app",
+      }),
+    ).toEqual([
+      "https://aruji-quest.web.id",
+      "https://www.aruji-quest.web.id",
+      "https://aruji-quest.vercel.app",
+      "https://aruji-quest-preview.vercel.app",
+    ]);
+
+    expect(
+      resolveTrustedOrigins("https://www.aruji-quest.web.id", {
+        BETTER_AUTH_TRUSTED_ORIGINS: "https://staging.aruji-quest.web.id",
+      }),
+    ).toEqual([
+      "https://www.aruji-quest.web.id",
+      "https://aruji-quest.web.id",
+      "https://staging.aruji-quest.web.id",
+      "https://www.staging.aruji-quest.web.id",
+    ]);
   });
 });

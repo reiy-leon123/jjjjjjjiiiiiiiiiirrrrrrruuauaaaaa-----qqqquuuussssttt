@@ -1,0 +1,221 @@
+import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { adventureLogs, characters, db, saveSlots, stageProgress } from "@/db";
+import { apiError } from "@/lib/api-response";
+import { JLPT_ZONE_META } from "@/lib/assets";
+import { requireOwnedCharacter } from "@/lib/auth-guard";
+import { CHECKPOINTS_PER_STAGE, calculateCheckpointHeal } from "@/lib/combat";
+import { assertSameOriginMutation } from "@/lib/origin-guard";
+import { checkpointActionSchema } from "@/lib/validators";
+
+export async function POST(request: Request) {
+  const originErr = assertSameOriginMutation(request);
+  if (originErr) return originErr;
+
+  const auth = await requireOwnedCharacter(request);
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
+  }
+
+  const parsed = checkpointActionSchema.safeParse(body);
+  if (!parsed.success) {
+    return apiError(
+      400,
+      "VALIDATION_ERROR",
+      parsed.error.issues[0]?.message ?? "Payload checkpoint tidak valid.",
+    );
+  }
+
+  const data = parsed.data;
+  const character = auth.character;
+
+  const [stage] = await db
+    .select()
+    .from(stageProgress)
+    .where(
+      and(
+        eq(stageProgress.characterId, character.id),
+        eq(stageProgress.jlptLevel, data.jlptLevel),
+      ),
+    )
+    .limit(1);
+
+  if (!stage) {
+    return apiError(404, "NOT_FOUND", "Progres zona JLPT tidak ditemukan.");
+  }
+
+  const now = Date.now();
+  const zoneLabel = JLPT_ZONE_META[data.jlptLevel].label;
+
+  const result = await db.transaction(async (tx) => {
+    if (data.mode === "reach") {
+      const nextCheckpoint = stage.lastCheckpoint + 1;
+      const nextHighest = Math.max(stage.highestCheckpoint, nextCheckpoint);
+      const nextStage = Math.floor(nextCheckpoint / CHECKPOINTS_PER_STAGE) + 1;
+      const healedHp = calculateCheckpointHeal(
+        stage.currentHp,
+        character.maxHp,
+      );
+
+      const [updatedStage] = await tx
+        .update(stageProgress)
+        .set({
+          currentStage: nextStage,
+          lastCheckpoint: nextCheckpoint,
+          highestCheckpoint: nextHighest,
+          currentHp: healedHp,
+          updatedAt: now,
+        })
+        .where(eq(stageProgress.id, stage.id))
+        .returning();
+
+      const [updatedChar] = await tx
+        .update(characters)
+        .set({
+          lastPlayedJlpt: data.jlptLevel,
+          updatedAt: now,
+        })
+        .where(eq(characters.id, character.id))
+        .returning();
+
+      const [existingAuto] = await tx
+        .select()
+        .from(saveSlots)
+        .where(
+          and(
+            eq(saveSlots.characterId, character.id),
+            eq(saveSlots.isAutoSave, true),
+          ),
+        )
+        .limit(1);
+
+      const snapshotMetaJson = JSON.stringify({
+        level: character.level,
+        exp: character.exp,
+        zoneLabel,
+      });
+
+      let autoSaveSlot: typeof saveSlots.$inferSelect | undefined;
+      if (existingAuto) {
+        const [row] = await tx
+          .update(saveSlots)
+          .set({
+            slotName: "Auto-Save",
+            jlptLevel: data.jlptLevel,
+            stageNumber: nextStage,
+            checkpointNumber: nextCheckpoint,
+            savedHp: healedHp,
+            snapshotMetaJson,
+            savedAt: now,
+          })
+          .where(eq(saveSlots.id, existingAuto.id))
+          .returning();
+        autoSaveSlot = row;
+      } else {
+        const [row] = await tx
+          .insert(saveSlots)
+          .values({
+            id: `save-${randomUUID()}`,
+            characterId: character.id,
+            slotName: "Auto-Save",
+            isAutoSave: true,
+            jlptLevel: data.jlptLevel,
+            stageNumber: nextStage,
+            checkpointNumber: nextCheckpoint,
+            savedHp: healedHp,
+            snapshotMetaJson,
+            savedAt: now,
+          })
+          .returning();
+        autoSaveSlot = row;
+      }
+
+      await tx.insert(adventureLogs).values({
+        id: `log-${randomUUID()}`,
+        characterId: character.id,
+        jlptLevel: data.jlptLevel,
+        startedFromCheckpoint: data.startedFromCheckpoint,
+        endedAtCheckpoint: nextCheckpoint,
+        monstersDefeated: data.monstersDefeated,
+        questionsCorrect: data.questionsCorrect,
+        questionsWrong: data.questionsWrong,
+        outcome: "checkpoint",
+        createdAt: now,
+      });
+
+      return {
+        stageProgress: updatedStage ?? stage,
+        character: updatedChar ?? character,
+        autoSaveSlot: autoSaveSlot ?? null,
+        healedAmount: Math.max(0, healedHp - stage.currentHp),
+      };
+    }
+
+    if (data.mode === "respawn") {
+      await tx.insert(adventureLogs).values({
+        id: `log-${randomUUID()}`,
+        characterId: character.id,
+        jlptLevel: data.jlptLevel,
+        startedFromCheckpoint: data.startedFromCheckpoint,
+        endedAtCheckpoint: stage.lastCheckpoint,
+        monstersDefeated: data.monstersDefeated,
+        questionsCorrect: data.questionsCorrect,
+        questionsWrong: data.questionsWrong,
+        outcome: "game_over",
+        createdAt: now,
+      });
+
+      const [updatedStage] = await tx
+        .update(stageProgress)
+        .set({
+          currentHp: character.maxHp,
+          updatedAt: now,
+        })
+        .where(eq(stageProgress.id, stage.id))
+        .returning();
+
+      return {
+        stageProgress: updatedStage ?? stage,
+        character,
+        autoSaveSlot: null,
+        healedAmount: Math.max(0, character.maxHp - stage.currentHp),
+      };
+    }
+
+    // restart_stage
+    const [updatedStage] = await tx
+      .update(stageProgress)
+      .set({
+        currentStage: 1,
+        lastCheckpoint: 0,
+        currentHp: character.maxHp,
+        updatedAt: now,
+      })
+      .where(eq(stageProgress.id, stage.id))
+      .returning();
+
+    const [updatedChar] = await tx
+      .update(characters)
+      .set({
+        lastPlayedJlpt: data.jlptLevel,
+        updatedAt: now,
+      })
+      .where(eq(characters.id, character.id))
+      .returning();
+
+    return {
+      stageProgress: updatedStage ?? stage,
+      character: updatedChar ?? character,
+      autoSaveSlot: null,
+      healedAmount: 0,
+    };
+  });
+
+  return NextResponse.json(result);
+}

@@ -1,7 +1,7 @@
 # HASIL.md — hasil `bun run check`
 
-- Waktu: 2026-12-28 13:59 WIB
-- Commit: (belum ada commit) (+ 16 entri untracked di working tree)
+- Waktu: 2026-12-28 14:52 WIB
+- Commit: `803ac73` (+ 24 berkas berubah)
 - Perintah: `bun run check`
 - Exit code: 0
 - Status: **LULUS**
@@ -12,15 +12,12 @@
 |---|---|
 | lint (Biome) | LULUS |
 | typecheck (`tsc --noEmit`) | LULUS |
-| test (`bun test`) | LULUS |
-| audit (`audit:all`) | LULUS |
-| build (`next build`) | LULUS |
+| test (`bun test`) | LULUS (17 pass, 0 fail) |
+| audit (`audit:all`) | LULUS (6/6 gerbang audit) |
+| build (`next build`) | LULUS (13/13 static, 15 route) |
 
 ## Galat (maks 10, urutan kemunculan)
-Tidak ada galat.
+(tidak ada)
 
 ## Catatan
-- Biome 2.6.12 memeriksa 46 berkas dengan 0 error dan 0 warning.
-- `bun test` lulus 11/11 tes (304 `expect()` di 3 berkas).
-- `audit:all` lulus 6/6 gerbang keamanan & aksesibilitas.
-- `next build` (Next.js 16.5.3 Turbopack) berhasil membangun seluruh 10 route aplikasi.
+Seluruh gerbang kualitas Fase 2 lulus pada `pixi.js@8.24.0` dan `next@16.5.3` (Turbopack).

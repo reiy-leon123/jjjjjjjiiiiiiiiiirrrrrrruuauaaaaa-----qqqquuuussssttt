@@ -2,8 +2,10 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { account, db, session, user, verification } from "@/db";
+import { resolveTrustedOrigins } from "@/lib/origin-guard";
 
 const baseURL = process.env.BETTER_AUTH_URL || "http://localhost:3000";
+const trustedOrigins = resolveTrustedOrigins(baseURL);
 
 export const auth = betterAuth({
   baseURL,
@@ -21,7 +23,7 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 8,
   },
-  trustedOrigins: [baseURL],
+  trustedOrigins,
   plugins: [nextCookies()],
 });
 

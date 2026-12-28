@@ -1,0 +1,352 @@
+"use client";
+
+import {
+  AnimatedSprite,
+  Container,
+  Graphics,
+  Sprite,
+  Text,
+  type Texture,
+} from "pixi.js";
+import type { LoadedPlayerFrames } from "./AssetLoader";
+
+export type PlayerAnimState = "idle" | "run" | "attack" | "hurt" | "jump";
+
+function computeScaleToHeight(texture: Texture, targetHeight: number): number {
+  const h = Math.max(1, texture.height);
+  return targetHeight / h;
+}
+
+export class PlayerEntity {
+  public readonly container = new Container();
+  private readonly sprite: AnimatedSprite;
+  private readonly shadow: Graphics;
+  private readonly frames: LoadedPlayerFrames;
+  private state: PlayerAnimState = "run";
+  private baseX = 140;
+  private baseY = 240;
+  private targetHeight = 152;
+  private timer = 0;
+  private actionTimer = 0;
+  private lungeTimer = 0;
+  private flashTimer = 0;
+  private jumpTimer = 0;
+  private flashColor = 0xffffff;
+
+  constructor(frames: LoadedPlayerFrames) {
+    this.frames = frames;
+
+    this.shadow = new Graphics();
+    this.shadow.ellipse(0, 0, 34, 8).fill({ color: 0x000000, alpha: 0.42 });
+
+    this.sprite = new AnimatedSprite(frames.run);
+    this.sprite.anchor.set(0.5, 1);
+    this.sprite.animationSpeed = 0.16;
+    this.sprite.play();
+
+    this.container.addChild(this.shadow, this.sprite);
+    this.applyScale();
+  }
+
+  public setBasePosition(
+    x: number,
+    groundY: number,
+    targetHeight: number,
+  ): void {
+    this.baseX = x;
+    this.baseY = groundY;
+    this.targetHeight = targetHeight;
+    this.container.x = x;
+    this.container.y = groundY;
+    this.applyScale();
+  }
+
+  private applyScale(): void {
+    const tex = this.sprite.textures[0] as Texture | undefined;
+    if (!tex) return;
+    const scale = computeScaleToHeight(tex, this.targetHeight);
+    this.sprite.scale.set(scale, scale);
+  }
+
+  public setState(next: PlayerAnimState): void {
+    if (this.state === next) return;
+    this.state = next;
+    const list = this.frames[next];
+    this.sprite.textures = list;
+    this.sprite.loop = next === "idle" || next === "run";
+    this.sprite.animationSpeed =
+      next === "run"
+        ? 0.16
+        : next === "attack"
+          ? 0.24
+          : next === "hurt"
+            ? 0.18
+            : 0.1;
+    this.applyScale();
+    this.sprite.gotoAndPlay(0);
+  }
+
+  public playAttack(isCritical: boolean): void {
+    this.setState("attack");
+    this.actionTimer = 0.46;
+    this.lungeTimer = 0.36;
+    this.flashTimer = isCritical ? 0.28 : 0;
+    this.flashColor = 0xfbbf24;
+  }
+
+  public playHurt(): void {
+    this.setState("hurt");
+    this.actionTimer = 0.42;
+    this.flashTimer = 0.3;
+    this.flashColor = 0xf43f5e;
+  }
+
+  public playJump(): void {
+    this.setState("jump");
+    this.jumpTimer = 0.72;
+    this.actionTimer = 0.72;
+  }
+
+  public update(deltaSec: number, defaultState: PlayerAnimState): void {
+    this.timer += deltaSec;
+
+    if (this.actionTimer > 0) {
+      this.actionTimer -= deltaSec;
+      if (this.actionTimer <= 0 && this.state !== defaultState) {
+        this.setState(defaultState);
+      }
+    } else if (this.state !== defaultState) {
+      this.setState(defaultState);
+    }
+
+    // Lunge ke kanan saat menyerang
+    let offsetX = 0;
+    if (this.lungeTimer > 0) {
+      this.lungeTimer -= deltaSec;
+      const p = 1 - Math.max(0, this.lungeTimer) / 0.36;
+      offsetX = Math.sin(p * Math.PI) * 58;
+    }
+
+    // Lompatan parabola saat Shortcut Gate berhasil
+    let offsetY = 0;
+    let rotation = 0;
+    if (this.jumpTimer > 0) {
+      this.jumpTimer -= deltaSec;
+      const p = 1 - Math.max(0, this.jumpTimer) / 0.72;
+      offsetY = -Math.sin(p * Math.PI) * 86;
+      rotation = Math.sin(p * Math.PI) * 0.1;
+    } else if (this.state === "run" && this.frames.run.length <= 1) {
+      // Animasi langkah prosedural bila frame run baru 1 gambar
+      offsetY = -Math.abs(Math.sin(this.timer * 10)) * 9;
+      rotation = Math.sin(this.timer * 10) * 0.035;
+    } else if (this.state === "run") {
+      offsetY = -Math.abs(Math.sin(this.timer * 9)) * 3;
+    } else if (this.state === "idle") {
+      offsetY = Math.sin(this.timer * 2.6) * 2;
+    }
+
+    if (this.flashTimer > 0) {
+      this.flashTimer -= deltaSec;
+      this.sprite.tint = this.flashColor;
+      if (this.flashColor === 0xf43f5e) {
+        offsetX -= Math.sin(this.timer * 48) * 6;
+      }
+    } else {
+      this.sprite.tint = 0xffffff;
+    }
+
+    this.container.x = this.baseX + offsetX;
+    this.container.y = this.baseY;
+    this.sprite.y = offsetY;
+    this.sprite.rotation = rotation;
+    this.shadow.scale.set(1 + offsetY / 260, 1);
+  }
+}
+
+export class MonsterEntity {
+  public readonly container = new Container();
+  private readonly sprite: Sprite;
+  private readonly shadow: Graphics;
+  private readonly textures: Texture[];
+  private visible = false;
+  private defeatTimer = 0;
+  private lungeTimer = 0;
+  private flashTimer = 0;
+  private timer = 0;
+  private targetX = 520;
+  private currentX = 900;
+  private baseY = 240;
+  private targetHeight = 132;
+  private stageWidth = 760;
+
+  constructor(textures: Texture[]) {
+    this.textures = textures;
+    this.shadow = new Graphics();
+    this.shadow.ellipse(0, 0, 38, 8).fill({ color: 0x000000, alpha: 0.45 });
+
+    this.sprite = new Sprite(textures[0]);
+    this.sprite.anchor.set(0.5, 1);
+    this.container.addChild(this.shadow, this.sprite);
+    this.container.visible = false;
+  }
+
+  public setLayout(
+    stageWidth: number,
+    targetX: number,
+    groundY: number,
+    targetHeight: number,
+  ): void {
+    this.stageWidth = stageWidth;
+    this.targetX = targetX;
+    this.baseY = groundY;
+    this.targetHeight = targetHeight;
+    this.container.y = groundY;
+    this.applyScale();
+  }
+
+  private applyScale(): void {
+    if (!this.sprite.texture) return;
+    const scale = computeScaleToHeight(this.sprite.texture, this.targetHeight);
+    this.sprite.scale.set(scale, scale);
+  }
+
+  public spawn(variantIndex: number): void {
+    const tex =
+      this.textures[variantIndex % this.textures.length] ?? this.textures[0];
+    if (tex) {
+      this.sprite.texture = tex;
+    }
+    this.visible = true;
+    this.defeatTimer = 0;
+    this.lungeTimer = 0;
+    this.flashTimer = 0;
+    this.currentX = this.stageWidth + 140;
+    this.container.alpha = 1;
+    this.container.visible = true;
+    this.sprite.tint = 0xffffff;
+    this.sprite.y = 0;
+    this.applyScale();
+  }
+
+  public hideImmediate(): void {
+    this.visible = false;
+    this.defeatTimer = 0;
+    this.container.visible = false;
+  }
+
+  public playHurt(isCritical: boolean): void {
+    this.flashTimer = isCritical ? 0.34 : 0.24;
+  }
+
+  public playAttack(): void {
+    this.lungeTimer = 0.36;
+  }
+
+  public playDefeat(): void {
+    this.defeatTimer = 0.52;
+  }
+
+  public update(deltaSec: number): void {
+    if (!this.visible) return;
+    this.timer += deltaSec;
+
+    // Slide masuk dari kanan
+    this.currentX +=
+      (this.targetX - this.currentX) * Math.min(1, deltaSec * 6.5);
+
+    let offsetX = 0;
+    const offsetY = Math.sin(this.timer * 3.1) * 4;
+
+    if (this.lungeTimer > 0) {
+      this.lungeTimer -= deltaSec;
+      const p = 1 - Math.max(0, this.lungeTimer) / 0.36;
+      offsetX = -Math.sin(p * Math.PI) * 56;
+    }
+
+    if (this.flashTimer > 0) {
+      this.flashTimer -= deltaSec;
+      this.sprite.tint = 0xf43f5e;
+      offsetX += Math.sin(this.timer * 56) * 7;
+    } else {
+      this.sprite.tint = 0xffffff;
+    }
+
+    if (this.defeatTimer > 0) {
+      this.defeatTimer -= deltaSec;
+      const ratio = Math.max(0, this.defeatTimer / 0.52);
+      this.container.alpha = ratio;
+      this.sprite.y = -(1 - ratio) * 24;
+      const baseScale = computeScaleToHeight(
+        this.sprite.texture,
+        this.targetHeight,
+      );
+      this.sprite.scale.set(baseScale * (0.6 + ratio * 0.4));
+      if (this.defeatTimer <= 0) {
+        this.visible = false;
+        this.container.visible = false;
+      }
+    } else {
+      this.container.alpha = 1;
+      this.sprite.y = offsetY;
+    }
+
+    this.container.x = this.currentX + offsetX;
+    this.container.y = this.baseY;
+  }
+}
+
+interface PopupEntry {
+  text: Text;
+  life: number;
+  maxLife: number;
+  vy: number;
+}
+
+export class FloatingTextManager {
+  public readonly container = new Container();
+  private readonly items: PopupEntry[] = [];
+
+  public spawn(
+    label: string,
+    x: number,
+    y: number,
+    color: number,
+    fontSize = 24,
+  ): void {
+    const text = new Text({
+      text: label,
+      style: {
+        fontFamily: "Segoe UI, system-ui, sans-serif",
+        fontSize,
+        fontWeight: "900",
+        fill: color,
+        stroke: { color: 0x070914, width: 4 },
+      },
+    });
+    text.anchor.set(0.5, 0.5);
+    text.x = x;
+    text.y = y;
+    this.container.addChild(text);
+    this.items.push({
+      text,
+      life: 0.95,
+      maxLife: 0.95,
+      vy: 48,
+    });
+  }
+
+  public update(deltaSec: number): void {
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const entry = this.items[i];
+      if (!entry) continue;
+      entry.life -= deltaSec;
+      entry.text.y -= entry.vy * deltaSec;
+      entry.text.alpha = Math.max(0, entry.life / entry.maxLife);
+      if (entry.life <= 0) {
+        this.container.removeChild(entry.text);
+        entry.text.destroy();
+        this.items.splice(i, 1);
+      }
+    }
+  }
+}
