@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { KANJI_THEMES, type KanjiThemeId } from "@/db/lessons/kanji-themes";
 import {
   JLPT_LEVELS,
   type JlptLevel,
@@ -67,6 +68,9 @@ export function DojoClient({
   const [activeCategory, setActiveCategory] =
     useState<LessonCategory>("hiragana");
   const [kanjiFilter, setKanjiFilter] = useState<"ALL" | JlptLevel>("ALL");
+  const [kanjiThemeFilter, setKanjiThemeFilter] = useState<
+    "ALL" | KanjiThemeId
+  >("ALL");
   const [statusFilter, setStatusFilter] = useState<"all" | LessonStatus>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
@@ -108,6 +112,29 @@ export function DojoClient({
     return counts;
   }, [lessons]);
 
+  const kanjiThemeCounts = useMemo(() => {
+    const counts: Record<"ALL" | KanjiThemeId, number> = {
+      ALL: 0,
+      orang_tubuh: 0,
+      alam_waktu: 0,
+      tempat_arah: 0,
+      belajar_ilmu: 0,
+      benda_budaya: 0,
+      sifat_angka: 0,
+      kerja_aktivitas: 0,
+      gerak_perubahan: 0,
+    };
+    for (const item of lessons) {
+      if (item.category !== "kanji") continue;
+      if (kanjiFilter !== "ALL" && item.jlptLevel !== kanjiFilter) continue;
+      counts.ALL += 1;
+      if (item.theme) {
+        counts[item.theme] += 1;
+      }
+    }
+    return counts;
+  }, [kanjiFilter, lessons]);
+
   const visibleLessons = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return lessons.filter((item) => {
@@ -119,17 +146,37 @@ export function DojoClient({
       ) {
         return false;
       }
+      if (
+        activeCategory === "kanji" &&
+        kanjiThemeFilter !== "ALL" &&
+        item.theme !== kanjiThemeFilter
+      ) {
+        return false;
+      }
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
       if (q.length > 0) {
         return (
           item.symbol.toLowerCase().includes(q) ||
           item.reading.toLowerCase().includes(q) ||
-          item.meaning.toLowerCase().includes(q)
+          item.meaning.toLowerCase().includes(q) ||
+          item.jukugo.some(
+            (j) =>
+              j.word.toLowerCase().includes(q) ||
+              j.reading.toLowerCase().includes(q) ||
+              j.meaning.toLowerCase().includes(q),
+          )
         );
       }
       return true;
     });
-  }, [activeCategory, kanjiFilter, lessons, searchQuery, statusFilter]);
+  }, [
+    activeCategory,
+    kanjiFilter,
+    kanjiThemeFilter,
+    lessons,
+    searchQuery,
+    statusFilter,
+  ]);
 
   const selectedIndex = useMemo(() => {
     if (!selectedLessonId) return -1;
@@ -419,6 +466,28 @@ export function DojoClient({
                 <option value="learning">Sedang Dipelajari</option>
                 <option value="mastered">Sudah Hafal</option>
               </select>
+
+              {activeCategory === "kanji" ? (
+                <select
+                  aria-label="Filter tema Kanji"
+                  value={kanjiThemeFilter}
+                  onChange={(event) =>
+                    setKanjiThemeFilter(
+                      event.target.value as "ALL" | KanjiThemeId,
+                    )
+                  }
+                  className="rounded-xl border border-slate-700/80 bg-night-950 px-3 py-2 text-xs font-medium text-slate-200 focus:border-gold-400/70 focus:outline-none"
+                >
+                  <option value="ALL">
+                    Semua Tema ({kanjiThemeCounts.ALL})
+                  </option>
+                  {KANJI_THEMES.map((theme) => (
+                    <option key={theme.id} value={theme.id}>
+                      {theme.label} ({kanjiThemeCounts[theme.id]})
+                    </option>
+                  ))}
+                </select>
+              ) : null}
             </div>
           </div>
 

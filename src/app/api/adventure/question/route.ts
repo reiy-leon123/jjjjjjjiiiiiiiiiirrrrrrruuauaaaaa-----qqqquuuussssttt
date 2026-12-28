@@ -108,7 +108,7 @@ export async function GET(request: Request) {
         eq(questions.difficulty, difficulty),
       ),
     )
-    .limit(100);
+    .limit(200);
 
   if (rows.length === 0 && difficulty !== "normal") {
     rows = await db
@@ -130,7 +130,7 @@ export async function GET(request: Request) {
           eq(questions.difficulty, "normal"),
         ),
       )
-      .limit(100);
+      .limit(200);
   }
 
   if (rows.length === 0) {
@@ -158,7 +158,7 @@ export async function GET(request: Request) {
           inArray(learningHistory.questionId, candidateIds),
         ),
       )
-      .limit(100),
+      .limit(200),
     db
       .select({ lessonId: lessonProgress.lessonId })
       .from(lessonProgress)

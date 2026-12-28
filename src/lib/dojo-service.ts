@@ -2,6 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { and, asc, eq, type SQL } from "drizzle-orm";
 import { db, lessonProgress, lessons } from "@/db";
+import {
+  getKanjiJukugo,
+  type KanjiJukugoExample,
+} from "@/db/lessons/kanji-jukugo";
+import {
+  getKanjiTheme,
+  KANJI_THEME_LABELS,
+  type KanjiThemeId,
+} from "@/db/lessons/kanji-themes";
 import type {
   LessonCategory,
   LessonJlptLevel,
@@ -41,6 +50,9 @@ export interface DojoLessonDTO {
   strokePaths: LessonStrokeData;
   audioUrl: string | null;
   speechText: string;
+  theme: KanjiThemeId | null;
+  themeLabel: string | null;
+  jukugo: KanjiJukugoExample[];
   orderIndex: number;
   status: LessonStatus;
   practiceCount: number;
@@ -128,6 +140,8 @@ export async function getDojoLessonsForCharacter(
     else if (status === "learning") learningCount += 1;
     else newCount += 1;
 
+    const theme = getKanjiTheme(lesson);
+
     return {
       id: lesson.id,
       category: lesson.category,
@@ -142,6 +156,9 @@ export async function getDojoLessonsForCharacter(
         ? candidateAudioPath
         : null,
       speechText: buildLessonSpeechText(lesson),
+      theme,
+      themeLabel: theme ? KANJI_THEME_LABELS[theme] : null,
+      jukugo: getKanjiJukugo(lesson.id),
       orderIndex: lesson.orderIndex,
       status,
       practiceCount: progress?.practiceCount ?? 0,

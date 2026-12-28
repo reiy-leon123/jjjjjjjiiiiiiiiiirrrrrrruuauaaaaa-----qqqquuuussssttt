@@ -1,3 +1,4 @@
+import type { KanjiThemeId } from "@/db/lessons/kanji-themes";
 import type { JlptLevel, LessonCategory } from "@/db/schema";
 import type { DojoLessonDTO } from "./dojo-service";
 
@@ -7,6 +8,7 @@ export type DojoQuizFocus = "unmastered" | "all";
 export interface DojoQuizConfig {
   category: LessonCategory;
   kanjiLevel: "ALL" | JlptLevel;
+  kanjiTheme?: "ALL" | KanjiThemeId;
   quizType: DojoQuizType;
   focus: DojoQuizFocus;
   count: number;
@@ -80,7 +82,19 @@ export function buildDojoQuizSession(
       ? categoryPool.filter((item) => item.jlptLevel === config.kanjiLevel)
       : categoryPool;
 
-  const basePool = levelPool.length > 0 ? levelPool : categoryPool;
+  const themePool =
+    config.category === "kanji" &&
+    config.kanjiTheme &&
+    config.kanjiTheme !== "ALL"
+      ? levelPool.filter((item) => item.theme === config.kanjiTheme)
+      : levelPool;
+
+  const basePool =
+    themePool.length > 0
+      ? themePool
+      : levelPool.length > 0
+        ? levelPool
+        : categoryPool;
 
   let questionPool: DojoLessonDTO[];
   if (config.onlyLessonIds && config.onlyLessonIds.length > 0) {

@@ -106,6 +106,11 @@ export function LessonDetailModal({
                     >
                       {statusInfo.label}
                     </span>
+                    {lesson.themeLabel ? (
+                      <span className="inline-flex items-center rounded-full border border-slate-700 bg-night-900 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+                        {lesson.themeLabel}
+                      </span>
+                    ) : null}
                   </div>
                   <p className="text-xl font-bold text-gold-400">
                     {lesson.reading}
@@ -165,6 +170,49 @@ export function LessonDetailModal({
                   {lesson.visualHint}
                 </p>
               </div>
+
+              {lesson.jukugo.length > 0 ? (
+                <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-4">
+                  <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-indigo-300 uppercase">
+                    <BookOpen className="h-4 w-4" />
+                    <span>Contoh Kata (Jukugo)</span>
+                  </div>
+                  <div className="mt-2.5 space-y-2">
+                    {lesson.jukugo.map((item) => (
+                      <div
+                        key={`${lesson.id}-${item.word}`}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-night-950/75 px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="font-jp text-base font-bold text-slate-50">
+                              {item.word}
+                            </span>
+                            <span className="font-jp text-xs font-semibold text-gold-300">
+                              {item.reading}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300">
+                            {item.meaning}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Dengarkan kata ${item.word}`}
+                          onClick={() =>
+                            audioEngine.speakJapanese(item.reading, null, {
+                              rate: 1,
+                            })
+                          }
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-night-900 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
+                        >
+                          <Volume2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               <PronunciationPractice lesson={lesson} />
 

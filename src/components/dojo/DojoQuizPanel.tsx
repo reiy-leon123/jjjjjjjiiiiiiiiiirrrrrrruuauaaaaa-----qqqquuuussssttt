@@ -12,6 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { KANJI_THEMES, type KanjiThemeId } from "@/db/lessons/kanji-themes";
 import {
   JLPT_LEVELS,
   type JlptLevel,
@@ -59,6 +60,7 @@ export function DojoQuizPanel({
 
   const [category, setCategory] = useState<LessonCategory>("hiragana");
   const [kanjiLevel, setKanjiLevel] = useState<"ALL" | JlptLevel>("N5");
+  const [kanjiTheme, setKanjiTheme] = useState<"ALL" | KanjiThemeId>("ALL");
   const [quizType, setQuizType] = useState<DojoQuizType>("listening");
   const [focus, setFocus] = useState<DojoQuizFocus>("unmastered");
   const [count, setCount] = useState<number>(10);
@@ -77,6 +79,48 @@ export function DojoQuizPanel({
     text: string;
   } | null>(null);
 
+  const kanjiLevelCounts = useMemo(() => {
+    const counts: Record<"ALL" | JlptLevel, number> = {
+      ALL: 0,
+      N5: 0,
+      N4: 0,
+      N3: 0,
+      N2: 0,
+      N1: 0,
+    };
+    for (const item of lessons) {
+      if (item.category !== "kanji") continue;
+      counts.ALL += 1;
+      if (item.jlptLevel !== "BASIC") {
+        counts[item.jlptLevel] += 1;
+      }
+    }
+    return counts;
+  }, [lessons]);
+
+  const kanjiThemeCounts = useMemo(() => {
+    const counts: Record<"ALL" | KanjiThemeId, number> = {
+      ALL: 0,
+      orang_tubuh: 0,
+      alam_waktu: 0,
+      tempat_arah: 0,
+      belajar_ilmu: 0,
+      benda_budaya: 0,
+      sifat_angka: 0,
+      kerja_aktivitas: 0,
+      gerak_perubahan: 0,
+    };
+    for (const item of lessons) {
+      if (item.category !== "kanji") continue;
+      if (kanjiLevel !== "ALL" && item.jlptLevel !== kanjiLevel) continue;
+      counts.ALL += 1;
+      if (item.theme) {
+        counts[item.theme] += 1;
+      }
+    }
+    return counts;
+  }, [kanjiLevel, lessons]);
+
   const availablePoolCount = useMemo(() => {
     return lessons.filter((item) => {
       if (item.category !== category) return false;
@@ -87,9 +131,16 @@ export function DojoQuizPanel({
       ) {
         return false;
       }
+      if (
+        category === "kanji" &&
+        kanjiTheme !== "ALL" &&
+        item.theme !== kanjiTheme
+      ) {
+        return false;
+      }
       return true;
     }).length;
-  }, [category, kanjiLevel, lessons]);
+  }, [category, kanjiLevel, kanjiTheme, lessons]);
 
   const unmasteredPoolCount = useMemo(() => {
     return lessons.filter((item) => {
@@ -101,9 +152,16 @@ export function DojoQuizPanel({
       ) {
         return false;
       }
+      if (
+        category === "kanji" &&
+        kanjiTheme !== "ALL" &&
+        item.theme !== kanjiTheme
+      ) {
+        return false;
+      }
       return item.status !== "mastered";
     }).length;
-  }, [category, kanjiLevel, lessons]);
+  }, [category, kanjiLevel, kanjiTheme, lessons]);
 
   const currentItem = sessionItems?.[currentIndex] ?? null;
 
@@ -261,6 +319,7 @@ export function DojoQuizPanel({
     const built = buildDojoQuizSession(lessons, {
       category,
       kanjiLevel,
+      kanjiTheme,
       quizType: effectiveType,
       focus,
       count: onlyLessonIds ? onlyLessonIds.length : count,
@@ -327,27 +386,70 @@ export function DojoQuizPanel({
           </label>
 
           {category === "kanji" ? (
-            <label className="space-y-1.5">
-              <span className="block text-xs font-semibold text-slate-300">
-                Level Kanji JLPT
-              </span>
-              <select
-                aria-label="Level Kanji kuis Dojo"
-                value={kanjiLevel}
-                onChange={(event) =>
-                  setKanjiLevel(event.target.value as "ALL" | JlptLevel)
-                }
-                className="w-full rounded-xl border border-slate-700 bg-night-900 px-3 py-2.5 text-sm text-slate-100 focus:border-gold-400/70 focus:outline-none"
-              >
-                <option value="N5">N5 (103 Kanji)</option>
-                <option value="ALL">Semua Level</option>
-                {JLPT_LEVELS.filter((l) => l !== "N5").map((level) => (
-                  <option key={level} value={level}>
-                    {level}
+            <>
+              <label className="space-y-1.5">
+                <span className="block text-xs font-semibold text-slate-300">
+                  Level Kanji JLPT
+                </span>
+                <select
+                  aria-label="Level Kanji kuis Dojo"
+                  value={kanjiLevel}
+                  onChange={(event) => {
+                    const nextLevel = event.target.value as "ALL" | JlptLevel;
+                    setKanjiLevel(nextLevel);
+                    if (kanjiTheme !== "ALL") {
+                      const remaining = lessons.filter(
+                        (item) =>
+                          item.category === "kanji" &&
+                          (nextLevel === "ALL" ||
+                            item.jlptLevel === nextLevel) &&
+                          item.theme === kanjiTheme,
+                      ).length;
+                      if (remaining === 0) setKanjiTheme("ALL");
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-700 bg-night-900 px-3 py-2.5 text-sm text-slate-100 focus:border-gold-400/70 focus:outline-none"
+                >
+                  <option value="N5">N5 ({kanjiLevelCounts.N5} Kanji)</option>
+                  <option value="N4">N4 ({kanjiLevelCounts.N4} Kanji)</option>
+                  <option value="ALL">
+                    Semua Level ({kanjiLevelCounts.ALL} Kanji)
                   </option>
-                ))}
-              </select>
-            </label>
+                  {JLPT_LEVELS.filter((l) => l !== "N5" && l !== "N4").map(
+                    (level) => (
+                      <option key={level} value={level}>
+                        {level} ({kanjiLevelCounts[level]} Kanji)
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+
+              <label className="space-y-1.5">
+                <span className="block text-xs font-semibold text-slate-300">
+                  Tema Kanji
+                </span>
+                <select
+                  aria-label="Tema Kanji kuis Dojo"
+                  value={kanjiTheme}
+                  onChange={(event) =>
+                    setKanjiTheme(event.target.value as "ALL" | KanjiThemeId)
+                  }
+                  className="w-full rounded-xl border border-slate-700 bg-night-900 px-3 py-2.5 text-sm text-slate-100 focus:border-gold-400/70 focus:outline-none"
+                >
+                  <option value="ALL">
+                    Semua Tema ({kanjiThemeCounts.ALL})
+                  </option>
+                  {KANJI_THEMES.filter(
+                    (theme) => kanjiThemeCounts[theme.id] > 0,
+                  ).map((theme) => (
+                    <option key={theme.id} value={theme.id}>
+                      {theme.label} ({kanjiThemeCounts[theme.id]})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
           ) : null}
 
           <label className="space-y-1.5">

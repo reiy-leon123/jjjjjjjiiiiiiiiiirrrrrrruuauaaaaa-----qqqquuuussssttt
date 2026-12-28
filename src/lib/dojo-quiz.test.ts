@@ -15,6 +15,9 @@ function makeLesson(
     strokePaths: [],
     audioUrl: null,
     speechText: overrides.symbol,
+    theme: null,
+    themeLabel: null,
+    jukugo: [],
     orderIndex: 1,
     status: "new",
     practiceCount: 0,
@@ -129,5 +132,66 @@ describe("buildDojoQuizSession", () => {
     });
     expect(hiraFallback.length).toBe(4);
     expect(hiraFallback[0]?.quizType).toBe("reading");
+  });
+
+  test("memfilter sesi Kanji berdasarkan kanjiTheme dengan fallback distraktor", () => {
+    const themedKanji: DojoLessonDTO[] = [
+      makeLesson({
+        id: "n4-1",
+        category: "kanji",
+        jlptLevel: "N4",
+        symbol: "勉",
+        reading: "ben",
+        meaning: "Belajar",
+        theme: "belajar_ilmu",
+        themeLabel: "Sekolah, Bahasa & Ilmu",
+      }),
+      makeLesson({
+        id: "n4-2",
+        category: "kanji",
+        jlptLevel: "N4",
+        symbol: "経",
+        reading: "kei",
+        meaning: "Pengalaman",
+        theme: "belajar_ilmu",
+        themeLabel: "Sekolah, Bahasa & Ilmu",
+      }),
+      makeLesson({
+        id: "n4-3",
+        category: "kanji",
+        jlptLevel: "N4",
+        symbol: "海",
+        reading: "umi",
+        meaning: "Laut",
+        theme: "alam_waktu",
+        themeLabel: "Alam, Musim & Waktu",
+      }),
+      makeLesson({
+        id: "n4-4",
+        category: "kanji",
+        jlptLevel: "N4",
+        symbol: "雪",
+        reading: "yuki",
+        meaning: "Salju",
+        theme: "alam_waktu",
+        themeLabel: "Alam, Musim & Waktu",
+      }),
+    ];
+
+    const items = buildDojoQuizSession(themedKanji, {
+      category: "kanji",
+      kanjiLevel: "N4",
+      kanjiTheme: "belajar_ilmu",
+      quizType: "meaning",
+      focus: "all",
+      count: 5,
+    });
+
+    expect(items.length).toBe(2);
+    for (const item of items) {
+      expect(item.lesson.theme).toBe("belajar_ilmu");
+      expect(item.options.length).toBe(4);
+      expect(new Set(item.options.map((o) => o.label)).size).toBe(4);
+    }
   });
 });
