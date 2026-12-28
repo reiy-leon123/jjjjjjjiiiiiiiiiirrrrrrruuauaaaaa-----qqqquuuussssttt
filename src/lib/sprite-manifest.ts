@@ -14,6 +14,7 @@ export interface CharacterSpriteManifest {
 export interface AdventureAssetManifest {
   character: CharacterSpriteManifest;
   monsters: string[];
+  boss: string | null;
   backgrounds: {
     far?: string;
     mid?: string;
@@ -22,6 +23,7 @@ export interface AdventureAssetManifest {
 }
 
 const IMAGE_EXTENSIONS = new Set([".webp", ".png"]);
+const AUDIO_EXTENSIONS = new Set([".mp3", ".ogg", ".wav"]);
 const PUBLIC_ROOT = path.join(process.cwd(), "public");
 
 function naturalCompare(a: string, b: string): number {
@@ -97,16 +99,30 @@ export function resolveAdventureAssetManifest(
   const levelSlug = jlptLevel.toLowerCase();
   const levelMonsterDir = path.join(PUBLIC_ROOT, "monsters", levelSlug);
   const sharedMonsterDir = path.join(PUBLIC_ROOT, "monsters");
-  const levelMonsters = readDeduplicatedImages(
+  const levelMonsterFiles = readDeduplicatedImages(
     levelMonsterDir,
     `/monsters/${levelSlug}`,
   );
+  const sharedMonsterFiles = readDeduplicatedImages(
+    sharedMonsterDir,
+    "/monsters",
+  );
+
+  const regularLevelMonsters = levelMonsterFiles
+    .filter((f) => !f.baseName.startsWith("boss"))
+    .map((f) => f.publicPath);
+  const regularSharedMonsters = sharedMonsterFiles
+    .filter((f) => !f.baseName.startsWith("boss"))
+    .map((f) => f.publicPath);
   const monsters =
-    levelMonsters.length > 0
-      ? levelMonsters.map((f) => f.publicPath)
-      : readDeduplicatedImages(sharedMonsterDir, "/monsters").map(
-          (f) => f.publicPath,
-        );
+    regularLevelMonsters.length > 0
+      ? regularLevelMonsters
+      : regularSharedMonsters;
+
+  const boss =
+    levelMonsterFiles.find((f) => f.baseName.startsWith("boss"))?.publicPath ??
+    sharedMonsterFiles.find((f) => f.baseName.startsWith("boss"))?.publicPath ??
+    null;
 
   const bgDir = path.join(PUBLIC_ROOT, "backgrounds", levelSlug);
   const bgFiles = readDeduplicatedImages(bgDir, `/backgrounds/${levelSlug}`);
@@ -116,5 +132,18 @@ export function resolveAdventureAssetManifest(
     ground: bgFiles.find((f) => f.baseName === "ground")?.publicPath,
   };
 
-  return { character, monsters, backgrounds };
+  return { character, monsters, boss, backgrounds };
+}
+
+export function resolveAvailableAudioTracks(): string[] {
+  const audioDir = path.join(PUBLIC_ROOT, "assets", "audio");
+  if (!fs.existsSync(audioDir)) return [];
+  const tracks: string[] = [];
+  for (const entry of fs.readdirSync(audioDir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const ext = path.extname(entry.name).toLowerCase();
+    if (!AUDIO_EXTENSIONS.has(ext)) continue;
+    tracks.push(entry.name);
+  }
+  return tracks.sort(naturalCompare);
 }

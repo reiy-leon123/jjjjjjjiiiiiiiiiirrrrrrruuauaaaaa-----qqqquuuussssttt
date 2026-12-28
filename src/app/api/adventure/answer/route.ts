@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import {
   characters,
@@ -12,16 +12,20 @@ import { apiError } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { verifyChallengeToken } from "@/lib/challenge-token";
 import {
+  calculateCoinReward,
   calculateExpAndLevelUp,
   calculateMonsterDamage,
   calculatePlayerDamage,
   calculateSrsNextReview,
   clampTimeRatio,
   EXP_REWARDS,
+  getBossForStage,
   getMonsterForEncounter,
   getQuestionTimeLimitSec,
+  isBossCheckpointSegment,
 } from "@/lib/combat";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import { getEquippedBonuses } from "@/lib/shop-service";
 import { submitAnswerSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
@@ -50,7 +54,7 @@ export async function POST(request: Request) {
   const data = parsed.data;
   const character = auth.character;
 
-  const [[question], [stage]] = await Promise.all([
+  const [[question], [stage], bonuses] = await Promise.all([
     db
       .select()
       .from(questions)
@@ -66,6 +70,7 @@ export async function POST(request: Request) {
         ),
       )
       .limit(1),
+    getEquippedBonuses(character.id),
   ]);
 
   if (!question) {
@@ -75,13 +80,24 @@ export async function POST(request: Request) {
     return apiError(404, "NOT_FOUND", "Progres zona JLPT tidak ditemukan.");
   }
 
-  const timeLimitSec = getQuestionTimeLimitSec(
-    question.jlptLevel,
-    question.category,
-    data.difficulty,
-  );
-  const timeLimitMs = timeLimitSec * 1000;
+  if (
+    data.difficulty === "boss" &&
+    !isBossCheckpointSegment(stage.lastCheckpoint)
+  ) {
+    return apiError(
+      403,
+      "FORBIDDEN",
+      "Pertarungan Boss belum terbuka pada checkpoint ini.",
+    );
+  }
 
+  const baseTimeLimitMs =
+    getQuestionTimeLimitSec(
+      question.jlptLevel,
+      question.category,
+      data.difficulty,
+    ) * 1000;
+  let effectiveTimeLimitMs = baseTimeLimitMs;
   let effectiveElapsedMs = data.elapsedMs;
   if (data.challengeToken) {
     const tokenResult = verifyChallengeToken(data.challengeToken, {
@@ -89,6 +105,17 @@ export async function POST(request: Request) {
       questionId: question.id,
     });
     if (tokenResult.valid) {
+      if (tokenResult.payload.difficulty !== data.difficulty) {
+        return apiError(
+          400,
+          "VALIDATION_ERROR",
+          "Tingkat kesulitan soal tidak cocok dengan token.",
+        );
+      }
+      effectiveTimeLimitMs = Math.max(
+        baseTimeLimitMs,
+        Math.min(baseTimeLimitMs + 30_000, tokenResult.payload.timeLimitMs),
+      );
       // Beri toleransi latensi 400ms agar jawaban cepat asli tetap dapat Critical Hit
       effectiveElapsedMs = Math.max(
         data.elapsedMs,
@@ -98,15 +125,18 @@ export async function POST(request: Request) {
   }
 
   const remainingTimeRatio = clampTimeRatio(
-    1 - effectiveElapsedMs / timeLimitMs,
+    1 - effectiveElapsedMs / effectiveTimeLimitMs,
   );
 
-  const monster = getMonsterForEncounter(
-    data.jlptLevel,
-    stage.currentStage,
-    stage.lastCheckpoint,
-    data.encounterIndex,
-  );
+  const monster =
+    data.difficulty === "boss"
+      ? getBossForStage(data.jlptLevel, stage.currentStage)
+      : getMonsterForEncounter(
+          data.jlptLevel,
+          stage.currentStage,
+          stage.lastCheckpoint,
+          data.encounterIndex,
+        );
 
   const isCorrect =
     !data.isTimeout &&
@@ -134,7 +164,11 @@ export async function POST(request: Request) {
   let nextStageHp = stage.currentHp;
 
   if (isCorrect) {
-    const atkResult = calculatePlayerDamage(character.atk, remainingTimeRatio);
+    const atkResult = calculatePlayerDamage(
+      character.atk,
+      remainingTimeRatio,
+      bonuses.weaponBonus,
+    );
     damageDealt = atkResult.damage;
     isCritical = atkResult.isCritical;
 
@@ -174,11 +208,18 @@ export async function POST(request: Request) {
   } else {
     damageTaken = calculateMonsterDamage(monster.atk, character.def, {
       isShortcutFail: data.difficulty === "shortcut",
+      armorBonus: bonuses.armorBonus,
     });
     nextStageHp = Math.max(0, stage.currentHp - damageTaken);
     isGameOver = nextStageHp <= 0;
   }
 
+  const coinsGained = calculateCoinReward(
+    data.difficulty,
+    isCorrect,
+    monsterDefeated,
+  );
+  const isBossDefeated = data.difficulty === "boss" && monsterDefeated;
   const now = Date.now();
 
   const updatedCharacter = await db.transaction(async (tx) => {
@@ -190,6 +231,7 @@ export async function POST(request: Request) {
         maxHp: nextMaxHp,
         atk: nextAtk,
         def: nextDef,
+        coins: sql`${characters.coins} + ${coinsGained}`,
         lastPlayedJlpt: data.jlptLevel,
         updatedAt: now,
       })
@@ -257,7 +299,9 @@ export async function POST(request: Request) {
     damageTaken,
     isCritical,
     expGained,
+    coinsGained,
     monsterDefeated,
+    isBossDefeated,
     monsterHpAfter,
     leveledUp,
     levelsGained,
@@ -269,6 +313,7 @@ export async function POST(request: Request) {
       maxHp: nextMaxHp,
       atk: nextAtk,
       def: nextDef,
+      coins: character.coins + coinsGained,
       lastPlayedJlpt: data.jlptLevel,
     },
     updatedStageHp: nextStageHp,

@@ -165,9 +165,12 @@ export class PlayerEntity {
 
 export class MonsterEntity {
   public readonly container = new Container();
+  private readonly aura: Graphics;
   private readonly sprite: Sprite;
   private readonly shadow: Graphics;
   private readonly textures: Texture[];
+  private readonly bossTexture: Texture;
+  private isBoss = false;
   private visible = false;
   private defeatTimer = 0;
   private lungeTimer = 0;
@@ -179,14 +182,24 @@ export class MonsterEntity {
   private targetHeight = 132;
   private stageWidth = 760;
 
-  constructor(textures: Texture[]) {
+  constructor(textures: Texture[], bossTexture: Texture) {
     this.textures = textures;
+    this.bossTexture = bossTexture;
     this.shadow = new Graphics();
     this.shadow.ellipse(0, 0, 38, 8).fill({ color: 0x000000, alpha: 0.45 });
 
+    this.aura = new Graphics();
+    this.aura.circle(0, -86, 86).fill({ color: 0xe11d48, alpha: 0.16 });
+    this.aura.circle(0, -86, 68).stroke({
+      color: 0xfbbf24,
+      width: 3,
+      alpha: 0.35,
+    });
+    this.aura.visible = false;
+
     this.sprite = new Sprite(textures[0]);
     this.sprite.anchor.set(0.5, 1);
-    this.container.addChild(this.shadow, this.sprite);
+    this.container.addChild(this.shadow, this.aura, this.sprite);
     this.container.visible = false;
   }
 
@@ -204,23 +217,35 @@ export class MonsterEntity {
     this.applyScale();
   }
 
-  private applyScale(): void {
-    if (!this.sprite.texture) return;
-    const scale = computeScaleToHeight(this.sprite.texture, this.targetHeight);
-    this.sprite.scale.set(scale, scale);
+  private effectiveHeight(): number {
+    return this.isBoss ? this.targetHeight * 1.5 : this.targetHeight;
   }
 
-  public spawn(variantIndex: number): void {
-    const tex =
-      this.textures[variantIndex % this.textures.length] ?? this.textures[0];
+  private applyScale(): void {
+    if (!this.sprite.texture) return;
+    const scale = computeScaleToHeight(
+      this.sprite.texture,
+      this.effectiveHeight(),
+    );
+    this.sprite.scale.set(scale, scale);
+    this.shadow.scale.set(this.isBoss ? 1.55 : 1, 1);
+  }
+
+  public spawn(variantIndex: number, isBoss = false): void {
+    this.isBoss = isBoss;
+    const tex = isBoss
+      ? this.bossTexture
+      : (this.textures[variantIndex % this.textures.length] ??
+        this.textures[0]);
     if (tex) {
       this.sprite.texture = tex;
     }
+    this.aura.visible = isBoss;
     this.visible = true;
     this.defeatTimer = 0;
     this.lungeTimer = 0;
     this.flashTimer = 0;
-    this.currentX = this.stageWidth + 140;
+    this.currentX = this.stageWidth + 160;
     this.container.alpha = 1;
     this.container.visible = true;
     this.sprite.tint = 0xffffff;
@@ -230,6 +255,8 @@ export class MonsterEntity {
 
   public hideImmediate(): void {
     this.visible = false;
+    this.isBoss = false;
+    this.aura.visible = false;
     this.defeatTimer = 0;
     this.container.visible = false;
   }
@@ -243,7 +270,7 @@ export class MonsterEntity {
   }
 
   public playDefeat(): void {
-    this.defeatTimer = 0.52;
+    this.defeatTimer = this.isBoss ? 0.72 : 0.52;
   }
 
   public update(deltaSec: number): void {
@@ -255,34 +282,47 @@ export class MonsterEntity {
       (this.targetX - this.currentX) * Math.min(1, deltaSec * 6.5);
 
     let offsetX = 0;
-    const offsetY = Math.sin(this.timer * 3.1) * 4;
+    const offsetY =
+      Math.sin(this.timer * (this.isBoss ? 2.4 : 3.1)) * (this.isBoss ? 5 : 4);
+
+    if (this.isBoss && this.defeatTimer <= 0) {
+      const pulse = 0.94 + Math.sin(this.timer * 4.2) * 0.08;
+      this.aura.scale.set(pulse, pulse);
+      this.aura.alpha = 0.65 + Math.sin(this.timer * 4.2) * 0.25;
+      this.aura.y = offsetY;
+    }
 
     if (this.lungeTimer > 0) {
       this.lungeTimer -= deltaSec;
       const p = 1 - Math.max(0, this.lungeTimer) / 0.36;
-      offsetX = -Math.sin(p * Math.PI) * 56;
+      offsetX = -Math.sin(p * Math.PI) * (this.isBoss ? 72 : 56);
     }
 
     if (this.flashTimer > 0) {
       this.flashTimer -= deltaSec;
       this.sprite.tint = 0xf43f5e;
       offsetX += Math.sin(this.timer * 56) * 7;
+    } else if (this.isBoss && this.lungeTimer > 0) {
+      this.sprite.tint = 0xff9aa2;
     } else {
       this.sprite.tint = 0xffffff;
     }
 
     if (this.defeatTimer > 0) {
+      const total = this.isBoss ? 0.72 : 0.52;
       this.defeatTimer -= deltaSec;
-      const ratio = Math.max(0, this.defeatTimer / 0.52);
+      const ratio = Math.max(0, this.defeatTimer / total);
       this.container.alpha = ratio;
-      this.sprite.y = -(1 - ratio) * 24;
+      this.sprite.y = -(1 - ratio) * 28;
       const baseScale = computeScaleToHeight(
         this.sprite.texture,
-        this.targetHeight,
+        this.effectiveHeight(),
       );
       this.sprite.scale.set(baseScale * (0.6 + ratio * 0.4));
       if (this.defeatTimer <= 0) {
         this.visible = false;
+        this.isBoss = false;
+        this.aura.visible = false;
         this.container.visible = false;
       }
     } else {

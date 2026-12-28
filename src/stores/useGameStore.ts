@@ -6,6 +6,7 @@ import type {
   QuestionDifficulty,
 } from "@/db/schema";
 import { expToNextLevel, type MonsterSpec } from "@/lib/combat";
+import type { OwnedConsumableDTO } from "@/lib/shop-service";
 
 export type GamePhase =
   | "EXPLORING"
@@ -14,9 +15,11 @@ export type GamePhase =
   | "VICTORY_ENCOUNTER"
   | "SHORTCUT_GATE"
   | "CHECKPOINT_REACHED"
+  | "STAGE_CLEAR"
   | "GAME_OVER";
 
-export type MilestoneKey = "monster1" | "shortcut" | "monster2" | "monster3";
+export type MilestoneKey =
+  "monster1" | "shortcut" | "monster2" | "monster3" | "boss";
 
 export interface ActiveQuestion {
   id: string;
@@ -27,6 +30,8 @@ export interface ActiveQuestion {
   subPrompt: string | null;
   options: [string, string, string, string];
   timeLimitSec: number;
+  lessonId: string | null;
+  audioUrl: string | null;
   challengeToken: string;
 }
 
@@ -38,6 +43,8 @@ export interface CombatVisualCue {
     | "player_hurt"
     | "player_jump"
     | "monster_defeat"
+    | "boss_defeat"
+    | "heal"
     | "level_up";
   value?: number;
   label?: string;
@@ -59,6 +66,15 @@ export interface PlayerCombatState {
   level: number;
   exp: number;
   expToNextLevel: number;
+  coins: number;
+  weaponBonus: number;
+  armorBonus: number;
+}
+
+export interface StageClearInfo {
+  bossName: string;
+  unlockedStage: number;
+  coinsGained: number;
 }
 
 export interface ActiveMonster extends MonsterSpec {
@@ -79,6 +95,7 @@ export interface TriggeredMilestones {
   shortcut: boolean;
   monster2: boolean;
   monster3: boolean;
+  boss: boolean;
 }
 
 interface InitSessionPayload {
@@ -89,6 +106,7 @@ interface InitSessionPayload {
   currentCheckpoint: number;
   highestCheckpoint: number;
   playerStats: Omit<PlayerCombatState, "expToNextLevel">;
+  consumables: OwnedConsumableDTO[];
 }
 
 interface AnswerOutcomePayload {
@@ -102,6 +120,7 @@ interface AnswerOutcomePayload {
     maxHp: number;
     atk: number;
     def: number;
+    coins: number;
   };
   updatedStageHp: number;
   wrongItem?: WrongQuestionItem;
@@ -126,6 +145,12 @@ interface GameStoreState {
   combatCue: CombatVisualCue | null;
   cueSeq: number;
   sessionStats: SessionStats;
+  consumables: OwnedConsumableDTO[];
+  bonusTimeSec: number;
+  activeFuriganaHint: string | null;
+  usedTimeScrollThisTurn: boolean;
+  usedFuriganaThisTurn: boolean;
+  lastStageClearInfo: StageClearInfo | null;
 
   initSession: (payload: InitSessionPayload) => void;
   setPhase: (phase: GamePhase) => void;
@@ -142,12 +167,36 @@ interface GameStoreState {
   triggerVisualCue: (cue: Omit<CombatVisualCue, "seq">) => void;
   recordQuestionSeen: (questionId: string) => void;
   applyAnswerOutcome: (payload: AnswerOutcomePayload) => void;
+  applyConsumableHeal: (
+    itemId: string,
+    updatedStageHp: number,
+    remainingQuantity: number,
+  ) => void;
+  applyTimeScroll: (
+    itemId: string,
+    addedSeconds: number,
+    updatedChallengeToken: string,
+    remainingQuantity: number,
+  ) => void;
+  applyFuriganaHint: (
+    itemId: string,
+    hint: string,
+    remainingQuantity: number,
+  ) => void;
   advanceDistanceByShortcut: () => void;
   applyCheckpointReached: (payload: {
     currentStage: number;
     lastCheckpoint: number;
     highestCheckpoint: number;
     currentHp: number;
+  }) => void;
+  applyStageClear: (payload: {
+    currentStage: number;
+    lastCheckpoint: number;
+    highestCheckpoint: number;
+    currentHp: number;
+    bossName: string;
+    coinsGained: number;
   }) => void;
   applyRespawn: (fullHp: number) => void;
   resetForNextSegment: () => void;
@@ -158,6 +207,7 @@ const EMPTY_MILESTONES: TriggeredMilestones = {
   shortcut: false,
   monster2: false,
   monster3: false,
+  boss: false,
 };
 
 const EMPTY_SESSION_STATS: SessionStats = {
@@ -189,12 +239,21 @@ export const useGameStore = create<GameStoreState>((set) => ({
     level: 1,
     exp: 0,
     expToNextLevel: 50,
+    coins: 0,
+    weaponBonus: 0,
+    armorBonus: 0,
   },
   currentMonster: null,
   activeQuestion: null,
   combatCue: null,
   cueSeq: 0,
   sessionStats: { ...EMPTY_SESSION_STATS },
+  consumables: [],
+  bonusTimeSec: 0,
+  activeFuriganaHint: null,
+  usedTimeScrollThisTurn: false,
+  usedFuriganaThisTurn: false,
+  lastStageClearInfo: null,
 
   initSession: (payload) =>
     set({
@@ -229,6 +288,12 @@ export const useGameStore = create<GameStoreState>((set) => ({
         wrongQuestionsList: [],
         recentQuestionIds: [],
       },
+      consumables: payload.consumables,
+      bonusTimeSec: 0,
+      activeFuriganaHint: null,
+      usedTimeScrollThisTurn: false,
+      usedFuriganaThisTurn: false,
+      lastStageClearInfo: null,
     }),
 
   setPhase: (phase) => set({ phase }),
@@ -264,7 +329,14 @@ export const useGameStore = create<GameStoreState>((set) => ({
 
   clearMonster: () => set({ currentMonster: null }),
 
-  setActiveQuestion: (activeQuestion) => set({ activeQuestion }),
+  setActiveQuestion: (activeQuestion) =>
+    set({
+      activeQuestion,
+      bonusTimeSec: 0,
+      activeFuriganaHint: null,
+      usedTimeScrollThisTurn: false,
+      usedFuriganaThisTurn: false,
+    }),
 
   triggerVisualCue: (cue) =>
     set((state) => {
@@ -302,12 +374,14 @@ export const useGameStore = create<GameStoreState>((set) => ({
 
       return {
         playerStats: {
+          ...state.playerStats,
           hp: payload.updatedStageHp,
           maxHp: payload.updatedCharacter.maxHp,
           atk: payload.updatedCharacter.atk,
           def: payload.updatedCharacter.def,
           level: payload.updatedCharacter.level,
           exp: payload.updatedCharacter.exp,
+          coins: payload.updatedCharacter.coins,
           expToNextLevel: expToNextLevel(payload.updatedCharacter.level),
         },
         currentMonster: nextMonster,
@@ -324,6 +398,40 @@ export const useGameStore = create<GameStoreState>((set) => ({
         },
       };
     }),
+
+  applyConsumableHeal: (itemId, updatedStageHp, remainingQuantity) =>
+    set((state) => ({
+      playerStats: { ...state.playerStats, hp: updatedStageHp },
+      consumables: state.consumables.map((c) =>
+        c.id === itemId ? { ...c, quantity: remainingQuantity } : c,
+      ),
+    })),
+
+  applyTimeScroll: (
+    itemId,
+    addedSeconds,
+    updatedChallengeToken,
+    remainingQuantity,
+  ) =>
+    set((state) => ({
+      bonusTimeSec: state.bonusTimeSec + addedSeconds,
+      usedTimeScrollThisTurn: true,
+      activeQuestion: state.activeQuestion
+        ? { ...state.activeQuestion, challengeToken: updatedChallengeToken }
+        : null,
+      consumables: state.consumables.map((c) =>
+        c.id === itemId ? { ...c, quantity: remainingQuantity } : c,
+      ),
+    })),
+
+  applyFuriganaHint: (itemId, hint, remainingQuantity) =>
+    set((state) => ({
+      activeFuriganaHint: hint,
+      usedFuriganaThisTurn: true,
+      consumables: state.consumables.map((c) =>
+        c.id === itemId ? { ...c, quantity: remainingQuantity } : c,
+      ),
+    })),
 
   advanceDistanceByShortcut: () =>
     set((state) => ({
@@ -350,6 +458,26 @@ export const useGameStore = create<GameStoreState>((set) => ({
       playerStats: {
         ...state.playerStats,
         hp: payload.currentHp,
+      },
+    })),
+
+  applyStageClear: (payload) =>
+    set((state) => ({
+      phase: "STAGE_CLEAR",
+      currentStage: payload.currentStage,
+      currentCheckpoint: payload.lastCheckpoint,
+      highestCheckpoint: payload.highestCheckpoint,
+      distanceProgress: 100,
+      activeQuestion: null,
+      currentMonster: null,
+      playerStats: {
+        ...state.playerStats,
+        hp: payload.currentHp,
+      },
+      lastStageClearInfo: {
+        bossName: payload.bossName,
+        unlockedStage: payload.currentStage,
+        coinsGained: payload.coinsGained,
       },
     })),
 

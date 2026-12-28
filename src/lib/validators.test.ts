@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buyShopItemSchema,
   checkpointActionSchema,
   createCharacterSchema,
   createSaveSchema,
   dojoLessonsQuerySchema,
+  equipShopItemSchema,
   expToNextLevel,
   parseJlptLevelParam,
   submitAnswerSchema,
   updateDojoProgressSchema,
+  useConsumableSchema,
 } from "./validators";
 
 describe("createCharacterSchema", () => {
@@ -188,6 +191,61 @@ describe("phase 3 dojo strict schemas", () => {
         lessonId: "lesson-hira-a",
         status: "learning",
         userId: "attacker",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("phase 4 shop & boss strict schemas", () => {
+  test("checkpointActionSchema menerima stage_clear", () => {
+    expect(
+      checkpointActionSchema.safeParse({
+        jlptLevel: "N5",
+        mode: "stage_clear",
+      }).success,
+    ).toBe(true);
+  });
+
+  test("buyShopItemSchema menolak price/coins dari client", () => {
+    expect(
+      buyShopItemSchema.safeParse({
+        itemId: "item-weapon-bokken",
+        quantity: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      buyShopItemSchema.safeParse({
+        itemId: "item-weapon-bokken",
+        price: 0,
+      }).success,
+    ).toBe(false);
+  });
+
+  test("equipShopItemSchema & useConsumableSchema menolak field ekstra", () => {
+    expect(
+      equipShopItemSchema.safeParse({
+        itemId: "item-weapon-bokken",
+        equip: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      equipShopItemSchema.safeParse({
+        itemId: "item-weapon-bokken",
+        equip: true,
+        atkBonus: 999,
+      }).success,
+    ).toBe(false);
+    expect(
+      useConsumableSchema.safeParse({
+        itemId: "item-consumable-onigiri",
+        jlptLevel: "N5",
+      }).success,
+    ).toBe(true);
+    expect(
+      useConsumableSchema.safeParse({
+        itemId: "item-consumable-onigiri",
+        jlptLevel: "N5",
+        healAmount: 999,
       }).success,
     ).toBe(false);
   });

@@ -1,10 +1,20 @@
+import type { ShopItemEffect } from "@/lib/validators";
 import type {
   JlptLevel,
   LessonCategory,
   LessonJlptLevel,
   QuestionCategory,
   QuestionDifficulty,
+  ShopItemType,
 } from "./schema";
+
+export interface SeedShopItem {
+  id: string;
+  name: string;
+  type: ShopItemType;
+  price: number;
+  effect: ShopItemEffect;
+}
 
 export interface SeedLesson {
   id: string;
@@ -1260,5 +1270,389 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
       "〜を余儀なくされる (wo yoginaku sareru) berarti terpaksa melakukan sesuatu karena keadaan mendesak.",
     lessonId: null,
     audioUrl: null,
+  },
+
+  // ======================== BOSS (15 Soal: 3 per tingkat N5–N1) ========================
+  {
+    id: "q-n5-boss-01",
+    jlptLevel: "N5",
+    category: "kanji",
+    difficulty: "boss",
+    prompt: "BOSS N5: Apa arti gabungan Kanji ini?",
+    subPrompt: "水曜日 (すいようび)",
+    options: ["Hari Selasa", "Hari Rabu", "Hari Kamis", "Hari Jumat"],
+    correctIndex: 1,
+    explanation: "水 (air) + 曜日 (hari) = 水曜日 (suiyoubi), yaitu Hari Rabu.",
+    lessonId: "lesson-kanji-mizu",
+    audioUrl: null,
+  },
+  {
+    id: "q-n5-boss-02",
+    jlptLevel: "N5",
+    category: "grammar",
+    difficulty: "boss",
+    prompt: "BOSS N5: Lengkapi kalimat 'Saya membaca buku di perpustakaan':",
+    subPrompt: "としょかん ( ___ ) ほん を よみます。",
+    options: ["に", "へ", "で", "を"],
+    correctIndex: 2,
+    explanation:
+      "Partikel で menandai tempat berlangsungnya suatu aktivitas seperti membaca (よみます).",
+    lessonId: null,
+    audioUrl: null,
+  },
+  {
+    id: "q-n5-boss-03",
+    jlptLevel: "N5",
+    category: "vocab",
+    difficulty: "boss",
+    prompt: "BOSS N5: Apa arti kalimat salam ini?",
+    subPrompt: "よろしく おねがいします",
+    options: [
+      "Mohon bantuannya / senang bekerja sama",
+      "Permisi, saya mau lewat",
+      "Hati-hati di jalan",
+      "Selamat makan",
+    ],
+    correctIndex: 0,
+    explanation:
+      "よろしくお願いします adalah ungkapan sopan untuk mohon bimbingan, kerja sama, atau bantuan.",
+    lessonId: null,
+    audioUrl: null,
+  },
+  {
+    id: "q-n4-boss-01",
+    jlptLevel: "N4",
+    category: "grammar",
+    difficulty: "boss",
+    prompt:
+      "BOSS N4: Pilih bentuk sopan untuk meminta izin 'Bolehkah saya duduk?':",
+    subPrompt: "ここ に すわって ( ___ ) いい です か。",
+    options: ["も", "は", "が", "に"],
+    correctIndex: 0,
+    explanation:
+      "Pola [Kata Kerja bentuk-て + もいいですか] digunakan untuk meminta izin.",
+    lessonId: null,
+    audioUrl: null,
+  },
+  {
+    id: "q-n4-boss-02",
+    jlptLevel: "N4",
+    category: "kanji",
+    difficulty: "boss",
+    prompt: "BOSS N4: Apa arti kosakata berkanji berikut?",
+    subPrompt: "勉強する (べんきょうする)",
+    options: ["Bekerja", "Belajar", "Berjalan", "Beristirahat"],
+    correctIndex: 1,
+    explanation: "勉強する (benkyou suru) berarti belajar.",
+    lessonId: "lesson-kanji-n4-ben",
+    audioUrl: null,
+  },
+  {
+    id: "q-n4-boss-03",
+    jlptLevel: "N4",
+    category: "vocab",
+    difficulty: "boss",
+    prompt: "BOSS N4: Apa arti dari kata 'けいけん が ある'?",
+    subPrompt: "日本 に いった 経験 が あります。",
+    options: [
+      "Ingin pergi ke Jepang",
+      "Tidak boleh pergi ke Jepang",
+      "Pernah memiliki pengalaman pergi ke Jepang",
+      "Baru saja pulang dari Jepang",
+    ],
+    correctIndex: 2,
+    explanation:
+      "Pola [bentuk-た + ことがあります] atau 経験がある menyatakan pengalaman di masa lalu.",
+    lessonId: "lesson-kanji-n4-kei",
+    audioUrl: null,
+  },
+  {
+    id: "q-n3-boss-01",
+    jlptLevel: "N3",
+    category: "grammar",
+    difficulty: "boss",
+    prompt: "BOSS N3: Makna pola '〜ようにする' pada kalimat ini adalah...",
+    subPrompt: "まいにち 漢字 を おぼえる ようにして います。",
+    options: [
+      "Berpura-pura menghafal Kanji",
+      "Sudah lupa cara menghafal Kanji",
+      "Berusaha membiasakan diri menghafal Kanji setiap hari",
+      "Dilarang menghafal Kanji",
+    ],
+    correctIndex: 2,
+    explanation:
+      "〜ようにする menunjukkan usaha sadar untuk membentuk kebiasaan atau menjaga kondisi tertentu.",
+    lessonId: null,
+    audioUrl: null,
+  },
+  {
+    id: "q-n3-boss-02",
+    jlptLevel: "N3",
+    category: "kanji",
+    difficulty: "boss",
+    prompt: "BOSS N3: Pilih arti paling tepat untuk kata '確かめる':",
+    subPrompt: "もう いちど じかん を 確かめます。",
+    options: [
+      "Memastikan / mengecek ulang",
+      "Mengabaikan",
+      "Mengulur waktu",
+      "Menyembunyikan",
+    ],
+    correctIndex: 0,
+    explanation:
+      "確かめる (tashikameru) berarti memastikan atau mengonfirmasi kembali sesuatu.",
+    lessonId: "lesson-kanji-n3-kaku",
+    audioUrl: null,
+  },
+  {
+    id: "q-n3-boss-03",
+    jlptLevel: "N3",
+    category: "vocab",
+    difficulty: "boss",
+    prompt: "BOSS N3: Apa arti dari ungkapan '問題 を 解決する'?",
+    subPrompt: "チーム で 問題 を 解決しました。",
+    options: [
+      "Menambah masalah",
+      "Membuat laporan",
+      "Menunda rapat",
+      "Menyelesaikan masalah",
+    ],
+    correctIndex: 3,
+    explanation:
+      "解決する (kaiketsu suru) berarti menyelesaikan atau mencari solusi atas masalah.",
+    lessonId: "lesson-kanji-n3-kai",
+    audioUrl: null,
+  },
+  {
+    id: "q-n2-boss-01",
+    jlptLevel: "N2",
+    category: "grammar",
+    difficulty: "boss",
+    prompt:
+      "BOSS N2: Pilih konjungsi yang tepat bermakna 'walaupun / meskipun':",
+    subPrompt: "あめ が つよい ( ___ )、イベント は かいさい された。",
+    options: ["にもかかわらず", "のおかげで", "にくわえて", "をもとに"],
+    correctIndex: 0,
+    explanation:
+      "にもかかわらず bermakna 'meskipun / walaupun' dalam ragam formal atau tulisan.",
+    lessonId: null,
+    audioUrl: null,
+  },
+  {
+    id: "q-n2-boss-02",
+    jlptLevel: "N2",
+    category: "kanji",
+    difficulty: "boss",
+    prompt: "BOSS N2: Apa arti dari frasa 'じょうきょう を 把握する'?",
+    subPrompt: "最新 の 状況 を 把握して ください。",
+    options: [
+      "Melupakan kondisi",
+      "Memahami dan menguasai situasi terkini",
+      "Menghindari tanggung jawab",
+      "Menyebarkan rumor",
+    ],
+    correctIndex: 1,
+    explanation:
+      "把握する (haaku suru) berarti menggenggam atau memahami informasi/situasi secara menyeluruh.",
+    lessonId: "lesson-kanji-n2-ha",
+    audioUrl: null,
+  },
+  {
+    id: "q-n2-boss-03",
+    jlptLevel: "N2",
+    category: "vocab",
+    difficulty: "boss",
+    prompt: "BOSS N2: Apa arti dari 'けんこう を 維持する'?",
+    subPrompt: "運動 で 健康 を 維持して いる。",
+    options: [
+      "Menurunkan kondisi",
+      "Memeriksa jadwal",
+      "Mempertahankan / menjaga kesehatan",
+      "Mengubah gaya bicara",
+    ],
+    correctIndex: 2,
+    explanation:
+      "維持する (iji suru) berarti mempertahankan kondisi yang baik agar terus terjaga.",
+    lessonId: "lesson-kanji-n2-i",
+    audioUrl: null,
+  },
+  {
+    id: "q-n1-boss-01",
+    jlptLevel: "N1",
+    category: "kanji",
+    difficulty: "boss",
+    prompt: "BOSS N1: Apa makna idiom '網羅的 (もうらてき)'?",
+    subPrompt: "網羅的 な ちょうさ を おこなった。",
+    options: [
+      "Bersifat parsial",
+      "Bersifat spekulatif",
+      "Bersifat rahasia",
+      "Menyeluruh dan mencakup semua aspek",
+    ],
+    correctIndex: 3,
+    explanation:
+      "網羅的 (mourateki) menggambarkan sesuatu yang komprehensif dan mencakup seluruh bagian.",
+    lessonId: "lesson-kanji-n1-mou",
+    audioUrl: null,
+  },
+  {
+    id: "q-n1-boss-02",
+    jlptLevel: "N1",
+    category: "kanji",
+    difficulty: "boss",
+    prompt: "BOSS N1: Apa arti dari 'にんむ を 遂行する'?",
+    subPrompt: "かれ は 困難 な 任務 を 遂行した。",
+    options: [
+      "Melaksanakan tugas hingga tuntas",
+      "Mengembalikan tugas",
+      "Mengkritik atasan",
+      "Menolak perintah",
+    ],
+    correctIndex: 0,
+    explanation:
+      "遂行する (suikou suru) berarti menjalankan dan menuntaskan misi/tugas sampai akhir.",
+    lessonId: "lesson-kanji-n1-sui",
+    audioUrl: null,
+  },
+  {
+    id: "q-n1-boss-03",
+    jlptLevel: "N1",
+    category: "grammar",
+    difficulty: "boss",
+    prompt: "BOSS N1: Pilih makna pola '〜ないではいられない':",
+    subPrompt: "その 話 を きいて、わらわ ないではいられない。",
+    options: [
+      "Tidak boleh tertawa",
+      "Tidak bisa menahan diri untuk tidak tertawa",
+      "Tidak perlu tertawa",
+      "Berhenti tertawa seketika",
+    ],
+    correctIndex: 1,
+    explanation:
+      "〜ないではいられない menyatakan dorongan emosi/spontan yang tidak dapat ditahan lagi.",
+    lessonId: null,
+    audioUrl: null,
+  },
+];
+
+export const SEED_SHOP_ITEMS: SeedShopItem[] = [
+  // --- 4 Senjata (Weapon) ---
+  {
+    id: "item-weapon-bokken",
+    name: "Bokken Latihan",
+    type: "weapon",
+    price: 50,
+    effect: {
+      atkBonus: 4,
+      description: "Pedang kayu seimbang untuk pendekar pemula (+4 ATK).",
+    },
+  },
+  {
+    id: "item-weapon-wakizashi",
+    name: "Wakizashi Baja",
+    type: "weapon",
+    price: 150,
+    effect: {
+      atkBonus: 9,
+      description: "Pedang pendek tempaan cepat (+9 ATK).",
+    },
+  },
+  {
+    id: "item-weapon-katana",
+    name: "Katana Bulan Sabit",
+    type: "weapon",
+    price: 350,
+    effect: {
+      atkBonus: 16,
+      description: "Bilah tajam bercahaya perak (+16 ATK).",
+    },
+  },
+  {
+    id: "item-weapon-masamune",
+    name: "Katana Aruji",
+    type: "weapon",
+    price: 700,
+    effect: {
+      atkBonus: 26,
+      description: "Pedang pusaka sang master Nihongo (+26 ATK).",
+    },
+  },
+
+  // --- 4 Zirah (Armor) ---
+  {
+    id: "item-armor-haori",
+    name: "Haori Tenun",
+    type: "armor",
+    price: 50,
+    effect: {
+      defBonus: 3,
+      description: "Jubah ringan penahan serangan dasar (+3 DEF).",
+    },
+  },
+  {
+    id: "item-armor-do",
+    name: "Zirah Bambu",
+    type: "armor",
+    price: 150,
+    effect: {
+      defBonus: 7,
+      description: "Pelindung dada anyaman bambu berlapis (+7 DEF).",
+    },
+  },
+  {
+    id: "item-armor-yoroi",
+    name: "Yoroi Merah Crimson",
+    type: "armor",
+    price: 350,
+    effect: {
+      defBonus: 13,
+      description: "Zirah samurai merah berkekuatan tinggi (+13 DEF).",
+    },
+  },
+  {
+    id: "item-armor-shogun",
+    name: "Zirah Shogun Agung",
+    type: "armor",
+    price: 700,
+    effect: {
+      defBonus: 22,
+      description: "Baju zirah legendaris penakluk Boss (+22 DEF).",
+    },
+  },
+
+  // --- 3 Item Pakai (Consumable) ---
+  {
+    id: "item-consumable-onigiri",
+    name: "Onigiri Hangat",
+    type: "consumable",
+    price: 25,
+    effect: {
+      consumableEffect: "heal_hp",
+      amount: 40,
+      description: "Memulihkan +40 HP secara instan saat bertarung.",
+    },
+  },
+  {
+    id: "item-consumable-time-scroll",
+    name: "Gulungan Waktu",
+    type: "consumable",
+    price: 35,
+    effect: {
+      consumableEffect: "add_time",
+      amount: 5,
+      description: "Menambah +5 detik pada timer soal yang sedang aktif.",
+    },
+  },
+  {
+    id: "item-consumable-furigana-glasses",
+    name: "Kacamata Furigana",
+    type: "consumable",
+    price: 40,
+    effect: {
+      consumableEffect: "reveal_furigana",
+      amount: 1,
+      description:
+        "Menampilkan petunjuk bacaan/furigana untuk soal Kanji aktif.",
+    },
   },
 ];

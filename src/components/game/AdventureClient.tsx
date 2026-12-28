@@ -3,6 +3,8 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Character, JlptLevel, StageProgress } from "@/db/schema";
+import { audioEngine } from "@/lib/audio";
+import type { EquippedBonuses, OwnedConsumableDTO } from "@/lib/shop-service";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
 import { type ActiveQuestion, useGameStore } from "@/stores/useGameStore";
 import { AdventureHUD } from "./AdventureHUD";
@@ -11,6 +13,7 @@ import { GameOverModal } from "./GameOverModal";
 import { type QuizAnswerFeedback, QuizModal } from "./QuizModal";
 import { SaveLoadModal } from "./SaveLoadModal";
 import { ShortcutGateModal } from "./ShortcutGateModal";
+import { StageClearModal } from "./StageClearModal";
 
 const PixiStage = dynamic(
   () => import("@/game/PixiStage").then((mod) => mod.PixiStage),
@@ -32,6 +35,8 @@ interface AdventureClientProps {
   initialStage: StageProgress;
   jlptLevel: JlptLevel;
   manifest: AdventureAssetManifest;
+  initialBonuses: EquippedBonuses;
+  initialConsumables: OwnedConsumableDTO[];
 }
 
 export function AdventureClient({
@@ -39,6 +44,8 @@ export function AdventureClient({
   initialStage,
   jlptLevel,
   manifest,
+  initialBonuses,
+  initialConsumables,
 }: AdventureClientProps) {
   const isSubmittingRef = useRef(false);
   const autoCheckpointFiredRef = useRef(false);
@@ -53,6 +60,12 @@ export function AdventureClient({
   const currentMonster = useGameStore((s) => s.currentMonster);
   const activeQuestion = useGameStore((s) => s.activeQuestion);
   const sessionStats = useGameStore((s) => s.sessionStats);
+  const consumables = useGameStore((s) => s.consumables);
+  const bonusTimeSec = useGameStore((s) => s.bonusTimeSec);
+  const activeFuriganaHint = useGameStore((s) => s.activeFuriganaHint);
+  const usedTimeScrollThisTurn = useGameStore((s) => s.usedTimeScrollThisTurn);
+  const usedFuriganaThisTurn = useGameStore((s) => s.usedFuriganaThisTurn);
+  const lastStageClearInfo = useGameStore((s) => s.lastStageClearInfo);
 
   const initSession = useGameStore((s) => s.initSession);
   const setPhase = useGameStore((s) => s.setPhase);
@@ -61,16 +74,21 @@ export function AdventureClient({
   const triggerVisualCue = useGameStore((s) => s.triggerVisualCue);
   const recordQuestionSeen = useGameStore((s) => s.recordQuestionSeen);
   const applyAnswerOutcome = useGameStore((s) => s.applyAnswerOutcome);
+  const applyConsumableHeal = useGameStore((s) => s.applyConsumableHeal);
+  const applyTimeScroll = useGameStore((s) => s.applyTimeScroll);
+  const applyFuriganaHint = useGameStore((s) => s.applyFuriganaHint);
   const advanceDistanceByShortcut = useGameStore(
     (s) => s.advanceDistanceByShortcut,
   );
   const applyCheckpointReached = useGameStore((s) => s.applyCheckpointReached);
+  const applyStageClear = useGameStore((s) => s.applyStageClear);
   const applyRespawn = useGameStore((s) => s.applyRespawn);
   const resetForNextSegment = useGameStore((s) => s.resetForNextSegment);
   const clearMonster = useGameStore((s) => s.clearMonster);
 
   const [fetchingQuestion, setFetchingQuestion] = useState(false);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
+  const [usingItem, setUsingItem] = useState(false);
   const [quizFeedback, setQuizFeedback] = useState<QuizAnswerFeedback | null>(
     null,
   );
@@ -102,7 +120,11 @@ export function AdventureClient({
         def: character.def,
         level: character.level,
         exp: character.exp,
+        coins: character.coins,
+        weaponBonus: initialBonuses.weaponBonus,
+        armorBonus: initialBonuses.armorBonus,
       },
+      consumables: initialConsumables,
     });
   }, [
     jlptLevel,
@@ -113,15 +135,33 @@ export function AdventureClient({
     character.def,
     character.level,
     character.exp,
+    character.coins,
     initialStage.currentStage,
     initialStage.lastCheckpoint,
     initialStage.highestCheckpoint,
     initialStage.currentHp,
+    initialBonuses.weaponBonus,
+    initialBonuses.armorBonus,
+    initialConsumables,
     initSession,
   ]);
 
+  // Sinkronkan BGM terhadap state petualangan aktif
+  useEffect(() => {
+    if (
+      currentMonster?.isBoss &&
+      (phase === "ENCOUNTER" || phase === "COMBAT_TURN")
+    ) {
+      audioEngine.playBgm("boss");
+    } else if (phase === "ENCOUNTER" || phase === "COMBAT_TURN") {
+      audioEngine.playBgm("combat");
+    } else if (phase === "EXPLORING") {
+      audioEngine.playBgm("explore");
+    }
+  }, [phase, currentMonster?.isBoss]);
+
   const fetchNextQuestion = useCallback(
-    async (difficulty: "normal" | "shortcut") => {
+    async (difficulty: "normal" | "shortcut" | "boss") => {
       setFetchingQuestion(true);
       setQuizError(null);
       setQuizFeedback(null);
@@ -165,8 +205,11 @@ export function AdventureClient({
   useEffect(() => {
     if (phase !== "ENCOUNTER" || activeQuestion) return;
     setShortcutMode(false);
+    const diff = useGameStore.getState().currentMonster?.isBoss
+      ? "boss"
+      : "normal";
     const timer = window.setTimeout(() => {
-      void fetchNextQuestion("normal");
+      void fetchNextQuestion(diff);
     }, 620);
     return () => window.clearTimeout(timer);
   }, [phase, activeQuestion, fetchNextQuestion]);
@@ -263,7 +306,9 @@ export function AdventureClient({
         damageTaken: number;
         isCritical: boolean;
         expGained: number;
+        coinsGained: number;
         monsterDefeated: boolean;
+        isBossDefeated: boolean;
         monsterHpAfter: number;
         leveledUp: boolean;
         levelsGained: number;
@@ -274,6 +319,7 @@ export function AdventureClient({
           maxHp: number;
           atk: number;
           def: number;
+          coins: number;
         };
         updatedStageHp: number;
         error?: { message?: string };
@@ -286,24 +332,34 @@ export function AdventureClient({
 
       if (json.isCorrect) {
         if (shortcutMode) {
+          audioEngine.playSfx("correct");
           triggerVisualCue({ kind: "player_jump", label: "LOMPAT +35%!" });
         } else {
+          audioEngine.playSfx(json.isCritical ? "crit" : "attack");
           triggerVisualCue({
             kind: json.isCritical ? "player_crit" : "player_attack",
             value: json.damageDealt,
           });
-          if (json.monsterDefeated) {
+          if (json.isBossDefeated) {
+            audioEngine.playSfx("victory");
+            window.setTimeout(() => {
+              triggerVisualCue({ kind: "boss_defeat", label: "BOSS KALAH!" });
+            }, 260);
+          } else if (json.monsterDefeated) {
             window.setTimeout(() => {
               triggerVisualCue({ kind: "monster_defeat", label: "KALAH!" });
             }, 260);
           }
         }
         if (json.leveledUp) {
+          audioEngine.playSfx("levelup");
           window.setTimeout(() => {
             triggerVisualCue({ kind: "level_up", label: "LEVEL UP!" });
           }, 420);
         }
       } else {
+        audioEngine.playSfx("wrong");
+        audioEngine.playSfx("hurt");
         triggerVisualCue({ kind: "player_hurt", value: json.damageTaken });
       }
 
@@ -335,9 +391,11 @@ export function AdventureClient({
         damageTaken: json.damageTaken,
         isCritical: json.isCritical,
         expGained: json.expGained,
+        coinsGained: json.coinsGained ?? 0,
         leveledUp: json.leveledUp,
         levelsGained: json.levelsGained,
         monsterDefeated: json.monsterDefeated,
+        isBossDefeated: Boolean(json.isBossDefeated),
         isGameOver: json.isGameOver,
       });
     } catch {
@@ -348,12 +406,125 @@ export function AdventureClient({
     }
   }
 
+  async function handleUseConsumable(itemId: string) {
+    if (isSubmittingRef.current || !activeQuestion) return;
+    isSubmittingRef.current = true;
+    setUsingItem(true);
+    setQuizError(null);
+
+    try {
+      const res = await fetch("/api/adventure/use-item", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itemId,
+          jlptLevel,
+          questionId: activeQuestion.id,
+          challengeToken: activeQuestion.challengeToken,
+        }),
+      });
+      const json = (await res.json()) as {
+        effect?: "heal_hp" | "add_time" | "reveal_furigana";
+        itemId?: string;
+        healedAmount?: number;
+        updatedStageHp?: number;
+        addedSeconds?: number;
+        updatedChallengeToken?: string;
+        furiganaHint?: string;
+        remainingQuantity?: number;
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.effect || !json.itemId) {
+        setQuizError(json.error?.message ?? "Gagal menggunakan item.");
+        return;
+      }
+
+      const remaining = json.remainingQuantity ?? 0;
+      if (json.effect === "heal_hp" && json.updatedStageHp !== undefined) {
+        audioEngine.playSfx("heal");
+        applyConsumableHeal(json.itemId, json.updatedStageHp, remaining);
+        triggerVisualCue({ kind: "heal", value: json.healedAmount ?? 40 });
+      } else if (
+        json.effect === "add_time" &&
+        json.updatedChallengeToken &&
+        json.addedSeconds
+      ) {
+        audioEngine.playSfx("correct");
+        applyTimeScroll(
+          json.itemId,
+          json.addedSeconds,
+          json.updatedChallengeToken,
+          remaining,
+        );
+      } else if (json.effect === "reveal_furigana" && json.furiganaHint) {
+        audioEngine.playSfx("click");
+        applyFuriganaHint(json.itemId, json.furiganaHint, remaining);
+      }
+    } catch {
+      setQuizError("Koneksi terputus saat menggunakan item.");
+    } finally {
+      isSubmittingRef.current = false;
+      setUsingItem(false);
+    }
+  }
+
+  async function handleStageClear() {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    const bossName = currentMonster?.name ?? "Boss Zona";
+    const coinsGained = quizFeedback?.coinsGained ?? 100;
+
+    try {
+      const stats = useGameStore.getState().sessionStats;
+      const res = await fetch("/api/adventure/checkpoint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jlptLevel,
+          mode: "stage_clear",
+          startedFromCheckpoint,
+          monstersDefeated: stats.monstersDefeated,
+          questionsCorrect: stats.questionsCorrect,
+          questionsWrong: stats.questionsWrong,
+        }),
+      });
+      const json = (await res.json()) as {
+        stageProgress?: StageProgress;
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.stageProgress) {
+        setQuizError(json.error?.message ?? "Gagal menyimpan Stage Clear.");
+        return;
+      }
+
+      setQuizFeedback(null);
+      applyStageClear({
+        currentStage: json.stageProgress.currentStage,
+        lastCheckpoint: json.stageProgress.lastCheckpoint,
+        highestCheckpoint: json.stageProgress.highestCheckpoint,
+        currentHp: json.stageProgress.currentHp,
+        bossName,
+        coinsGained,
+      });
+    } catch {
+      setQuizError("Koneksi terputus saat mencatat kemenangan Boss.");
+    } finally {
+      isSubmittingRef.current = false;
+    }
+  }
+
   function handleContinueAfterFeedback() {
     const fb = quizFeedback;
+    if (!fb) return;
+
+    if (fb.isBossDefeated) {
+      void handleStageClear();
+      return;
+    }
+
     setQuizFeedback(null);
     setQuizError(null);
 
-    if (!fb) return;
     if (fb.isGameOver) {
       setActiveQuestion(null);
       setPhase("GAME_OVER");
@@ -381,9 +552,10 @@ export function AdventureClient({
       return;
     }
 
-    // Monster masih hidup -> ambil soal berikutnya
+    // Monster atau Boss masih hidup -> ambil soal berikutnya
+    const nextDiff = currentMonster?.isBoss ? "boss" : "normal";
     setActiveQuestion(null);
-    void fetchNextQuestion("normal");
+    void fetchNextQuestion(nextDiff);
   }
 
   async function handleRespawn() {
@@ -442,10 +614,19 @@ export function AdventureClient({
       {/* Panel Kuis Tersemat di bawah kanvas agar animasi combat tetap terlihat */}
       {phase === "COMBAT_TURN" && activeQuestion ? (
         <QuizModal
+          key={activeQuestion.id}
           question={activeQuestion}
           submitting={submittingAnswer}
           feedback={quizFeedback}
           errorMessage={quizError}
+          bonusTimeSec={bonusTimeSec}
+          furiganaHint={activeFuriganaHint}
+          consumables={consumables}
+          usingItem={usingItem}
+          canHeal={playerStats.hp < playerStats.maxHp}
+          usedTimeScroll={usedTimeScrollThisTurn}
+          usedFurigana={usedFuriganaThisTurn}
+          onUseConsumable={(itemId) => void handleUseConsumable(itemId)}
           onSubmitAnswer={handleSubmitAnswer}
           onContinue={handleContinueAfterFeedback}
         />
@@ -505,6 +686,16 @@ export function AdventureClient({
         errorMessage={checkpointError}
         onContinue={() => resetForNextSegment()}
         onOpenManualSave={() => setSaveModalOpen(true)}
+      />
+
+      <StageClearModal
+        open={phase === "STAGE_CLEAR"}
+        jlptLevel={jlptLevel}
+        bossName={lastStageClearInfo?.bossName ?? "Boss Zona"}
+        unlockedStage={lastStageClearInfo?.unlockedStage ?? currentStage}
+        coinsGained={lastStageClearInfo?.coinsGained ?? 100}
+        maxHp={playerStats.maxHp}
+        onContinue={() => resetForNextSegment()}
       />
 
       <GameOverModal

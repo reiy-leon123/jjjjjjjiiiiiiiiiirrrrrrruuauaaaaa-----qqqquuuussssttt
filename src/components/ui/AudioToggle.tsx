@@ -1,0 +1,65 @@
+"use client";
+
+import { Volume2, VolumeX } from "lucide-react";
+import { useEffect, useState } from "react";
+import { type AudioPreferences, audioEngine } from "@/lib/audio";
+
+interface AudioToggleProps {
+  compact?: boolean;
+}
+
+export function AudioToggle({ compact = false }: AudioToggleProps) {
+  const [prefs, setPrefs] = useState<AudioPreferences>({
+    muted: false,
+    volume: 0.6,
+  });
+
+  useEffect(() => {
+    return audioEngine.subscribe(setPrefs);
+  }, []);
+
+  const isMuted = prefs.muted || prefs.volume === 0;
+  const volumePercent = Math.round(prefs.volume * 100);
+
+  return (
+    <div className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-night-900/95 px-2.5 py-1.5">
+      <button
+        type="button"
+        aria-label={isMuted ? "Aktifkan suara game" : "Bisukan suara game"}
+        aria-pressed={isMuted}
+        onClick={() => {
+          const nextMuted = !isMuted;
+          audioEngine.setMuted(nextMuted);
+          if (!nextMuted) {
+            audioEngine.playSfx("click");
+          }
+        }}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-200 transition hover:bg-night-850 hover:text-gold-400"
+      >
+        {isMuted ? (
+          <VolumeX className="h-4 w-4 text-rose-400" />
+        ) : (
+          <Volume2 className="h-4 w-4 text-emerald-400" />
+        )}
+      </button>
+
+      {!compact ? (
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={isMuted ? 0 : volumePercent}
+          aria-label="Volume audio game"
+          onChange={(e) => {
+            const nextVol = Number(e.target.value) / 100;
+            audioEngine.setVolume(nextVol);
+            if (nextVol > 0 && prefs.muted) {
+              audioEngine.setMuted(false);
+            }
+          }}
+          className="h-1.5 w-16 cursor-pointer accent-gold-400"
+        />
+      ) : null}
+    </div>
+  );
+}

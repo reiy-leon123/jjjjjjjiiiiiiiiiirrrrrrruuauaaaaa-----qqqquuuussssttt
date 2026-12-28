@@ -1,8 +1,21 @@
 "use client";
 
-import { CheckCircle2, Clock, Sparkles, XCircle, Zap } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Coins,
+  Crown,
+  Eye,
+  Heart,
+  Sparkles,
+  Volume2,
+  XCircle,
+  Zap,
+} from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { audioEngine } from "@/lib/audio";
+import type { OwnedConsumableDTO } from "@/lib/shop-service";
 import type { ActiveQuestion } from "@/stores/useGameStore";
 
 export interface QuizAnswerFeedback {
@@ -14,9 +27,11 @@ export interface QuizAnswerFeedback {
   damageTaken: number;
   isCritical: boolean;
   expGained: number;
+  coinsGained: number;
   leveledUp: boolean;
   levelsGained: number;
   monsterDefeated: boolean;
+  isBossDefeated: boolean;
   isGameOver: boolean;
 }
 
@@ -25,6 +40,14 @@ interface QuizModalProps {
   submitting: boolean;
   feedback: QuizAnswerFeedback | null;
   errorMessage: string | null;
+  bonusTimeSec?: number;
+  furiganaHint?: string | null;
+  consumables?: OwnedConsumableDTO[];
+  usingItem?: boolean;
+  canHeal?: boolean;
+  usedTimeScroll?: boolean;
+  usedFurigana?: boolean;
+  onUseConsumable?: (itemId: string) => void;
   onSubmitAnswer: (payload: {
     selectedIndex: number | null;
     isTimeout: boolean;
@@ -38,6 +61,14 @@ export function QuizModal({
   submitting,
   feedback,
   errorMessage,
+  bonusTimeSec = 0,
+  furiganaHint = null,
+  consumables = [],
+  usingItem = false,
+  canHeal = false,
+  usedTimeScroll = false,
+  usedFurigana = false,
+  onUseConsumable,
   onSubmitAnswer,
   onContinue,
 }: QuizModalProps) {
@@ -48,15 +79,18 @@ export function QuizModal({
   const onContinueRef = useRef(onContinue);
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const [remainingMs, setRemainingMs] = useState(question.timeLimitSec * 1000);
+  const [remainingMs, setRemainingMs] = useState(
+    (question.timeLimitSec + bonusTimeSec) * 1000,
+  );
 
   onSubmitRef.current = onSubmitAnswer;
   onContinueRef.current = onContinue;
 
-  const totalMs = question.timeLimitSec * 1000;
+  const totalMs = (question.timeLimitSec + bonusTimeSec) * 1000;
   const timeRatio = Math.max(0, Math.min(1, remainingMs / totalMs));
   const isCritZone = timeRatio >= 0.7;
 
+  // Reset waktu saat komponen di-mount untuk soal baru (Time Scroll tidak mereset elapsedMs)
   useEffect(() => {
     startedAtRef.current = Date.now();
     timedOutRef.current = false;
@@ -167,15 +201,24 @@ export function QuizModal({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`rounded-full border px-3 py-0.5 text-[11px] font-bold uppercase ${
-              question.difficulty === "shortcut"
-                ? "border-gold-400/50 bg-gold-500/15 text-gold-400"
-                : "border-crimson-500/40 bg-crimson-500/15 text-rose-300"
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-0.5 text-[11px] font-bold uppercase ${
+              question.difficulty === "boss"
+                ? "border-gold-400/70 bg-crimson-600/30 text-gold-300"
+                : question.difficulty === "shortcut"
+                  ? "border-gold-400/50 bg-gold-500/15 text-gold-400"
+                  : "border-crimson-500/40 bg-crimson-500/15 text-rose-300"
             }`}
           >
-            {question.difficulty === "shortcut"
-              ? "Jalan Pintas"
-              : "Pertarungan"}
+            {question.difficulty === "boss" ? (
+              <>
+                <Crown className="h-3 w-3" />
+                <span>Pertarungan Boss</span>
+              </>
+            ) : question.difficulty === "shortcut" ? (
+              "Jalan Pintas"
+            ) : (
+              "Pertarungan"
+            )}
           </span>
           <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 uppercase">
             {question.jlptLevel} · {question.category}
@@ -216,11 +259,70 @@ export function QuizModal({
       <div className="mt-4 text-center">
         <p className="text-sm font-medium text-slate-300">{question.prompt}</p>
         {question.subPrompt ? (
-          <p className="font-jp mt-2 rounded-2xl border border-slate-800 bg-night-950/90 px-4 py-3 text-2xl font-bold tracking-wide text-slate-50 sm:text-4xl">
-            {question.subPrompt}
-          </p>
+          <div className="mt-2 flex items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-4 py-3">
+            <p className="font-jp text-2xl font-bold tracking-wide text-slate-50 sm:text-4xl">
+              {question.subPrompt}
+            </p>
+            <button
+              type="button"
+              aria-label="Dengarkan pelafalan bahasa Jepang"
+              onClick={() => {
+                if (question.subPrompt) {
+                  audioEngine.speakJapanese(
+                    question.subPrompt,
+                    question.audioUrl,
+                  );
+                }
+              }}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-night-900 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
+            >
+              <Volume2 className="h-5 w-5" />
+            </button>
+          </div>
         ) : null}
       </div>
+
+      {furiganaHint ? (
+        <div
+          role="status"
+          className="mt-3 flex items-start gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100"
+        >
+          <Eye className="mt-0.5 h-4 w-4 shrink-0 text-gold-400" />
+          <span>{furiganaHint}</span>
+        </div>
+      ) : null}
+
+      {!feedback && consumables.length > 0 && onUseConsumable ? (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          {consumables.map((item) => {
+            const eff = item.effect.consumableEffect;
+            const disabled =
+              usingItem ||
+              submitting ||
+              item.quantity <= 0 ||
+              (eff === "heal_hp" && !canHeal) ||
+              (eff === "add_time" && usedTimeScroll) ||
+              (eff === "reveal_furigana" && usedFurigana);
+            const Icon =
+              eff === "heal_hp" ? Heart : eff === "add_time" ? Clock : Eye;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                disabled={disabled}
+                onClick={() => onUseConsumable(item.id)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-950/90 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Icon className="h-3.5 w-3.5 text-gold-400" />
+                <span>{item.name}</span>
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
+                  ×{item.quantity}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       {errorMessage ? (
         <div
@@ -302,6 +404,11 @@ export function QuizModal({
               {feedback.expGained > 0 ? (
                 <span className="rounded-full bg-gold-500/20 px-2.5 py-0.5 text-xs font-bold text-gold-400">
                   +{feedback.expGained} EXP
+                </span>
+              ) : null}
+              {feedback.coinsGained > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-bold text-amber-300">
+                  <Coins className="h-3.5 w-3.5" />+{feedback.coinsGained} Koin
                 </span>
               ) : null}
               {feedback.leveledUp ? (

@@ -9,9 +9,11 @@ import {
   Eye,
   Lightbulb,
   RotateCcw,
+  Volume2,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import type { LessonStatus } from "@/db/schema";
+import { audioEngine } from "@/lib/audio";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
 import { WritingCanvas } from "./WritingCanvas";
 
@@ -97,11 +99,21 @@ export function LessonDetailModal({
                   </span>
                 </div>
                 <div className="min-w-0 space-y-1.5">
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusInfo.className}`}
-                  >
-                    {statusInfo.label}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusInfo.className}`}
+                    >
+                      {statusInfo.label}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Dengarkan pelafalan ${lesson.symbol}`}
+                      onClick={() => audioEngine.speakJapanese(lesson.symbol)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-night-900 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </button>
+                  </div>
                   <p className="text-xl font-bold text-gold-400">
                     {lesson.reading}
                   </p>

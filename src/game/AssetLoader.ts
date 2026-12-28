@@ -16,6 +16,7 @@ export interface LoadedPlayerFrames {
 export interface LoadedGameAssets {
   playerFrames: LoadedPlayerFrames;
   monsterTextures: Texture[];
+  bossTexture: Texture;
   parallaxTextures: {
     far: Texture;
     mid: Texture;
@@ -117,6 +118,58 @@ function createProceduralMonsterTexture(
   g.ellipse(72, 74, 7, 5).fill(0x090d16);
   g.circle(48, 74, 3).fill(0xfef08a);
   g.circle(70, 74, 3).fill(0xfef08a);
+
+  const texture = app.renderer.generateTexture(g);
+  g.destroy();
+  return texture;
+}
+
+function createProceduralBossTexture(
+  app: Application,
+  jlptLevel: JlptLevel,
+): Texture {
+  const palette: Record<JlptLevel, [number, number]> = {
+    N5: [0xe11d48, 0x4c0519],
+    N4: [0x38bdf8, 0x1e1b4b],
+    N3: [0xf59e0b, 0x581c87],
+    N2: [0xf43f5e, 0x1e1b4b],
+    N1: [0xd946ef, 0x3b0764],
+  };
+  const [accent, secondary] = palette[jlptLevel] ?? palette.N5;
+  const g = new Graphics();
+
+  // Bayangan besar
+  g.ellipse(96, 186, 62, 12).fill({ color: 0x000000, alpha: 0.55 });
+  // Jubah / sayap gelap
+  g.moveTo(96, 62)
+    .lineTo(14, 38)
+    .lineTo(36, 142)
+    .lineTo(96, 120)
+    .closePath()
+    .fill(secondary);
+  g.moveTo(96, 62)
+    .lineTo(178, 38)
+    .lineTo(156, 142)
+    .lineTo(96, 120)
+    .closePath()
+    .fill(secondary);
+  // Tubuh kekar Boss
+  g.roundRect(42, 62, 108, 114, 24).fill(secondary);
+  g.roundRect(50, 70, 92, 98, 20).fill(accent);
+  // Pelindung bahu emas
+  g.circle(46, 86, 16).fill(0xfbbf24);
+  g.circle(146, 86, 16).fill(0xfbbf24);
+  // Tanduk agung / mahkota Shogun
+  g.moveTo(60, 66).lineTo(42, 14).lineTo(78, 58).closePath().fill(0xfef3c7);
+  g.moveTo(132, 66).lineTo(150, 14).lineTo(114, 58).closePath().fill(0xfef3c7);
+  g.moveTo(96, 18).lineTo(80, 56).lineTo(112, 56).closePath().fill(0xfbbf24);
+  // Sabuk / lambang emas
+  g.rect(48, 132, 96, 12).fill(0xfbbf24);
+  // Mata menyala crimson-emas
+  g.ellipse(76, 98, 12, 8).fill(0x090d16);
+  g.ellipse(116, 98, 12, 8).fill(0x090d16);
+  g.circle(73, 98, 5).fill(0xfef08a);
+  g.circle(113, 98, 5).fill(0xfef08a);
 
   const texture = app.renderer.generateTexture(g);
   g.destroy();
@@ -361,6 +414,12 @@ export async function loadGameAssets(
             ),
         );
 
+  const bossLoaded = manifest.boss
+    ? await safeLoadTexture(manifest.boss)
+    : null;
+  const bossTexture =
+    bossLoaded ?? track(createProceduralBossTexture(app, jlptLevel));
+
   const [farLoaded, midLoaded, groundLoaded] = await Promise.all([
     manifest.backgrounds.far
       ? safeLoadTexture(manifest.backgrounds.far)
@@ -385,6 +444,7 @@ export async function loadGameAssets(
   return {
     playerFrames: { idle, run, attack, hurt, jump },
     monsterTextures,
+    bossTexture,
     parallaxTextures,
     toriiTexture,
     shrineTexture,

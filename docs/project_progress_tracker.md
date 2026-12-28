@@ -3,7 +3,7 @@
 > **Instruksi untuk AI Agent (Antigravity):** Perbarui status `[ ]` menjadi `[x]` segera setelah setiap task selesai dan terverifikasi (`bun run check` / skill `jalankan-check`). Catat juga keputusan teknis penting di bagian *Notes* agar sesi berikutnya tidak mengulang pekerjaan.
 
 ## Status Global
-- **Fase Aktif:** Fase 3 Selesai -> Siap Masuk Fase 4 (RPG Polish, Audio & Content Scaling)
+- **Fase Aktif:** Fase 4 Selesai (Seluruh Fase 1–4 Tuntas)
 - **Terakhir Diperbarui:** 2026-12-28
 
 ---
@@ -42,11 +42,11 @@
 - [x] Verifikasi Build, Audit & Typecheck Fase 3 (`bun run check`)
 
 ## Fase 4: RPG Polish, Audio & Content Scaling (`docs/phase_4_rpg_polish_audio_content_scaling.md`)
-- [ ] Task 4.1: Boss Battle di Akhir Zona (PixiJS v8)
-- [ ] Task 4.2: Sistem Koin, Shop & Equipment/Consumables
-- [ ] Task 4.3: Audio SFX/BGM (Howler.js) & Pelafalan Bahasa Jepang
-- [ ] Task 4.4: Bulk Question Importer (JSON/CSV untuk N5–N1)
-- [ ] Verifikasi Build, Audit & Typecheck Fase 4 (`bun run check`)
+- [x] Task 4.1: Boss Battle di Akhir Zona (PixiJS v8)
+- [x] Task 4.2: Sistem Koin, Shop & Equipment/Consumables
+- [x] Task 4.3: Audio SFX/BGM (Howler.js) & Pelafalan Bahasa Jepang
+- [x] Task 4.4: Bulk Question Importer (JSON/CSV untuk N5–N1)
+- [x] Verifikasi Build, Audit & Typecheck Fase 4 (`bun run check`)
 
 ---
 
@@ -75,3 +75,11 @@
   - UI baru: `DojoClient.tsx`, `LessonDetailModal.tsx` (memakai `<Modal>`), `WritingCanvas.tsx` (HTML5 Canvas HiDPI Pointer Events `touch-action: none`, Undo, Clear, Toggle Panduan, animasi *Putar Urutan Guratan*), dan `HistoryClient.tsx` 3 tab (Riwayat Petualangan + akurasi + *Lanjut dari Sini*, Save & Load Slots, Buku Catatan / Grimoire).
   - Perbaikan produksi Better Auth: `resolveTrustedOrigins()` di `src/lib/origin-guard.ts` otomatis mengizinkan pasangan apex/www (`aruji-quest.web.id` & `www.aruji-quest.web.id`) serta `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL`.
   - Seluruh gerbang kualitas `bun run check` lulus (exit code `0`, Biome 81 berkas bersih, `tsc --noEmit` 0 error, 34/34 `bun test`, 6/6 `audit:all`, `next build` sukses). Ringkasan tersimpan di `.agents/HASIL.md`.
+- **2026-12-28 (Fase 4 — Selesai & Terverifikasi):**
+  - Dependensi terpasang: `howler@2.2.4` dan `@types/howler@2.2.13`. Tidak ada perubahan pada `src/db/schema.ts` (seluruh 14 tabel sudah tersedia sejak Fase 1).
+  - Boss Battle PixiJS v8: `isBossCheckpointSegment` (setiap akhir 3 checkpoint pada jarak `96%`, tidak bisa dilewati Shortcut Gate), `getBossForStage` (`Oni Hiragana` N5 s.d. `Kaisar Aruji` N1, HP 3× monster biasa), generator Boss prosedural + auto-deteksi opsional `public/monsters/<jlpt>/boss*.{webp,png}`, skala sprite `1.5×`, aura crimson-emas berdenyut, *tint* atmosfer langit Boss di `ParallaxController`, screen shake lebih kuat, dan `StageClearModal` (`mode: "stage_clear"` di `/api/adventure/checkpoint`).
+  - Sistem Koin, Shop, Equipment & Consumables: 15 soal `boss` (3 per N5–N1) + 11 item Toko (4 senjata, 4 zirah, 3 consumable: *Onigiri Hangat*, *Gulungan Waktu*, *Kacamata Furigana*) di `src/db/seed-data.ts` (seed idempotent 2× -> `43 materi Dojo, 60 soal JLPT (N5–N1), 11 item Toko`). API baru: `GET /api/shop`, `POST /api/shop/buy` (transaksi atomik `coins >= totalPrice`), `POST /api/shop/equip`, `POST /api/adventure/use-item` (stok atomik, bonus `+5d` token HMAC, petunjuk Furigana tanpa bocor `correctIndex`). Bonus equipment ATK/DEF & koin (`+10` normal, `+25` shortcut, `+100` boss) aktif di `POST /api/adventure/answer`.
+  - Audio Engine (`src/lib/audio.ts`): Howler.js dengan auto-deteksi berkas lokal di `public/assets/audio/` (`resolveAvailableAudioTracks` + `<AudioBootstrap />`) serta fallback Web Audio API pentatonik lokal (zero 404 tanpa CDN). Pelafalan Jepang `speakJapanese` memakai audio lokal atau fallback Web Speech API (`ja-JP`). Preferensi mute/volume persisten di `localStorage` lewat `<AudioToggle />` di Hub, Dojo, Shop, dan `AdventureHUD`.
+  - Bulk Question Importer: `src/lib/question-importer.ts` + `src/db/import-questions.ts` (`bun run db:import`), mendukung JSON/CSV dengan validasi Zod `.strict()` dan ID deterministik. Template contoh di `data/sample-questions.json` (10 soal) dan `data/sample-questions.csv` (5 soal), terverifikasi dry-run & idempotent upsert 2×.
+  - Seluruh gerbang kualitas `bun run check` lulus (exit code `0`, Biome 97 berkas bersih, `tsc --noEmit` 0 error, 48/48 `bun test`, 6/6 `audit:all`, `next build` sukses). Ringkasan tersimpan di `.agents/HASIL.md`.
+  - Catatan deploy: jalankan `bun run db:seed` (dan opsional `bun run db:import --file=./data/sample-questions.json`) sekali lagi terhadap database Turso produksi setelah deploy agar 15 soal Boss dan 11 item Toko muncul di situs live.

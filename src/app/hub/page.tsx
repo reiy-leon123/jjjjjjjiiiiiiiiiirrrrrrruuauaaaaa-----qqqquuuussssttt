@@ -3,10 +3,14 @@ import {
   getHubProgressBundle,
   requireCharacterPage,
 } from "@/lib/character-service";
+import { getEquippedBonuses } from "@/lib/shop-service";
 
 export default async function HubPage() {
   const { session, character } = await requireCharacterPage();
-  const bundle = await getHubProgressBundle(character.id);
+  const [bundle, bonuses] = await Promise.all([
+    getHubProgressBundle(character.id),
+    getEquippedBonuses(character.id),
+  ]);
 
   return (
     <HubClient
@@ -16,6 +20,7 @@ export default async function HubPage() {
       dojoSummary={bundle.dojoSummary}
       saveSlotCount={bundle.saveSlotCount}
       adventureLogCount={bundle.adventureLogCount}
+      bonuses={bonuses}
     />
   );
 }

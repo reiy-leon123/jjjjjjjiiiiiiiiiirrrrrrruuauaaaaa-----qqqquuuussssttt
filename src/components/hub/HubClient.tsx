@@ -13,6 +13,7 @@ import {
   RotateCcw,
   ScrollText,
   Shield,
+  ShoppingBag,
   Sparkles,
   Sword,
   Trophy,
@@ -21,12 +22,14 @@ import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { Modal } from "@/components/ui/Modal";
 import type { Character, JlptLevel, StageProgress } from "@/db/schema";
 import { CHARACTER_ASSETS, JLPT_ZONE_META } from "@/lib/assets";
 import { signOut } from "@/lib/auth-client";
 import type { DojoSummary } from "@/lib/character-service";
+import type { EquippedBonuses } from "@/lib/shop-service";
 import { expToNextLevel } from "@/lib/validators";
 
 interface HubClientProps {
@@ -36,6 +39,7 @@ interface HubClientProps {
   dojoSummary: DojoSummary;
   saveSlotCount: number;
   adventureLogCount: number;
+  bonuses: EquippedBonuses;
 }
 
 export function HubClient({
@@ -45,6 +49,7 @@ export function HubClient({
   dojoSummary,
   saveSlotCount,
   adventureLogCount,
+  bonuses,
 }: HubClientProps) {
   const router = useRouter();
   const isSubmittingRef = useRef(false);
@@ -149,17 +154,20 @@ export function HubClient({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setLogoutError(null);
-            setLogoutModalOpen(true);
-          }}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-night-900 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-rose-500/50 hover:text-rose-200"
-        >
-          <LogOut className="h-4 w-4" />
-          <span>Keluar</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <AudioToggle />
+          <button
+            type="button"
+            onClick={() => {
+              setLogoutError(null);
+              setLogoutModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-night-900 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-rose-500/50 hover:text-rose-200"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>Keluar</span>
+          </button>
+        </div>
       </header>
 
       <main className="mt-6 space-y-6">
@@ -232,6 +240,11 @@ export function HubClient({
                     </div>
                     <p className="mt-0.5 text-sm font-bold text-slate-50">
                       {character.atk}
+                      {bonuses.weaponBonus > 0 ? (
+                        <span className="ml-1 text-xs font-semibold text-gold-400">
+                          +{bonuses.weaponBonus}
+                        </span>
+                      ) : null}
                     </p>
                   </div>
                   <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-2">
@@ -241,6 +254,11 @@ export function HubClient({
                     </div>
                     <p className="mt-0.5 text-sm font-bold text-slate-50">
                       {character.def}
+                      {bonuses.armorBonus > 0 ? (
+                        <span className="ml-1 text-xs font-semibold text-gold-400">
+                          +{bonuses.armorBonus}
+                        </span>
+                      ) : null}
                     </p>
                   </div>
                   <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2">
@@ -286,8 +304,8 @@ export function HubClient({
           </div>
         </motion.section>
 
-        {/* Menu 1 (Dojo) & Menu 3 (Riwayat & Save/Load) */}
-        <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        {/* Menu 1 (Dojo), Menu 3 (Riwayat) & Menu 4 (Toko) */}
+        <section className="grid grid-cols-1 gap-5 md:grid-cols-3">
           {/* Menu Dojo */}
           <div className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-6">
             <div>
@@ -373,6 +391,50 @@ export function HubClient({
               className="mt-5 inline-flex items-center justify-between rounded-xl border border-gold-500/35 bg-gold-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-gold-500/20"
             >
               <span>Buka Riwayat &amp; Slot Simpan</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          {/* Menu Toko & Equipment */}
+          <div className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-6">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-500/35 bg-amber-500/15">
+                    <ShoppingBag className="h-5 w-5 text-gold-400" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-50">
+                      Toko &amp; Perlengkapan
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Senjata, zirah &amp; item pakai untuk Boss Battle
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2.5">
+                  <p className="text-xs text-slate-400">Koin</p>
+                  <p className="mt-0.5 text-base font-bold text-gold-400">
+                    {character.coins}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2.5">
+                  <p className="text-xs text-slate-400">Bonus Equip</p>
+                  <p className="mt-0.5 text-xs font-bold text-slate-100">
+                    +{bonuses.weaponBonus} ATK / +{bonuses.armorBonus} DEF
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <Link
+              href="/shop"
+              className="mt-5 inline-flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
+            >
+              <span>Kunjungi Toko</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

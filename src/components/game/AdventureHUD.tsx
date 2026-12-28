@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  Coins,
+  Crown,
   Flag,
   Heart,
   Pause,
@@ -10,8 +12,10 @@ import {
   Sparkles,
   Sword,
 } from "lucide-react";
+import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { JLPT_ZONE_META } from "@/lib/assets";
+import { isBossCheckpointSegment } from "@/lib/combat";
 import { useGameStore } from "@/stores/useGameStore";
 
 interface AdventureHUDProps {
@@ -73,10 +77,24 @@ export function AdventureHUD({ onOpenSave, onTogglePause }: AdventureHUDProps) {
               <span className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-night-950 px-2 py-0.5 text-[11px] text-rose-300">
                 <Sword className="h-3 w-3" />
                 {playerStats.atk}
+                {playerStats.weaponBonus > 0 ? (
+                  <span className="text-gold-400">
+                    +{playerStats.weaponBonus}
+                  </span>
+                ) : null}
               </span>
               <span className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-night-950 px-2 py-0.5 text-[11px] text-sky-300">
                 <Shield className="h-3 w-3" />
                 {playerStats.def}
+                {playerStats.armorBonus > 0 ? (
+                  <span className="text-gold-400">
+                    +{playerStats.armorBonus}
+                  </span>
+                ) : null}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                <Coins className="h-3 w-3" />
+                {playerStats.coins}
               </span>
             </div>
 
@@ -128,7 +146,9 @@ export function AdventureHUD({ onOpenSave, onTogglePause }: AdventureHUDProps) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <AudioToggle compact />
+
             <button
               type="button"
               disabled={!canTogglePause}
@@ -185,6 +205,15 @@ export function AdventureHUD({ onOpenSave, onTogglePause }: AdventureHUDProps) {
               style={{ left: `${mark}%` }}
             />
           ))}
+          {isBossCheckpointSegment(currentCheckpoint) ? (
+            <span
+              title="Boss Battle Akhir Stage"
+              className="absolute -top-1.5 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border border-gold-400 bg-crimson-600 text-gold-300"
+              style={{ left: "96%" }}
+            >
+              <Crown className="h-3 w-3" />
+            </span>
+          ) : null}
         </div>
       </div>
     </section>

@@ -4,7 +4,11 @@ import { Application, Sprite } from "pixi.js";
 import { useEffect, useRef } from "react";
 import type { CharacterGender, JlptLevel } from "@/db/schema";
 import { JLPT_STAGE_PALETTES } from "@/lib/assets";
-import { getMonsterForEncounter } from "@/lib/combat";
+import {
+  getBossForStage,
+  getMonsterForEncounter,
+  isBossCheckpointSegment,
+} from "@/lib/combat";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
 import { useGameStore } from "@/stores/useGameStore";
 import { loadGameAssets } from "./AssetLoader";
@@ -89,7 +93,10 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
       shrineSprite.visible = false;
 
       const player = new PlayerEntity(assets.playerFrames);
-      const monster = new MonsterEntity(assets.monsterTextures);
+      const monster = new MonsterEntity(
+        assets.monsterTextures,
+        assets.bossTexture,
+      );
       const floatingText = new FloatingTextManager();
 
       app.stage.addChild(
@@ -147,17 +154,35 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             toriiSprite.visible = false;
             shrineSprite.visible = false;
             monster.hideImmediate();
+            parallax.setBossAtmosphere(false);
           } else if (state.phase === "ENCOUNTER") {
             toriiSprite.visible = false;
             shrineSprite.visible = false;
-            monster.spawn(state.currentCheckpoint + state.encounterIndex);
+            const isBoss = Boolean(state.currentMonster?.isBoss);
+            parallax.setBossAtmosphere(isBoss);
+            monster.spawn(
+              state.currentCheckpoint + state.encounterIndex,
+              isBoss,
+            );
+            if (isBoss) {
+              shakeTimer = 0.25;
+              floatingText.spawn(
+                "BOSS MUNCUL!",
+                monsterX,
+                groundY - 210,
+                0xfbbf24,
+                26,
+              );
+            }
           } else if (state.phase === "SHORTCUT_GATE") {
             shrineSprite.visible = false;
             monster.hideImmediate();
+            parallax.setBossAtmosphere(false);
             toriiSprite.visible = true;
           } else if (state.phase === "CHECKPOINT_REACHED") {
             toriiSprite.visible = false;
             monster.hideImmediate();
+            parallax.setBossAtmosphere(false);
             shrineSprite.visible = true;
             floatingText.spawn(
               "CHECKPOINT!",
@@ -165,6 +190,18 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
               groundY - 140,
               0xfbbf24,
               22,
+            );
+          } else if (state.phase === "STAGE_CLEAR") {
+            toriiSprite.visible = false;
+            monster.hideImmediate();
+            parallax.setBossAtmosphere(false);
+            shrineSprite.visible = true;
+            floatingText.spawn(
+              "STAGE CLEAR!",
+              stageW * 0.5,
+              groundY - 180,
+              0xfbbf24,
+              30,
             );
           } else if (state.phase === "GAME_OVER") {
             player.playHurt();
@@ -174,32 +211,33 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
         if (state.combatCue && state.combatCue.seq !== lastCueSeq) {
           lastCueSeq = state.combatCue.seq;
           const cue = state.combatCue;
+          const isBoss = Boolean(state.currentMonster?.isBoss);
           if (cue.kind === "player_attack") {
             player.playAttack(false);
             monster.playHurt(false);
-            shakeTimer = 0.14;
+            shakeTimer = isBoss ? 0.22 : 0.14;
             floatingText.spawn(
               `-${cue.value ?? 0}`,
               monsterX,
-              groundY - 128,
+              groundY - (isBoss ? 176 : 128),
               0xf8fafc,
               24,
             );
           } else if (cue.kind === "player_crit") {
             player.playAttack(true);
             monster.playHurt(true);
-            shakeTimer = 0.28;
+            shakeTimer = isBoss ? 0.42 : 0.28;
             floatingText.spawn(
               `CRIT -${cue.value ?? 0}!`,
               monsterX,
-              groundY - 142,
+              groundY - (isBoss ? 190 : 142),
               0xfbbf24,
               28,
             );
           } else if (cue.kind === "player_hurt") {
             monster.playAttack();
             player.playHurt();
-            shakeTimer = 0.24;
+            shakeTimer = isBoss ? 0.38 : 0.24;
             floatingText.spawn(
               `-${cue.value ?? 0}`,
               playerX,
@@ -225,6 +263,24 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
               groundY - 102,
               0x34d399,
               20,
+            );
+          } else if (cue.kind === "boss_defeat") {
+            monster.playDefeat();
+            shakeTimer = 0.46;
+            floatingText.spawn(
+              cue.label ?? "BOSS KALAH!",
+              monsterX,
+              groundY - 180,
+              0xfbbf24,
+              30,
+            );
+          } else if (cue.kind === "heal") {
+            floatingText.spawn(
+              `+${cue.value ?? 0} HP`,
+              playerX,
+              groundY - 166,
+              0x34d399,
+              24,
             );
           } else if (cue.kind === "level_up") {
             floatingText.spawn(
@@ -252,7 +308,7 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
 
         if (shakeTimer > 0) {
           shakeTimer -= deltaSec;
-          const intensity = (shakeTimer / 0.28) * 6;
+          const intensity = Math.min(10, (shakeTimer / 0.28) * 6);
           app.stage.x = (Math.random() - 0.5) * intensity * 2;
           app.stage.y = (Math.random() - 0.5) * intensity * 1.4;
         } else {
@@ -309,7 +365,21 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             2,
           );
           state.setPhase("ENCOUNTER");
-        } else if (internalDistance >= 100) {
+        } else if (
+          isBossCheckpointSegment(state.currentCheckpoint) &&
+          !m.boss &&
+          internalDistance >= 96
+        ) {
+          state.markMilestone("boss");
+          state.spawnEncounter(
+            getBossForStage(state.jlptLevel, state.currentStage),
+            3,
+          );
+          state.setPhase("ENCOUNTER");
+        } else if (
+          !isBossCheckpointSegment(state.currentCheckpoint) &&
+          internalDistance >= 100
+        ) {
           state.setDistanceProgress(100);
           state.setPhase("CHECKPOINT_REACHED");
         }
@@ -359,16 +429,30 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
                       ? "Gerbang Jalan Pintas"
                       : phase === "CHECKPOINT_REACHED"
                         ? "Checkpoint Tercapai"
-                        : "Tumbang"}
+                        : phase === "STAGE_CLEAR"
+                          ? "Stage Selesai!"
+                          : "Tumbang"}
         </span>
       </div>
 
       {/* Bar HP monster aktif di pojok kanan atas arena */}
       {currentMonster ? (
-        <div className="pointer-events-none absolute top-3 right-3 w-44 rounded-xl border border-rose-500/40 bg-night-950/85 p-2.5 backdrop-blur-sm sm:w-52">
+        <div
+          className={`pointer-events-none absolute top-3 right-3 w-44 rounded-xl border bg-night-950/85 p-2.5 backdrop-blur-sm sm:w-56 ${
+            currentMonster.isBoss
+              ? "border-gold-400/70 shadow-lg shadow-rose-950/60"
+              : "border-rose-500/40"
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="truncate font-bold text-rose-200">
-              {currentMonster.name}
+            <span
+              className={`truncate font-bold ${
+                currentMonster.isBoss ? "text-gold-400" : "text-rose-200"
+              }`}
+            >
+              {currentMonster.isBoss
+                ? `BOSS · ${currentMonster.name}`
+                : currentMonster.name}
             </span>
             <span className="font-mono text-[11px] text-rose-300">
               {currentMonster.hp}/{currentMonster.maxHp}
@@ -379,7 +463,11 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
           </p>
           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-900">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-rose-600 to-amber-500 transition-all duration-300"
+              className={`h-full rounded-full transition-all duration-300 ${
+                currentMonster.isBoss
+                  ? "bg-gradient-to-r from-crimson-600 via-rose-500 to-gold-400"
+                  : "bg-gradient-to-r from-rose-600 to-amber-500"
+              }`}
               style={{ width: `${monsterHpPct}%` }}
             />
           </div>

@@ -1,10 +1,16 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { db, learningHistory, lessonProgress, questions } from "@/db";
+import {
+  db,
+  learningHistory,
+  lessonProgress,
+  questions,
+  stageProgress,
+} from "@/db";
 import { apiError } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { createChallengeToken } from "@/lib/challenge-token";
-import { getQuestionTimeLimitSec } from "@/lib/combat";
+import { getQuestionTimeLimitSec, isBossCheckpointSegment } from "@/lib/combat";
 import { selectWeightedQuestion } from "@/lib/srs";
 import { questionQuerySchema } from "@/lib/validators";
 
@@ -58,6 +64,27 @@ export async function GET(request: Request) {
 
   const { jlptLevel, difficulty } = parsedQuery.data;
   const excludeSet = new Set(parsedQuery.data.excludeIds ?? []);
+
+  if (difficulty === "boss") {
+    const [stage] = await db
+      .select({ lastCheckpoint: stageProgress.lastCheckpoint })
+      .from(stageProgress)
+      .where(
+        and(
+          eq(stageProgress.characterId, auth.character.id),
+          eq(stageProgress.jlptLevel, jlptLevel),
+        ),
+      )
+      .limit(1);
+
+    if (!stage || !isBossCheckpointSegment(stage.lastCheckpoint)) {
+      return apiError(
+        403,
+        "FORBIDDEN",
+        "Boss hanya muncul di akhir setiap 3 checkpoint.",
+      );
+    }
+  }
 
   let rows = await db
     .select({
@@ -166,7 +193,11 @@ export async function GET(request: Request) {
   }
 
   const effectiveDifficulty =
-    difficulty === "shortcut" ? "shortcut" : selected.difficulty;
+    difficulty === "shortcut"
+      ? "shortcut"
+      : difficulty === "boss"
+        ? "boss"
+        : selected.difficulty;
   const timeLimitSec = getQuestionTimeLimitSec(
     selected.jlptLevel,
     selected.category,

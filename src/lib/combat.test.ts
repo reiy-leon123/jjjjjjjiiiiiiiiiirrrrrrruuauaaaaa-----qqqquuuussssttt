@@ -2,12 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { JLPT_LEVELS } from "@/db/schema";
 import {
   calculateCheckpointHeal,
+  calculateCoinReward,
   calculateExpAndLevelUp,
   calculateMonsterDamage,
   calculatePlayerDamage,
   calculateSrsNextReview,
+  getBossForStage,
   getMonsterForEncounter,
   getQuestionTimeLimitSec,
+  isBossCheckpointSegment,
 } from "./combat";
 
 describe("calculatePlayerDamage", () => {
@@ -141,9 +144,40 @@ describe("getMonsterForEncounter", () => {
             expect(m.maxHp).toBeLessThanOrEqual(maxHp);
             expect(m.atk).toBeGreaterThanOrEqual(minAtk);
             expect(m.atk).toBeLessThanOrEqual(maxAtk);
+            expect(m.isBoss).toBe(false);
           }
         }
       }
     }
+  });
+});
+
+describe("Fase 4 Boss Battle & coin rewards", () => {
+  test("isBossCheckpointSegment aktif tepat di akhir setiap 3 checkpoint", () => {
+    expect(isBossCheckpointSegment(0)).toBe(false);
+    expect(isBossCheckpointSegment(1)).toBe(false);
+    expect(isBossCheckpointSegment(2)).toBe(true);
+    expect(isBossCheckpointSegment(3)).toBe(false);
+    expect(isBossCheckpointSegment(4)).toBe(false);
+    expect(isBossCheckpointSegment(5)).toBe(true);
+  });
+
+  test("getBossForStage menghasilkan HP 3x monster biasa untuk semua zona N5–N1", () => {
+    for (const jlpt of JLPT_LEVELS) {
+      const normalBase = getMonsterForEncounter(jlpt, 1, 2, 2);
+      const boss = getBossForStage(jlpt, 1);
+      expect(boss.isBoss).toBe(true);
+      expect(boss.maxHp).toBe(normalBase.maxHp * 3);
+      expect(boss.atk).toBeGreaterThan(normalBase.atk);
+    }
+  });
+
+  test("calculateCoinReward memberi +10 normal, +25 shortcut, +100 boss", () => {
+    expect(calculateCoinReward("normal", false, false)).toBe(0);
+    expect(calculateCoinReward("normal", true, false)).toBe(0);
+    expect(calculateCoinReward("normal", true, true)).toBe(10);
+    expect(calculateCoinReward("shortcut", true, false)).toBe(25);
+    expect(calculateCoinReward("boss", true, false)).toBe(0);
+    expect(calculateCoinReward("boss", true, true)).toBe(100);
   });
 });

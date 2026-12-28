@@ -5,7 +5,11 @@ import { adventureLogs, characters, db, saveSlots, stageProgress } from "@/db";
 import { apiError } from "@/lib/api-response";
 import { JLPT_ZONE_META } from "@/lib/assets";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
-import { CHECKPOINTS_PER_STAGE, calculateCheckpointHeal } from "@/lib/combat";
+import {
+  CHECKPOINTS_PER_STAGE,
+  calculateCheckpointHeal,
+  isBossCheckpointSegment,
+} from "@/lib/combat";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
 import { checkpointActionSchema } from "@/lib/validators";
 
@@ -50,18 +54,29 @@ export async function POST(request: Request) {
     return apiError(404, "NOT_FOUND", "Progres zona JLPT tidak ditemukan.");
   }
 
+  if (
+    data.mode === "stage_clear" &&
+    !isBossCheckpointSegment(stage.lastCheckpoint)
+  ) {
+    return apiError(
+      403,
+      "FORBIDDEN",
+      "Stage Clear hanya dapat dicatat setelah Boss di akhir zona dikalahkan.",
+    );
+  }
+
   const now = Date.now();
   const zoneLabel = JLPT_ZONE_META[data.jlptLevel].label;
 
   const result = await db.transaction(async (tx) => {
-    if (data.mode === "reach") {
+    if (data.mode === "reach" || data.mode === "stage_clear") {
+      const isStageClear = data.mode === "stage_clear";
       const nextCheckpoint = stage.lastCheckpoint + 1;
       const nextHighest = Math.max(stage.highestCheckpoint, nextCheckpoint);
       const nextStage = Math.floor(nextCheckpoint / CHECKPOINTS_PER_STAGE) + 1;
-      const healedHp = calculateCheckpointHeal(
-        stage.currentHp,
-        character.maxHp,
-      );
+      const healedHp = isStageClear
+        ? character.maxHp
+        : calculateCheckpointHeal(stage.currentHp, character.maxHp);
 
       const [updatedStage] = await tx
         .update(stageProgress)
@@ -145,7 +160,7 @@ export async function POST(request: Request) {
         monstersDefeated: data.monstersDefeated,
         questionsCorrect: data.questionsCorrect,
         questionsWrong: data.questionsWrong,
-        outcome: "checkpoint",
+        outcome: isStageClear ? "stage_clear" : "checkpoint",
         createdAt: now,
       });
 
@@ -154,6 +169,7 @@ export async function POST(request: Request) {
         character: updatedChar ?? character,
         autoSaveSlot: autoSaveSlot ?? null,
         healedAmount: Math.max(0, healedHp - stage.currentHp),
+        unlockedStage: isStageClear ? nextStage : undefined,
       };
     }
 

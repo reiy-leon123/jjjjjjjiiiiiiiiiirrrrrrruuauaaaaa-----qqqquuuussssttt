@@ -14,6 +14,30 @@ export const EXP_REWARDS = {
   monsterDefeatBonus: 20,
 } as const;
 
+export const COIN_REWARDS = {
+  normalDefeat: 10,
+  shortcutSuccess: 25,
+  bossDefeat: 100,
+} as const;
+
+export function isBossCheckpointSegment(currentCheckpoint: number): boolean {
+  const safeCheckpoint = Math.max(0, Math.floor(currentCheckpoint));
+  return (safeCheckpoint + 1) % CHECKPOINTS_PER_STAGE === 0;
+}
+
+export function calculateCoinReward(
+  difficulty: QuestionDifficulty,
+  isCorrect: boolean,
+  monsterDefeated: boolean,
+): number {
+  if (!isCorrect) return 0;
+  if (difficulty === "shortcut") return COIN_REWARDS.shortcutSuccess;
+  if (difficulty === "boss") {
+    return monsterDefeated ? COIN_REWARDS.bossDefeat : 0;
+  }
+  return monsterDefeated ? COIN_REWARDS.normalDefeat : 0;
+}
+
 export function expToNextLevel(level: number): number {
   const safeLevel = Math.max(1, Math.floor(level));
   return safeLevel * 50;
@@ -163,6 +187,7 @@ export interface MonsterSpec {
   atk: number;
   accentColor: number;
   secondaryColor: number;
+  isBoss: boolean;
 }
 
 interface MonsterArchetype {
@@ -369,5 +394,71 @@ export function getMonsterForEncounter(
     atk,
     accentColor: archetype.accentColor,
     secondaryColor: archetype.secondaryColor,
+    isBoss: false,
+  };
+}
+
+const BOSS_POOLS: Record<JlptLevel, MonsterArchetype> = {
+  N5: {
+    slug: "oni-hiragana",
+    name: "Oni Hiragana",
+    titleJp: "平仮名大鬼",
+    accentColor: 0xe11d48,
+    secondaryColor: 0x4c0519,
+  },
+  N4: {
+    slug: "tengu-kanji",
+    name: "Tengu Kanji",
+    titleJp: "漢字大天狗",
+    accentColor: 0x38bdf8,
+    secondaryColor: 0x1e1b4b,
+  },
+  N3: {
+    slug: "kitsune-kyuubi",
+    name: "Kitsune Sembilan Ekor",
+    titleJp: "九尾の狐",
+    accentColor: 0xf59e0b,
+    secondaryColor: 0x581c87,
+  },
+  N2: {
+    slug: "shogun-senja",
+    name: "Shogun Senja",
+    titleJp: "黄昏大将軍",
+    accentColor: 0xf43f5e,
+    secondaryColor: 0x1e1b4b,
+  },
+  N1: {
+    slug: "kaisar-aruji",
+    name: "Kaisar Aruji",
+    titleJp: "主皇帝・龍神",
+    accentColor: 0xd946ef,
+    secondaryColor: 0x3b0764,
+  },
+};
+
+export function getBossForStage(
+  jlptLevel: JlptLevel,
+  stage: number,
+): MonsterSpec {
+  const safeStage = Math.max(1, Math.floor(stage));
+  const archetype = BOSS_POOLS[jlptLevel];
+  const base = getMonsterForEncounter(
+    jlptLevel,
+    safeStage,
+    CHECKPOINTS_PER_STAGE - 1,
+    2,
+  );
+
+  return {
+    id: `${jlptLevel.toLowerCase()}-s${safeStage}-boss`,
+    slug: archetype.slug,
+    name: archetype.name,
+    titleJp: archetype.titleJp,
+    jlptLevel,
+    maxHp: base.maxHp * 3,
+    atk: Math.round(base.atk * 1.15),
+    accentColor: archetype.accentColor,
+    secondaryColor: archetype.secondaryColor,
+    isBoss: true,
   };
 }

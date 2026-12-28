@@ -1,0 +1,157 @@
+[
+  {
+    "id": "imp-sample-n5-001",
+    "jlptLevel": "N5",
+    "category": "vocab",
+    "difficulty": "normal",
+    "prompt": "Apa arti kata benda N5 berikut?",
+    "subPrompt": "でんしゃ (電車)",
+    "options": ["Kereta listrik", "Sepeda", "Pesawat", "Kapal laut"],
+    "correctIndex": 0,
+    "explanation": "電車 (でんしゃ / densha) berarti kereta listrik.",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n5-002",
+    "jlptLevel": "N5",
+    "category": "vocab",
+    "difficulty": "shortcut",
+    "prompt": "JALAN PINTAS: Apa arti salam 'いってきます'?",
+    "subPrompt": "いってきます",
+    "options": [
+      "Saya pulang",
+      "Saya pergi dulu",
+      "Terima kasih banyak",
+      "Selamat tidur"
+    ],
+    "correctIndex": 1,
+    "explanation": "いってきます (ittekimasu) diucapkan saat berangkat keluar rumah.",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n4-001",
+    "jlptLevel": "N4",
+    "category": "vocab",
+    "difficulty": "normal",
+    "prompt": "Apa arti kata kerja N4 ini?",
+    "subPrompt": "つづける (続ける)",
+    "options": ["Berhenti", "Menunda", "Melanjutkan", "Mengulang"],
+    "correctIndex": 2,
+    "explanation": "続ける (tsuzukeru) berarti melanjutkan atau meneruskan sesuatu.",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n4-002",
+    "jlptLevel": "N4",
+    "category": "grammar",
+    "difficulty": "boss",
+    "prompt": "BOSS N4: Pola '〜てはいけない' bermakna...",
+    "subPrompt": "ここ で しゃしん を とってはいけません。",
+    "options": [
+      "Harus dilakukan",
+      "Sebaiknya dilakukan",
+      "Pernah dilakukan",
+      "Tidak boleh dilakukan (larangan)"
+    ],
+    "correctIndex": 3,
+    "explanation": "〜てはいけません menyatakan larangan tegas ('tidak boleh ...').",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n3-001",
+    "jlptLevel": "N3",
+    "category": "vocab",
+    "difficulty": "normal",
+    "prompt": "Apa arti kosakata N3 ini?",
+    "subPrompt": "準備 (じゅんび)",
+    "options": ["Persiapan", "Keputusan", "Alasan", "Kesalahan"],
+    "correctIndex": 0,
+    "explanation": "準備 (junbi) berarti persiapan.",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n3-002",
+    "jlptLevel": "N3",
+    "category": "grammar",
+    "difficulty": "shortcut",
+    "prompt": "JALAN PINTAS N3: Lengkapi kalimat 'Saya merasa akan turun hujan':",
+    "subPrompt": "あめ が ふり ( ___ ) です。",
+    "options": ["ばかり", "そう", "はず", "まま"],
+    "correctIndex": 1,
+    "explanation": "Pola [stem kata kerja + そう] menyatakan dugaan berdasarkan tanda visual.",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n2-001",
+    "jlptLevel": "N2",
+    "category": "vocab",
+    "difficulty": "normal",
+    "prompt": "Apa arti kata benda N2 ini?",
+    "subPrompt": "影響 (えいきょう)",
+    "options": ["Peraturan", "Bukti", "Pengaruh / dampak", "Pendaftaran"],
+    "correctIndex": 2,
+    "explanation": "影響 (eikyou) berarti pengaruh atau dampak.",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n2-002",
+    "jlptLevel": "N2",
+    "category": "grammar",
+    "difficulty": "boss",
+    "prompt": "BOSS N2: Pilih arti pola '〜をもとに':",
+    "subPrompt": "じつわ を もとに 映画 が つくられた。",
+    "options": [
+      "Tanpa mempedulikan",
+      "Sebagai ganti dari",
+      "Hanya karena",
+      "Berdasarkan / berlandaskan"
+    ],
+    "correctIndex": 3,
+    "explanation": "〜をもとに berarti berdasarkan bahan, data, atau sumber tertentu.",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n1-001",
+    "jlptLevel": "N1",
+    "category": "vocab",
+    "difficulty": "normal",
+    "prompt": "Apa arti kata sifat-na N1 ini?",
+    "subPrompt": "迅速 (じんそく)",
+    "options": [
+      "Cepat dan tangkas",
+      "Lambat dan teliti",
+      "Rahasia",
+      "Sementara"
+    ],
+    "correctIndex": 0,
+    "explanation": "迅速 (jinsoku) berarti sangat cepat, sigap, dan tangkas.",
+    "lessonId": null,
+    "audioUrl": null
+  },
+  {
+    "id": "imp-sample-n1-002",
+    "jlptLevel": "N1",
+    "category": "grammar",
+    "difficulty": "boss",
+    "prompt": "BOSS N1: Makna pola '〜に足る' adalah...",
+    "subPrompt": "かれ は 信頼 する に足る 人物 だ。",
+    "options": [
+      "Tidak layak untuk",
+      "Layak / pantas untuk",
+      "Sudah terlambat untuk",
+      "Mustahil untuk"
+    ],
+    "correctIndex": 1,
+    "explanation": "〜に足る (ni taru) bermakna 'layak / cukup bernilai untuk (dipercaya, dipuji, dll.)'.",
+    "lessonId": null,
+    "audioUrl": null
+  }
+]

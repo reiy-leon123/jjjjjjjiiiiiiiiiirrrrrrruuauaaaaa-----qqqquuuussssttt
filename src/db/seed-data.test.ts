@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { shopItemEffectSchema } from "@/lib/validators";
 import { JLPT_LEVELS } from "./schema";
-import { SEED_LESSONS, SEED_QUESTIONS } from "./seed-data";
+import { SEED_LESSONS, SEED_QUESTIONS, SEED_SHOP_ITEMS } from "./seed-data";
 
 describe("seed-data integrity", () => {
   test("memenuhi jumlah minimal materi Dojo (15 Hiragana, 10 Katakana, 10 Kanji N5)", () => {
@@ -47,6 +48,38 @@ describe("seed-data integrity", () => {
       if (q.lessonId !== null) {
         expect(lessonIds.has(q.lessonId)).toBe(true);
       }
+    }
+  });
+
+  test("menyediakan minimal 3 soal Boss per JLPT dan katalog Shop Fase 4 yang valid", () => {
+    for (const level of JLPT_LEVELS) {
+      const bossQuestions = SEED_QUESTIONS.filter(
+        (q) => q.jlptLevel === level && q.difficulty === "boss",
+      );
+      expect(bossQuestions.length).toBeGreaterThanOrEqual(3);
+    }
+
+    expect(SEED_SHOP_ITEMS.length).toBeGreaterThanOrEqual(11);
+    const ids = new Set(SEED_SHOP_ITEMS.map((item) => item.id));
+    expect(ids.size).toBe(SEED_SHOP_ITEMS.length);
+
+    expect(SEED_SHOP_ITEMS.some((i) => i.type === "weapon")).toBe(true);
+    expect(SEED_SHOP_ITEMS.some((i) => i.type === "armor")).toBe(true);
+    expect(
+      SEED_SHOP_ITEMS.some((i) => i.effect.consumableEffect === "heal_hp"),
+    ).toBe(true);
+    expect(
+      SEED_SHOP_ITEMS.some((i) => i.effect.consumableEffect === "add_time"),
+    ).toBe(true);
+    expect(
+      SEED_SHOP_ITEMS.some(
+        (i) => i.effect.consumableEffect === "reveal_furigana",
+      ),
+    ).toBe(true);
+
+    for (const item of SEED_SHOP_ITEMS) {
+      expect(item.price).toBeGreaterThan(0);
+      expect(shopItemEffectSchema.safeParse(item.effect).success).toBe(true);
     }
   });
 });

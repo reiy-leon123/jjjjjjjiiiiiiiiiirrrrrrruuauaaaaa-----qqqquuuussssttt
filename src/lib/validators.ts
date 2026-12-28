@@ -42,7 +42,7 @@ export const submitAnswerSchema = z
     isTimeout: z.boolean().default(false),
     elapsedMs: z.number().int().min(0).max(120_000),
     encounterIndex: z.number().int().min(0).max(5).default(0),
-    monsterRemainingHp: z.number().int().min(0).max(500).optional(),
+    monsterRemainingHp: z.number().int().min(0).max(1000).optional(),
     challengeToken: z.string().min(10).max(1024).optional(),
   })
   .strict();
@@ -50,7 +50,7 @@ export const submitAnswerSchema = z
 export const checkpointActionSchema = z
   .object({
     jlptLevel: jlptLevelSchema,
-    mode: z.enum(["reach", "respawn", "restart_stage"]),
+    mode: z.enum(["reach", "respawn", "restart_stage", "stage_clear"]),
     startedFromCheckpoint: z.number().int().min(0).max(9999).default(0),
     monstersDefeated: z.number().int().min(0).max(500).default(0),
     questionsCorrect: z.number().int().min(0).max(500).default(0),
@@ -120,6 +120,47 @@ export const updateDojoProgressSchema = z
   .refine((v) => v.status !== undefined || v.incrementPractice === true, {
     message: "Harus menyertakan status atau latihan selesai.",
   });
+
+export const consumableEffectSchema = z.enum([
+  "heal_hp",
+  "add_time",
+  "reveal_furigana",
+]);
+
+export const shopItemEffectSchema = z
+  .object({
+    atkBonus: z.number().int().min(0).max(200).optional(),
+    defBonus: z.number().int().min(0).max(200).optional(),
+    consumableEffect: consumableEffectSchema.optional(),
+    amount: z.number().int().min(1).max(500).optional(),
+    description: z.string().min(1).max(200),
+  })
+  .strict();
+
+export type ShopItemEffect = z.infer<typeof shopItemEffectSchema>;
+
+export const buyShopItemSchema = z
+  .object({
+    itemId: z.string().min(1).max(64),
+    quantity: z.number().int().min(1).max(10).default(1),
+  })
+  .strict();
+
+export const equipShopItemSchema = z
+  .object({
+    itemId: z.string().min(1).max(64),
+    equip: z.boolean(),
+  })
+  .strict();
+
+export const useConsumableSchema = z
+  .object({
+    itemId: z.string().min(1).max(64),
+    jlptLevel: jlptLevelSchema,
+    questionId: z.string().min(1).max(64).optional(),
+    challengeToken: z.string().min(10).max(1024).optional(),
+  })
+  .strict();
 
 export const INITIAL_CHARACTER_STATS = {
   level: 1,

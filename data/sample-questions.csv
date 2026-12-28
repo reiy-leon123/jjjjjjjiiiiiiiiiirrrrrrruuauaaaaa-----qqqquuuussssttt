@@ -1,0 +1,6 @@
+id,jlptLevel,category,difficulty,prompt,subPrompt,option1,option2,option3,option4,correctIndex,explanation,lessonId,audioUrl
+imp-csv-n5-001,N5,vocab,normal,"Apa arti kata benda N5 ini?",くつ (靴),Sepatu,Topi,Baju,Tas,0,"くつ (kutsu) berarti sepatu.",,""
+imp-csv-n4-001,N4,vocab,normal,"Apa arti kata sifat N4 ini?",ふくざつ (複雑),Sederhana,Rumit,Mudah,Murah,1,"複雑 (fukuzatsu) berarti rumit atau kompleks, kebalikan dari 簡単 (kantan).",,""
+imp-csv-n3-001,N3,vocab,shortcut,"JALAN PINTAS N3: Apa arti dari 努力?",努力 (どりょく),Keberuntungan,Penyesalan,"Usaha keras, kerja tekun",Istirahat,2,"努力 (doryoku) berarti usaha keras yang dilakukan terus-menerus.",,""
+imp-csv-n2-001,N2,vocab,normal,"Apa arti dari kata 達成?",達成 (たっせい),Kegagalan,Penundaan,Persetujuan,Pencapaian target,3,"達成 (tassei) berarti pencapaian suatu tujuan atau target.",,""
+imp-csv-n1-001,N1,vocab,boss,"BOSS N1: Apa arti dari 徹底?",徹底 (てってい),"Menyeluruh, tuntas, konsisten",Dangkal,Sementara,Ragu-ragu,0,"徹底 (tettei) berarti melakukan sesuatu secara menyeluruh dan tuntas tanpa kompromi.",,""

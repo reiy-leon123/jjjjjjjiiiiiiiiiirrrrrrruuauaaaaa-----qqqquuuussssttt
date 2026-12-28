@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { AdventureClient } from "@/components/game/AdventureClient";
 import { db, JLPT_LEVELS, stageProgress } from "@/db";
 import { requireCharacterPage } from "@/lib/character-service";
+import { getEquippedBonuses, getOwnedConsumables } from "@/lib/shop-service";
 import { resolveAdventureAssetManifest } from "@/lib/sprite-manifest";
 import { parseJlptLevelParam } from "@/lib/validators";
 
@@ -54,7 +55,11 @@ export default async function AdventureZonePage({
     stage = inserted;
   }
 
-  const manifest = resolveAdventureAssetManifest(character.gender, jlptLevel);
+  const [manifest, bonuses, consumables] = await Promise.all([
+    Promise.resolve(resolveAdventureAssetManifest(character.gender, jlptLevel)),
+    getEquippedBonuses(character.id),
+    getOwnedConsumables(character.id),
+  ]);
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-4 py-5 sm:px-6">
@@ -90,6 +95,8 @@ export default async function AdventureZonePage({
           initialStage={stage}
           jlptLevel={jlptLevel}
           manifest={manifest}
+          initialBonuses={bonuses}
+          initialConsumables={consumables}
         />
       ) : null}
     </main>
