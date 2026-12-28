@@ -1,24 +1,213 @@
 import { describe, expect, test } from "bun:test";
+import { parseStrokeDataJson } from "@/lib/srs";
 import { shopItemEffectSchema } from "@/lib/validators";
 import { JLPT_LEVELS } from "./schema";
 import { SEED_LESSONS, SEED_QUESTIONS, SEED_SHOP_ITEMS } from "./seed-data";
+import { LESSON_STROKE_DATA } from "./stroke-data";
+
+const ALL_GOJUON_HIRAGANA = [
+  "あ",
+  "い",
+  "う",
+  "え",
+  "お",
+  "か",
+  "き",
+  "く",
+  "け",
+  "こ",
+  "さ",
+  "し",
+  "す",
+  "せ",
+  "そ",
+  "た",
+  "ち",
+  "つ",
+  "て",
+  "と",
+  "な",
+  "に",
+  "ぬ",
+  "ね",
+  "の",
+  "は",
+  "ひ",
+  "ふ",
+  "へ",
+  "ほ",
+  "ま",
+  "み",
+  "む",
+  "め",
+  "も",
+  "や",
+  "ゆ",
+  "よ",
+  "ら",
+  "り",
+  "る",
+  "れ",
+  "ろ",
+  "わ",
+  "を",
+  "ん",
+] as const;
+
+const ALL_GOJUON_KATAKANA = [
+  "ア",
+  "イ",
+  "ウ",
+  "エ",
+  "オ",
+  "カ",
+  "キ",
+  "ク",
+  "ケ",
+  "コ",
+  "サ",
+  "シ",
+  "ス",
+  "セ",
+  "ソ",
+  "タ",
+  "チ",
+  "ツ",
+  "テ",
+  "ト",
+  "ナ",
+  "ニ",
+  "ヌ",
+  "ネ",
+  "ノ",
+  "ハ",
+  "ヒ",
+  "フ",
+  "ヘ",
+  "ホ",
+  "マ",
+  "ミ",
+  "ム",
+  "メ",
+  "モ",
+  "ヤ",
+  "ユ",
+  "ヨ",
+  "ラ",
+  "リ",
+  "ル",
+  "レ",
+  "ロ",
+  "ワ",
+  "ヲ",
+  "ン",
+] as const;
+
+const LEGACY_LESSON_IDS = [
+  // 15 Hiragana lama
+  "lesson-hira-a",
+  "lesson-hira-i",
+  "lesson-hira-u",
+  "lesson-hira-e",
+  "lesson-hira-o",
+  "lesson-hira-ka",
+  "lesson-hira-ki",
+  "lesson-hira-ku",
+  "lesson-hira-ke",
+  "lesson-hira-ko",
+  "lesson-hira-sa",
+  "lesson-hira-shi",
+  "lesson-hira-su",
+  "lesson-hira-se",
+  "lesson-hira-so",
+  // 10 Katakana lama
+  "lesson-kata-a",
+  "lesson-kata-i",
+  "lesson-kata-u",
+  "lesson-kata-e",
+  "lesson-kata-o",
+  "lesson-kata-ka",
+  "lesson-kata-ki",
+  "lesson-kata-ku",
+  "lesson-kata-ke",
+  "lesson-kata-ko",
+  // 10 Kanji N5 lama
+  "lesson-kanji-hi",
+  "lesson-kanji-tsuki",
+  "lesson-kanji-ka",
+  "lesson-kanji-mizu",
+  "lesson-kanji-ki",
+  "lesson-kanji-kane",
+  "lesson-kanji-tsuchi",
+  "lesson-kanji-yama",
+  "lesson-kanji-kawa",
+  "lesson-kanji-hito",
+  // 8 Kanji N4–N1 lama
+  "lesson-kanji-n4-ben",
+  "lesson-kanji-n4-kei",
+  "lesson-kanji-n3-kaku",
+  "lesson-kanji-n3-kai",
+  "lesson-kanji-n2-ha",
+  "lesson-kanji-n2-i",
+  "lesson-kanji-n1-mou",
+  "lesson-kanji-n1-sui",
+] as const;
 
 describe("seed-data integrity", () => {
-  test("memenuhi jumlah minimal materi Dojo (15 Hiragana, 10 Katakana, 10 Kanji N5)", () => {
+  test("melengkapi seluruh 46 Hiragana, 46 Katakana, 103 Kanji N5, dan 8+ Kanji N4–N1", () => {
     const hiragana = SEED_LESSONS.filter((l) => l.category === "hiragana");
     const katakana = SEED_LESSONS.filter((l) => l.category === "katakana");
-    const kanji = SEED_LESSONS.filter((l) => l.category === "kanji");
+    const kanjiN5 = SEED_LESSONS.filter(
+      (l) => l.category === "kanji" && l.jlptLevel === "N5",
+    );
+    const kanjiAdvanced = SEED_LESSONS.filter(
+      (l) => l.category === "kanji" && l.jlptLevel !== "N5",
+    );
 
-    expect(hiragana.length).toBeGreaterThanOrEqual(15);
-    expect(katakana.length).toBeGreaterThanOrEqual(10);
-    expect(kanji.length).toBeGreaterThanOrEqual(10);
+    expect(hiragana.length).toBe(46);
+    expect(katakana.length).toBe(46);
+    expect(kanjiN5.length).toBe(103);
+    expect(kanjiAdvanced.length).toBeGreaterThanOrEqual(8);
+
+    const hiraSymbols = new Set(hiragana.map((l) => l.symbol));
+    const kataSymbols = new Set(katakana.map((l) => l.symbol));
+    const kanjiN5Symbols = new Set(kanjiN5.map((l) => l.symbol));
+
+    expect(hiraSymbols.size).toBe(46);
+    for (const ch of ALL_GOJUON_HIRAGANA) {
+      expect(hiraSymbols.has(ch)).toBe(true);
+    }
+
+    expect(kataSymbols.size).toBe(46);
+    for (const ch of ALL_GOJUON_KATAKANA) {
+      expect(kataSymbols.has(ch)).toBe(true);
+    }
+
+    expect(kanjiN5Symbols.size).toBe(103);
 
     const ids = new Set(SEED_LESSONS.map((l) => l.id));
     expect(ids.size).toBe(SEED_LESSONS.length);
 
+    const orderIndexes = new Set(SEED_LESSONS.map((l) => l.orderIndex));
+    expect(orderIndexes.size).toBe(SEED_LESSONS.length);
+
+    for (const legacyId of LEGACY_LESSON_IDS) {
+      expect(ids.has(legacyId)).toBe(true);
+    }
+
     for (const lesson of SEED_LESSONS) {
       expect(lesson.mnemonicTrick.trim().length).toBeGreaterThan(10);
       expect(lesson.visualHint.trim().length).toBeGreaterThan(5);
+    }
+  });
+
+  test("setiap materi Dojo memiliki data urutan guratan valid", () => {
+    for (const lesson of SEED_LESSONS) {
+      const strokes = LESSON_STROKE_DATA[lesson.id];
+      expect(strokes).toBeDefined();
+      const parsed = parseStrokeDataJson(JSON.stringify(strokes));
+      expect(parsed.length).toBeGreaterThanOrEqual(1);
+      expect(parsed.length).toBe(strokes?.length);
     }
   });
 

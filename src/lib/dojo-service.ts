@@ -73,8 +73,8 @@ export async function getDojoLessonsForCharacter(
       ? lessonQuery
           .where(and(...conditions))
           .orderBy(asc(lessons.orderIndex))
-          .limit(120)
-      : lessonQuery.orderBy(asc(lessons.orderIndex)).limit(120),
+          .limit(1000)
+      : lessonQuery.orderBy(asc(lessons.orderIndex)).limit(1000),
     db
       .select({
         lessonId: lessonProgress.lessonId,
@@ -84,7 +84,7 @@ export async function getDojoLessonsForCharacter(
       })
       .from(lessonProgress)
       .where(eq(lessonProgress.characterId, characterId))
-      .limit(200),
+      .limit(1000),
   ]);
 
   const progressMap = new Map(progressRows.map((row) => [row.lessonId, row]));

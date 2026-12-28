@@ -165,7 +165,7 @@ export async function GET(request: Request) {
           eq(lessonProgress.status, "learning"),
         ),
       )
-      .limit(100),
+      .limit(500),
   ]);
 
   const historyMap = new Map(

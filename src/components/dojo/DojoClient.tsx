@@ -80,6 +80,25 @@ export function DojoClient({
     return map;
   }, [lessons]);
 
+  const kanjiLevelCounts = useMemo(() => {
+    const counts: Record<"ALL" | JlptLevel, number> = {
+      ALL: 0,
+      N5: 0,
+      N4: 0,
+      N3: 0,
+      N2: 0,
+      N1: 0,
+    };
+    for (const item of lessons) {
+      if (item.category !== "kanji") continue;
+      counts.ALL += 1;
+      if (item.jlptLevel !== "BASIC") {
+        counts[item.jlptLevel] += 1;
+      }
+    }
+    return counts;
+  }, [lessons]);
+
   const visibleLessons = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return lessons.filter((item) => {
@@ -294,7 +313,9 @@ export function DojoClient({
                       : "border-slate-800 bg-night-950 text-slate-400 hover:border-slate-600 hover:text-slate-200"
                   }`}
                 >
-                  {level === "ALL" ? "Semua Level" : level}
+                  {level === "ALL"
+                    ? `Semua Level (${kanjiLevelCounts.ALL})`
+                    : `${level} (${kanjiLevelCounts[level]})`}
                 </button>
               );
             })

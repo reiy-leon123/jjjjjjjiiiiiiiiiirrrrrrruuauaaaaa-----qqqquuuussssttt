@@ -240,9 +240,16 @@ export function WritingCanvas({
         <p className="text-xs font-bold tracking-wider text-slate-300 uppercase">
           Kanvas Latihan Tulis
         </p>
-        <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-          Latihan: {practiceCount}×
-        </span>
+        <div className="flex items-center gap-1.5">
+          {strokePaths.length > 0 ? (
+            <span className="rounded-full border border-gold-400/35 bg-gold-500/10 px-2 py-0.5 text-[11px] font-semibold text-gold-300">
+              {strokePaths.length} guratan
+            </span>
+          ) : null}
+          <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+            Latihan: {practiceCount}×
+          </span>
+        </div>
       </div>
 
       <div className="relative aspect-square w-full max-w-[260px] overflow-hidden rounded-2xl border border-slate-700/90 shadow-inner shadow-black/50">
