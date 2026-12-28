@@ -1,0 +1,22 @@
+import type { Metadata } from "next";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "Aruji Quest (主クエスト) — RPG Belajar Bahasa Jepang",
+  description:
+    "Langkah demi Langkah Menuju Master Nihongo. Belajar Hiragana, Katakana, dan Kanji JLPT N5–N1 sambil berpetualang.",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="id" className="dark">
+      <body className="min-h-screen bg-night-950 text-slate-100 antialiased selection:bg-crimson-500/30 selection:text-amber-200">
+        {children}
+      </body>
+    </html>
+  );
+}

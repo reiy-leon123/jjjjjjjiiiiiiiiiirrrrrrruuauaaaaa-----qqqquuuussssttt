@@ -1,0 +1,86 @@
+import { count, sql } from "drizzle-orm";
+import { db, lessons, questions } from "./index";
+import { SEED_LESSONS, SEED_QUESTIONS } from "./seed-data";
+
+async function seed() {
+  await db.transaction(async (tx) => {
+    for (const lesson of SEED_LESSONS) {
+      await tx
+        .insert(lessons)
+        .values({
+          id: lesson.id,
+          category: lesson.category,
+          jlptLevel: lesson.jlptLevel,
+          symbol: lesson.symbol,
+          reading: lesson.reading,
+          meaning: lesson.meaning,
+          mnemonicTrick: lesson.mnemonicTrick,
+          visualHint: lesson.visualHint,
+          strokeDataJson: null,
+          orderIndex: lesson.orderIndex,
+        })
+        .onConflictDoUpdate({
+          target: lessons.id,
+          set: {
+            category: sql`excluded.category`,
+            jlptLevel: sql`excluded.jlpt_level`,
+            symbol: sql`excluded.symbol`,
+            reading: sql`excluded.reading`,
+            meaning: sql`excluded.meaning`,
+            mnemonicTrick: sql`excluded.mnemonic_trick`,
+            visualHint: sql`excluded.visual_hint`,
+            orderIndex: sql`excluded.order_index`,
+          },
+        });
+    }
+
+    for (const q of SEED_QUESTIONS) {
+      await tx
+        .insert(questions)
+        .values({
+          id: q.id,
+          jlptLevel: q.jlptLevel,
+          category: q.category,
+          difficulty: q.difficulty,
+          prompt: q.prompt,
+          subPrompt: q.subPrompt,
+          optionsJson: JSON.stringify(q.options),
+          correctIndex: q.correctIndex,
+          explanation: q.explanation,
+          lessonId: q.lessonId,
+          audioUrl: q.audioUrl,
+        })
+        .onConflictDoUpdate({
+          target: questions.id,
+          set: {
+            jlptLevel: sql`excluded.jlpt_level`,
+            category: sql`excluded.category`,
+            difficulty: sql`excluded.difficulty`,
+            prompt: sql`excluded.prompt`,
+            subPrompt: sql`excluded.sub_prompt`,
+            optionsJson: sql`excluded.options_json`,
+            correctIndex: sql`excluded.correct_index`,
+            explanation: sql`excluded.explanation`,
+            lessonId: sql`excluded.lesson_id`,
+            audioUrl: sql`excluded.audio_url`,
+          },
+        });
+    }
+  });
+
+  const [lessonTotal] = await db.select({ value: count() }).from(lessons);
+  const [questionTotal] = await db.select({ value: count() }).from(questions);
+
+  console.log(
+    `Seed Aruji Quest selesai: ${lessonTotal?.value ?? 0} materi Dojo, ${questionTotal?.value ?? 0} soal JLPT (N5–N1).`,
+  );
+}
+
+seed()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err: unknown) => {
+    console.error("Gagal menjalankan seed:", err);
+    process.exit(1);
+  });

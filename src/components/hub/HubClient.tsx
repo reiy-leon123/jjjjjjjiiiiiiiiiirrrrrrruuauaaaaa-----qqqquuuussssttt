@@ -1,0 +1,485 @@
+"use client";
+
+import {
+  ArrowRight,
+  BookOpen,
+  Coins,
+  Compass,
+  Flag,
+  Heart,
+  History,
+  LogOut,
+  Play,
+  ScrollText,
+  Shield,
+  Sparkles,
+  Sword,
+  Trophy,
+} from "lucide-react";
+import { motion } from "motion/react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
+import { Modal } from "@/components/ui/Modal";
+import type { Character, StageProgress } from "@/db/schema";
+import { CHARACTER_ASSETS, JLPT_ZONE_META } from "@/lib/assets";
+import { signOut } from "@/lib/auth-client";
+import type { DojoSummary } from "@/lib/character-service";
+import { expToNextLevel } from "@/lib/validators";
+
+interface HubClientProps {
+  userEmail: string;
+  character: Character;
+  stageProgress: StageProgress[];
+  dojoSummary: DojoSummary;
+  saveSlotCount: number;
+  adventureLogCount: number;
+}
+
+export function HubClient({
+  userEmail,
+  character,
+  stageProgress,
+  dojoSummary,
+  saveSlotCount,
+  adventureLogCount,
+}: HubClientProps) {
+  const router = useRouter();
+  const isSubmittingRef = useRef(false);
+
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const profile = CHARACTER_ASSETS[character.gender];
+  const expTarget = expToNextLevel(character.level);
+  const expPercent = Math.min(
+    100,
+    Math.round((character.exp / expTarget) * 100),
+  );
+
+  const lastPlayedStage =
+    stageProgress.find((s) => s.jlptLevel === character.lastPlayedJlpt) ??
+    stageProgress[0];
+  const activeHp = lastPlayedStage?.currentHp ?? character.maxHp;
+  const activeZoneMeta = JLPT_ZONE_META[character.lastPlayedJlpt];
+
+  const dojoPercent =
+    dojoSummary.totalLessons > 0
+      ? Math.round((dojoSummary.masteredCount / dojoSummary.totalLessons) * 100)
+      : 0;
+
+  async function handleConfirmLogout() {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setIsLoggingOut(true);
+    setLogoutError(null);
+
+    try {
+      await signOut();
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setLogoutError("Gagal keluar dari sesi. Silakan coba lagi.");
+      isSubmittingRef.current = false;
+      setIsLoggingOut(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto min-h-screen max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+      {/* Header Base Camp */}
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-crimson-500/40 bg-crimson-500/15">
+            <ScrollText className="h-5 w-5 text-gold-400" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-lg font-extrabold tracking-tight text-slate-50">
+                Aruji Quest
+              </span>
+              <span className="font-jp text-sm font-semibold text-gold-400">
+                主クエスト
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">Base Camp · {userEmail}</p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setLogoutError(null);
+            setLogoutModalOpen(true);
+          }}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-night-900 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-rose-500/50 hover:text-rose-200"
+        >
+          <LogOut className="h-4 w-4" />
+          <span>Keluar</span>
+        </button>
+      </header>
+
+      <main className="mt-6 space-y-6">
+        {/* Character Status Card + Banner Lanjutkan Terakhir */}
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className="grid grid-cols-1 gap-5 lg:grid-cols-12"
+        >
+          {/* Status Karakter */}
+          <div className="rounded-3xl border border-slate-800 bg-night-900/95 p-6 shadow-xl shadow-black/40 lg:col-span-7">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+              <CharacterAvatar
+                gender={character.gender}
+                size="md"
+                className="h-28 w-28 shrink-0"
+              />
+
+              <div className="min-w-0 flex-1 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h1 className="text-2xl font-bold text-slate-50">
+                      {character.name}
+                    </h1>
+                    <p className="text-xs font-medium text-slate-400">
+                      {profile.codeName} · {profile.title} (
+                      {profile.genderLabel})
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/15 px-3 py-1 text-xs font-bold text-gold-400">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Lv. {character.level}
+                  </span>
+                </div>
+
+                {/* EXP Bar */}
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-300">
+                      EXP ke Level {character.level + 1}
+                    </span>
+                    <span className="font-mono text-gold-400">
+                      {character.exp} / {expTarget}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-night-950">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-500 to-gold-400 transition-all"
+                      style={{ width: `${expPercent}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Stat Grid */}
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2">
+                    <div className="flex items-center gap-1.5 text-[11px] text-emerald-300">
+                      <Heart className="h-3.5 w-3.5" />
+                      HP
+                    </div>
+                    <p className="mt-0.5 text-sm font-bold text-slate-50">
+                      {activeHp} / {character.maxHp}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-crimson-500/25 bg-crimson-500/10 px-3 py-2">
+                    <div className="flex items-center gap-1.5 text-[11px] text-rose-300">
+                      <Sword className="h-3.5 w-3.5" />
+                      ATK
+                    </div>
+                    <p className="mt-0.5 text-sm font-bold text-slate-50">
+                      {character.atk}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-2">
+                    <div className="flex items-center gap-1.5 text-[11px] text-sky-300">
+                      <Shield className="h-3.5 w-3.5" />
+                      DEF
+                    </div>
+                    <p className="mt-0.5 text-sm font-bold text-slate-50">
+                      {character.def}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2">
+                    <div className="flex items-center gap-1.5 text-[11px] text-amber-300">
+                      <Coins className="h-3.5 w-3.5" />
+                      Koin
+                    </div>
+                    <p className="mt-0.5 text-sm font-bold text-slate-50">
+                      {character.coins}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Banner Lanjutkan Terakhir */}
+          <div className="flex flex-col justify-between rounded-3xl border border-crimson-500/40 bg-gradient-to-br from-crimson-600/20 via-night-900 to-night-950 p-6 shadow-xl shadow-black/40 lg:col-span-5">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/15 px-3 py-1 text-xs font-semibold text-gold-400">
+                <Flag className="h-3.5 w-3.5" />
+                Lanjutkan Terakhir
+              </span>
+              <h2 className="mt-3 text-xl font-bold text-slate-50">
+                JLPT {character.lastPlayedJlpt} · {activeZoneMeta.label}
+              </h2>
+              <p className="mt-1 text-sm text-slate-300">
+                Stage {lastPlayedStage?.currentStage ?? 1} · Checkpoint{" "}
+                {lastPlayedStage?.lastCheckpoint ?? 0}
+              </p>
+              <p className="mt-2 text-xs text-slate-400">
+                {activeZoneMeta.subtitle}
+              </p>
+            </div>
+
+            <Link
+              href={`/adventure/${character.lastPlayedJlpt}`}
+              className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-crimson-600 to-crimson-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-crimson-600/25 transition hover:from-crimson-500 hover:to-rose-500"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              <span>Lanjut di Zona {character.lastPlayedJlpt}</span>
+            </Link>
+          </div>
+        </motion.section>
+
+        {/* Menu 1 (Dojo) & Menu 3 (Riwayat & Save/Load) */}
+        <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          {/* Menu Dojo */}
+          <div className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-6">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15">
+                    <BookOpen className="h-5 w-5 text-emerald-400" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-50">
+                      Pembelajaran (Dojo)
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Hiragana, Katakana, Kanji &amp; trik hafal cepat
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300">
+                  {dojoSummary.masteredCount} / {dojoSummary.totalLessons}
+                </span>
+              </div>
+
+              <div className="mt-4">
+                <div className="mb-1 flex items-center justify-between text-xs text-slate-400">
+                  <span>Huruf Dikuasai</span>
+                  <span>{dojoPercent}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-night-950">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all"
+                    style={{ width: `${dojoPercent}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <Link
+              href="/dojo"
+              className="mt-5 inline-flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+            >
+              <span>Masuk ke Dojo Pembelajaran</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          {/* Menu Riwayat & Save/Load */}
+          <div className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-6">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-gold-500/35 bg-gold-500/15">
+                    <History className="h-5 w-5 text-gold-400" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-50">
+                      Riwayat &amp; Save/Load
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Slot simpan, catatan perjalanan &amp; Grimoire soal
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2.5">
+                  <p className="text-xs text-slate-400">Slot Simpan</p>
+                  <p className="mt-0.5 text-base font-bold text-slate-100">
+                    {saveSlotCount} Slot
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2.5">
+                  <p className="text-xs text-slate-400">Sesi Tercatat</p>
+                  <p className="mt-0.5 text-base font-bold text-slate-100">
+                    {adventureLogCount} Sesi
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <Link
+              href="/history"
+              className="mt-5 inline-flex items-center justify-between rounded-xl border border-gold-500/35 bg-gold-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-gold-500/20"
+            >
+              <span>Buka Riwayat &amp; Slot Simpan</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </section>
+
+        {/* Menu 2: Petualangan — Selector 5 Tingkatan JLPT N5–N1 */}
+        <section className="rounded-3xl border border-slate-800 bg-night-900/95 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-crimson-500/35 bg-crimson-500/15">
+                <Compass className="h-5 w-5 text-rose-400" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-50">
+                  Petualangan (Adventure N5–N1)
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Bebas berpindah tingkatan kapan saja — checkpoint tersimpan
+                  terpisah per zona JLPT.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {stageProgress.map((stage) => {
+              const meta = JLPT_ZONE_META[stage.jlptLevel];
+              const isLastPlayed = stage.jlptLevel === character.lastPlayedJlpt;
+              const hpPct = Math.min(
+                100,
+                Math.round((stage.currentHp / character.maxHp) * 100),
+              );
+
+              return (
+                <div
+                  key={stage.id}
+                  className={`flex flex-col justify-between rounded-2xl border bg-gradient-to-b p-4 transition hover:-translate-y-0.5 ${meta.accentClass}`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xl font-extrabold text-slate-50">
+                        {stage.jlptLevel}
+                      </span>
+                      <span className="rounded-full bg-night-950/80 px-2 py-0.5 text-[11px] font-semibold text-slate-300">
+                        {meta.rankTag}
+                      </span>
+                    </div>
+
+                    <p className="mt-1.5 text-sm font-bold text-slate-100">
+                      {meta.label}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      {meta.subtitle}
+                    </p>
+
+                    {isLastPlayed ? (
+                      <span className="mt-2.5 inline-block rounded-md border border-gold-400/40 bg-gold-500/15 px-2 py-0.5 text-[10px] font-bold tracking-wide text-gold-400 uppercase">
+                        Terakhir Dimainkan
+                      </span>
+                    ) : null}
+
+                    <div className="mt-4 space-y-1.5 rounded-xl border border-slate-800/80 bg-night-950/75 p-2.5 text-xs">
+                      <div className="flex items-center justify-between text-slate-300">
+                        <span>Stage</span>
+                        <span className="font-semibold text-slate-100">
+                          Stage {stage.currentStage}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-slate-300">
+                        <span>Checkpoint</span>
+                        <span className="font-semibold text-gold-400">
+                          CP {stage.lastCheckpoint}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          <Trophy className="h-3 w-3 text-amber-400" />
+                          Tertinggi
+                        </span>
+                        <span>CP {stage.highestCheckpoint}</span>
+                      </div>
+                      <div className="pt-1">
+                        <div className="mb-1 flex items-center justify-between text-[11px] text-emerald-300">
+                          <span>HP Zona</span>
+                          <span>
+                            {stage.currentHp}/{character.maxHp}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+                          <div
+                            className="h-full rounded-full bg-emerald-500"
+                            style={{ width: `${hpPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <Link
+                    href={`/adventure/${stage.jlptLevel}`}
+                    className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-950/90 px-3 py-2 text-xs font-bold text-slate-100 transition hover:border-gold-400/70 hover:text-gold-400"
+                  >
+                    <span>Masuk Zona</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+
+      <Modal
+        open={logoutModalOpen}
+        onClose={() => {
+          if (!isLoggingOut) setLogoutModalOpen(false);
+        }}
+        title="Keluar dari Base Camp?"
+        description="Progres karakter dan seluruh checkpoint tersimpan aman di akun Anda."
+        dismissible={!isLoggingOut}
+      >
+        {logoutError ? (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200"
+          >
+            {logoutError}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-3">
+          <button
+            type="button"
+            disabled={isLoggingOut}
+            onClick={() => setLogoutModalOpen(false)}
+            className="rounded-xl border border-slate-700 bg-night-850 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-500 disabled:opacity-50"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={isLoggingOut}
+            onClick={handleConfirmLogout}
+            className="rounded-xl bg-crimson-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-crimson-500 disabled:opacity-60"
+          >
+            {isLoggingOut ? "Keluar..." : "Ya, Keluar"}
+          </button>
+        </div>
+      </Modal>
+    </div>
+  );
+}

@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js & build outputs
+.next/
+out/
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & secrets (never commit .env.local)
+.env
+.env.*
+!.env.example
+*.pem
+.agents/mcp_config.json
+.agents/plugins/*/mcp_config.json
+
+# Local SQLite / libSQL databases
+*.db
+*.db-shm
+*.db-wal
+*.db-info
+*.sqlite
+*.sqlite3
+
+# Deploy
+.vercel/
+
+# Logs & quality-gate runtime output
+*.log
+.agents/logs/
+.claude/*.log
+
+# Testing & Playwright
+coverage/
+playwright-report/
+test-results/
+.antislop-pixel/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

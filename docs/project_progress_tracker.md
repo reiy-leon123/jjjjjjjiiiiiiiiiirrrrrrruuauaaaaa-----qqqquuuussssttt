@@ -1,0 +1,64 @@
+# PROGRESS TRACKER: Aruji Quest
+
+> **Instruksi untuk AI Agent (Antigravity):** Perbarui status `[ ]` menjadi `[x]` segera setelah setiap task selesai dan terverifikasi (`bun run check` / skill `jalankan-check`). Catat juga keputusan teknis penting di bagian *Notes* agar sesi berikutnya tidak mengulang pekerjaan.
+
+## Status Global
+- **Fase Aktif:** Fase 1 Selesai -> Siap Masuk Fase 2 (Core Game Loop & Combat PixiJS v8)
+- **Terakhir Diperbarui:** 2026-12-28
+
+---
+
+## Persiapan Awal (Foundation Rules, Skills & Quality Gates)
+- [x] Inisialisasi Git (`main`), `.gitignore`, dan `biome.json`
+- [x] Aturan coding, DOs & DON'Ts (`AGENTS.md`, `CLAUDE.md`, `.agents/rules/ponytail.md`)
+- [x] Skill proyek & referensi domain (`.agents/skills/aruji-quest-rules/`, `eksekusi-fase`, `jalankan-check`, `jalankan-antislop`, `audit-lalu-perbaiki`, `debug-akar-masalah`)
+- [x] Skrip gerbang audit (`scripts/audit-*.ts`) lulus `bun scripts/audit-all.ts`
+- [x] Penyelarasan dokumen PRD di `docs/`
+
+---
+
+## Fase 1: Foundation, Auth & Hub (`docs/phase_1_foundation_auth_hub.md`)
+- [x] Task 1.1: Inisialisasi Next.js 16 + Tailwind v4 + Biome + Drizzle + libSQL + Better Auth
+- [x] Task 1.2: Skema Database lengkap (4 tabel Better Auth + 10 tabel domain) & `bun run db:push`
+- [x] Task 1.3: Script Seed awal (`src/db/seed.ts`) + jalankan `bun run db:seed`
+- [x] Task 1.4: Sistem Auth Better Auth (`/login`, `/register`, `/api/auth/[...all]`, session HttpOnly, route guard)
+- [x] Task 1.5: Character Creation (`/create-character` + `POST /api/character`)
+- [x] Task 1.6: Hub Utama (`/hub` — Status Card, Menu Dojo, Selector N5–N1, Riwayat)
+- [x] Verifikasi Build, Audit & Typecheck Fase 1 (`bun run check`)
+
+## Fase 2: Core Game Loop & Combat (`docs/phase_2_core_game_loop_combat.md`)
+- [ ] Task 2.1: Setup PixiJS v8 + Zustand State Bridge
+- [ ] Task 2.2: Scene Jalan Lurus (*Parallax*) & Encounter Monster
+- [ ] Task 2.3: Sistem Combat (Kuis 4 Opsi, Timer, ATK/DEF/HP, Level Up)
+- [ ] Task 2.4: Mekanik Jalan Pintas (*Shortcut Gate*)
+- [ ] Task 2.5: Checkpoint, Auto-Save, Manual Save/Load & Respawn
+- [ ] Verifikasi Build, Audit & Typecheck Fase 2 (`bun run check`)
+
+## Fase 3: Learning Dojo & Smart History (`docs/phase_3_learning_dojo_smart_history.md`)
+- [ ] Task 3.1: Halaman Dojo (Hiragana, Katakana, Kanji + Trik Hafal Cepat)
+- [ ] Task 3.2: Kanvas Latihan Tulis (*Drawing Pad*) & Status Penguasaan
+- [ ] Task 3.3: Halaman Riwayat Belajar & Grimoire (Soal Lemah/Hafal)
+- [ ] Task 3.4: Algoritma Prioritas Soal (SRS Ringan + Sinkronisasi Dojo)
+- [ ] Verifikasi Build, Audit & Typecheck Fase 3 (`bun run check`)
+
+## Fase 4: RPG Polish, Audio & Content Scaling (`docs/phase_4_rpg_polish_audio_content_scaling.md`)
+- [ ] Task 4.1: Boss Battle di Akhir Zona (PixiJS v8)
+- [ ] Task 4.2: Sistem Koin, Shop & Equipment/Consumables
+- [ ] Task 4.3: Audio SFX/BGM (Howler.js) & Pelafalan Bahasa Jepang
+- [ ] Task 4.4: Bulk Question Importer (JSON/CSV untuk N5–N1)
+- [ ] Verifikasi Build, Audit & Typecheck Fase 4 (`bun run check`)
+
+---
+
+## Catatan Teknis Antar Sesi (Session Notes)
+- **2026-12-28 (Persiapan Awal):**
+  - Stack tooling disepakati: **Bun 1.5 + Biome + `bun:test` + Next.js 16 + React 19 + Tailwind CSS v4**.
+  - Autentikasi disepakati: **Better Auth + Drizzle Adapter (`provider: "sqlite"`) + `nextCookies()`** pada endpoint `/api/auth/[...all]` (4 tabel auth: `user`, `session`, `account`, `verification`; siap untuk Google OAuth nanti).
+  - Tema visual: **Dark Theme RPG Jepang** (slate/indigo malam + aksen crimson/emas).
+  - Aset visual: pemilik proyek akan menyediakan sendiri gambar/foto ke `public/` (saat ini tersedia `public/character/male full.png`); semua path aset diisolasi di `src/lib/assets.ts` & `src/game/AssetLoader.ts` dengan fallback placeholder.
+  - Database lokal: `file:./aruji-quest.db` (masuk `.gitignore`).
+- **2026-12-28 (Fase 1 — Selesai & Terverifikasi):**
+  - Versi terpasang: `next@16.5.3`, `react@19.3.1`, `typescript@7.1.2` (memerlukan `"types": ["bun", "node"]` di `tsconfig.json`), `tailwindcss@4.3.5`, `drizzle-orm@0.45.4`, `@libsql/client@0.18.0`, `better-auth@1.7.32`, `zod@4.6.7`, `zustand@5.1.1`, `motion@15.0.3`, `@biomejs/biome@2.6.12` (mengabaikan `**/*.md` agar YAML frontmatter SKILL.md tidak rusak).
+  - Aset Kenji asli sudah tertata di `public/character/male/male.png` (serta frame `male_idle1..4`, `male_att1..4`, `male_hurt1..2`, `male_jump` yang siap dipakai Fase 2); terpusat di `src/lib/assets.ts` bersama fallback bersih untuk Yuki (`public/character/female/female.png`).
+  - Database `aruji-quest.db` berisi 14 tabel (4 Better Auth + 10 domain) dan seed idempotent terverifikasi 2× (35 materi Dojo + 45 soal JLPT N5–N1).
+  - Seluruh gerbang kualitas `bun run check` lulus (Biome 0 error/warning, `tsc --noEmit`, 11/11 `bun test`, 6/6 `audit:all`, `next build`). Ringkasan tersimpan di `.agents/HASIL.md`.
