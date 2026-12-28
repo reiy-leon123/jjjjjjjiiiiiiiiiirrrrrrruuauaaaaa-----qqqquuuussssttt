@@ -121,6 +121,23 @@ export const updateDojoProgressSchema = z
     message: "Harus menyertakan status atau latihan selesai.",
   });
 
+export const dojoQuizCompleteSchema = z
+  .object({
+    results: z
+      .array(
+        z
+          .object({
+            lessonId: z.string().min(1).max(64),
+            isCorrect: z.boolean(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(30),
+    promoteCorrectToMastered: z.boolean().default(false),
+  })
+  .strict();
+
 export const consumableEffectSchema = z.enum([
   "heal_hp",
   "add_time",

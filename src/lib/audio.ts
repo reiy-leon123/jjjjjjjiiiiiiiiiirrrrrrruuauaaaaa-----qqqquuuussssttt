@@ -17,6 +17,10 @@ export interface AudioPreferences {
   volume: number;
 }
 
+export interface SpeakOptions {
+  rate?: number;
+}
+
 const STORAGE_KEY = "aruji-quest-audio-v1";
 const DEFAULT_PREFS: AudioPreferences = { muted: false, volume: 0.6 };
 
@@ -70,6 +74,8 @@ class ArujiAudioEngine {
   private availableTracks = new Map<string, string>();
   private failedUrls = new Set<string>();
   private sfxCache = new Map<string, Howl>();
+  private speechCache = new Map<string, Howl>();
+  private activeSpeechHowl: Howl | null = null;
   private bgmHowl: Howl | null = null;
   private activeBgmTrack: BgmTrack | null = null;
   private activeBgmUrl: string | null = null;
@@ -383,15 +389,30 @@ class ArujiAudioEngine {
     this.playSynthSfx(name);
   }
 
-  private speakViaWebSpeech(text: string): void {
+  private stopActiveSpeech(): void {
+    if (this.activeSpeechHowl) {
+      this.activeSpeechHowl.stop();
+      this.activeSpeechHowl = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Abaikan bila TTS tidak tersedia
+      }
+    }
+  }
+
+  private speakViaWebSpeech(text: string, rate = 1): void {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const synth = window.speechSynthesis;
+    const clampedRate = Math.max(0.5, Math.min(1.5, rate * 0.92));
     const speak = () => {
       try {
         synth.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = "ja-JP";
-        utterance.rate = 0.92;
+        utterance.rate = clampedRate;
         utterance.volume = Math.max(0.7, this.prefs.volume);
         const jaVoice = synth
           .getVoices()
@@ -419,27 +440,50 @@ class ArujiAudioEngine {
     }, 250);
   }
 
-  public speakJapanese(rawText: string, audioUrl?: string | null): void {
+  public speakJapanese(
+    rawText: string,
+    audioUrl?: string | null,
+    options?: SpeakOptions,
+  ): void {
     this.ensurePrefsLoaded();
     if (typeof window === "undefined") return;
     const cleanText = extractSpeakableJapanese(rawText);
     if (!cleanText && !audioUrl) return;
 
+    const rate =
+      typeof options?.rate === "number" && Number.isFinite(options.rate)
+        ? Math.max(0.5, Math.min(1.5, options.rate))
+        : 1;
+
+    this.stopActiveSpeech();
+
     if (audioUrl?.startsWith("/") && !this.failedUrls.has(audioUrl)) {
-      const howl = new Howl({
-        src: [audioUrl],
-        volume: Math.max(0.7, this.prefs.volume),
-        onloaderror: () => {
-          this.failedUrls.add(audioUrl);
-          if (cleanText) this.speakViaWebSpeech(cleanText);
-        },
-      });
+      let howl = this.speechCache.get(audioUrl);
+      if (!howl) {
+        howl = new Howl({
+          src: [audioUrl],
+          volume: Math.max(0.7, this.prefs.volume),
+          onloaderror: () => {
+            this.failedUrls.add(audioUrl);
+            this.speechCache.delete(audioUrl);
+            if (cleanText) this.speakViaWebSpeech(cleanText, rate);
+          },
+          onplayerror: () => {
+            if (cleanText) this.speakViaWebSpeech(cleanText, rate);
+          },
+        });
+        this.speechCache.set(audioUrl, howl);
+      } else {
+        howl.volume(Math.max(0.7, this.prefs.volume));
+      }
+      howl.rate(rate);
+      this.activeSpeechHowl = howl;
       howl.play();
       return;
     }
 
     if (cleanText) {
-      this.speakViaWebSpeech(cleanText);
+      this.speakViaWebSpeech(cleanText, rate);
     }
   }
 }

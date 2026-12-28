@@ -1,6 +1,13 @@
 "use client";
 
-import { BookOpen, CheckCircle2, Clock, PenTool, Search } from "lucide-react";
+import {
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  Headphones,
+  PenTool,
+  Search,
+} from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import {
   JLPT_LEVELS,
@@ -9,6 +16,7 @@ import {
   type LessonStatus,
 } from "@/db/schema";
 import type { DojoLessonDTO, DojoProgressCounts } from "@/lib/dojo-service";
+import { DojoQuizPanel, type UpdatedLessonProgressItem } from "./DojoQuizPanel";
 import { LessonDetailModal } from "./LessonDetailModal";
 
 interface DojoClientProps {
@@ -55,6 +63,7 @@ export function DojoClient({
 
   const [lessons, setLessons] = useState<DojoLessonDTO[]>(initialLessons);
   const [summary, setSummary] = useState<DojoProgressCounts>(initialSummary);
+  const [dojoMode, setDojoMode] = useState<"cards" | "quiz">("cards");
   const [activeCategory, setActiveCategory] =
     useState<LessonCategory>("hiragana");
   const [kanjiFilter, setKanjiFilter] = useState<"ALL" | JlptLevel>("ALL");
@@ -204,6 +213,24 @@ export function DojoClient({
     }
   }
 
+  function handleBulkProgressUpdated(updates: UpdatedLessonProgressItem[]) {
+    const updateMap = new Map(updates.map((u) => [u.lessonId, u]));
+    setLessons((prev) => {
+      const next = prev.map((item) => {
+        const updated = updateMap.get(item.id);
+        if (!updated) return item;
+        return {
+          ...item,
+          status: updated.status,
+          practiceCount: updated.practiceCount,
+          updatedAt: updated.updatedAt,
+        };
+      });
+      setSummary(recomputeSummary(next));
+      return next;
+    });
+  }
+
   function handleNavigate(direction: "prev" | "next") {
     if (selectedIndex === -1) return;
     const nextIdx =
@@ -262,174 +289,215 @@ export function DojoClient({
         </div>
       </div>
 
-      {/* Tab Kategori */}
-      <div
-        role="tablist"
-        aria-label="Kategori pembelajaran Dojo"
-        className="mt-6 flex flex-wrap gap-2 border-b border-slate-800 pb-3"
-      >
-        {CATEGORY_TABS.map((tab) => {
-          const isActive = activeCategory === tab.key;
-          const stat = categoryStats[tab.key];
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => {
-                setActiveCategory(tab.key);
-                setSelectedLessonId(null);
-              }}
-              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold transition ${
-                isActive
-                  ? "border-gold-400/60 bg-gold-500/15 text-gold-400"
-                  : "border-slate-800 bg-night-950/70 text-slate-300 hover:border-slate-600 hover:text-white"
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span className="rounded-md bg-night-900/90 px-1.5 py-0.5 text-[11px] font-semibold text-slate-300">
-                {stat.mastered}/{stat.total}
-              </span>
-            </button>
-          );
-        })}
+      {/* Switcher Mode Dojo */}
+      <div className="mt-5 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setDojoMode("cards")}
+          className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+            dojoMode === "cards"
+              ? "border-emerald-400/60 bg-emerald-500/15 text-emerald-300"
+              : "border-slate-800 bg-night-950/70 text-slate-300 hover:border-slate-600 hover:text-white"
+          }`}
+        >
+          <BookOpen className="h-4 w-4" />
+          <span>Belajar Kartu & Tulis</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedLessonId(null);
+            setDojoMode("quiz");
+          }}
+          className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+            dojoMode === "quiz"
+              ? "border-gold-400/60 bg-gold-500/15 text-gold-400"
+              : "border-slate-800 bg-night-950/70 text-slate-300 hover:border-slate-600 hover:text-white"
+          }`}
+        >
+          <Headphones className="h-4 w-4" />
+          <span>Latihan Kuis & Listening</span>
+        </button>
       </div>
 
-      {/* Sub-filter Kanji JLPT + Filter Status + Pencarian */}
-      <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          {activeCategory === "kanji" ? (
-            KANJI_JLPT_FILTERS.map((level) => {
-              const active = kanjiFilter === level;
+      {dojoMode === "quiz" ? (
+        <DojoQuizPanel
+          lessons={lessons}
+          onProgressUpdated={handleBulkProgressUpdated}
+          onExitToCards={() => setDojoMode("cards")}
+        />
+      ) : (
+        <>
+          {/* Tab Kategori */}
+          <div
+            role="tablist"
+            aria-label="Kategori pembelajaran Dojo"
+            className="mt-6 flex flex-wrap gap-2 border-b border-slate-800 pb-3"
+          >
+            {CATEGORY_TABS.map((tab) => {
+              const isActive = activeCategory === tab.key;
+              const stat = categoryStats[tab.key];
               return (
                 <button
-                  key={level}
+                  key={tab.key}
                   type="button"
-                  onClick={() => setKanjiFilter(level)}
-                  className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-bold transition ${
-                    active
-                      ? "border-crimson-500/60 bg-crimson-500/20 text-rose-200"
-                      : "border-slate-800 bg-night-950 text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    setActiveCategory(tab.key);
+                    setSelectedLessonId(null);
+                  }}
+                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+                    isActive
+                      ? "border-gold-400/60 bg-gold-500/15 text-gold-400"
+                      : "border-slate-800 bg-night-950/70 text-slate-300 hover:border-slate-600 hover:text-white"
                   }`}
                 >
-                  {level === "ALL"
-                    ? `Semua Level (${kanjiLevelCounts.ALL})`
-                    : `${level} (${kanjiLevelCounts[level]})`}
+                  <span>{tab.label}</span>
+                  <span className="rounded-md bg-night-900/90 px-1.5 py-0.5 text-[11px] font-semibold text-slate-300">
+                    {stat.mastered}/{stat.total}
+                  </span>
                 </button>
               );
-            })
-          ) : (
-            <p className="text-xs text-slate-400">
-              Klik kartu untuk melihat trik hafal cepat dan membuka kanvas
-              latihan tulis.
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
-            <input
-              type="search"
-              aria-label="Cari huruf, cara baca, atau arti"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Cari huruf / romaji / arti..."
-              className="w-full rounded-xl border border-slate-700/80 bg-night-950 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-gold-400/70 focus:outline-none sm:w-56"
-            />
+            })}
           </div>
 
-          <select
-            aria-label="Filter status penguasaan"
-            value={statusFilter}
-            onChange={(event) =>
-              setStatusFilter(event.target.value as "all" | LessonStatus)
-            }
-            className="rounded-xl border border-slate-700/80 bg-night-950 px-3 py-2 text-xs font-medium text-slate-200 focus:border-gold-400/70 focus:outline-none"
-          >
-            <option value="all">Semua Status</option>
-            <option value="new">Baru</option>
-            <option value="learning">Sedang Dipelajari</option>
-            <option value="mastered">Sudah Hafal</option>
-          </select>
-        </div>
-      </div>
+          {/* Sub-filter Kanji JLPT + Filter Status + Pencarian */}
+          <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              {activeCategory === "kanji" ? (
+                KANJI_JLPT_FILTERS.map((level) => {
+                  const active = kanjiFilter === level;
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => setKanjiFilter(level)}
+                      className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-bold transition ${
+                        active
+                          ? "border-crimson-500/60 bg-crimson-500/20 text-rose-200"
+                          : "border-slate-800 bg-night-950 text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                      }`}
+                    >
+                      {level === "ALL"
+                        ? `Semua Level (${kanjiLevelCounts.ALL})`
+                        : `${level} (${kanjiLevelCounts[level]})`}
+                    </button>
+                  );
+                })
+              ) : (
+                <p className="text-xs text-slate-400">
+                  Klik kartu untuk melihat trik hafal cepat dan membuka kanvas
+                  latihan tulis.
+                </p>
+              )}
+            </div>
 
-      {/* Grid Kartu */}
-      {visibleLessons.length === 0 ? (
-        <div className="mt-6 rounded-2xl border border-dashed border-slate-800 bg-night-950/60 px-4 py-10 text-center text-sm text-slate-400">
-          Tidak ada materi yang cocok dengan filter saat ini.
-        </div>
-      ) : (
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {visibleLessons.map((lesson) => {
-            const style = CARD_STATUS_STYLES[lesson.status];
-            return (
-              <button
-                key={lesson.id}
-                type="button"
-                onClick={() => {
-                  setModalFeedback(null);
-                  setSelectedLessonId(lesson.id);
-                }}
-                className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${style.card}`}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="search"
+                  aria-label="Cari huruf, cara baca, atau arti"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Cari huruf / romaji / arti..."
+                  className="w-full rounded-xl border border-slate-700/80 bg-night-950 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-gold-400/70 focus:outline-none sm:w-56"
+                />
+              </div>
+
+              <select
+                aria-label="Filter status penguasaan"
+                value={statusFilter}
+                onChange={(event) =>
+                  setStatusFilter(event.target.value as "all" | LessonStatus)
+                }
+                className="rounded-xl border border-slate-700/80 bg-night-950 px-3 py-2 text-xs font-medium text-slate-200 focus:border-gold-400/70 focus:outline-none"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${style.badge}`}
+                <option value="all">Semua Status</option>
+                <option value="new">Baru</option>
+                <option value="learning">Sedang Dipelajari</option>
+                <option value="mastered">Sudah Hafal</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Grid Kartu */}
+          {visibleLessons.length === 0 ? (
+            <div className="mt-6 rounded-2xl border border-dashed border-slate-800 bg-night-950/60 px-4 py-10 text-center text-sm text-slate-400">
+              Tidak ada materi yang cocok dengan filter saat ini.
+            </div>
+          ) : (
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {visibleLessons.map((lesson) => {
+                const style = CARD_STATUS_STYLES[lesson.status];
+                return (
+                  <button
+                    key={lesson.id}
+                    type="button"
+                    onClick={() => {
+                      setModalFeedback(null);
+                      setSelectedLessonId(lesson.id);
+                    }}
+                    className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${style.card}`}
                   >
-                    {style.label}
-                  </span>
-                  <span className="text-[10px] font-semibold text-slate-500">
-                    {lesson.jlptLevel}
-                  </span>
-                </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${style.badge}`}
+                      >
+                        {style.label}
+                      </span>
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        {lesson.jlptLevel}
+                      </span>
+                    </div>
 
-                <div className="my-3 text-center">
-                  <p className="font-jp text-4xl font-bold text-slate-50 transition group-hover:scale-105">
-                    {lesson.symbol}
-                  </p>
-                  <p className="mt-1 text-sm font-bold text-gold-400">
-                    {lesson.reading}
-                  </p>
-                </div>
+                    <div className="my-3 text-center">
+                      <p className="font-jp text-4xl font-bold text-slate-50 transition group-hover:scale-105">
+                        {lesson.symbol}
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-gold-400">
+                        {lesson.reading}
+                      </p>
+                    </div>
 
-                <div className="space-y-1 border-t border-slate-800/70 pt-2">
-                  <p className="line-clamp-2 text-[11px] text-slate-300">
-                    {lesson.meaning}
-                  </p>
-                  <p className="inline-flex items-center gap-1 text-[10px] text-slate-500">
-                    <PenTool className="h-3 w-3" />
-                    <span>{lesson.practiceCount}× latihan</span>
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                    <div className="space-y-1 border-t border-slate-800/70 pt-2">
+                      <p className="line-clamp-2 text-[11px] text-slate-300">
+                        {lesson.meaning}
+                      </p>
+                      <p className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                        <PenTool className="h-3 w-3" />
+                        <span>{lesson.practiceCount}× latihan</span>
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <LessonDetailModal
+            lesson={selectedLesson}
+            isSaving={isSaving}
+            feedback={modalFeedback}
+            hasPrev={selectedIndex > 0}
+            hasNext={
+              selectedIndex !== -1 && selectedIndex < visibleLessons.length - 1
+            }
+            onClose={() => {
+              setSelectedLessonId(null);
+              setModalFeedback(null);
+            }}
+            onNavigate={handleNavigate}
+            onUpdateStatus={(lessonId, status) =>
+              void mutateProgress({ lessonId, status })
+            }
+            onCompletePractice={(lessonId) =>
+              void mutateProgress({ lessonId, incrementPractice: true })
+            }
+          />
+        </>
       )}
-
-      <LessonDetailModal
-        lesson={selectedLesson}
-        isSaving={isSaving}
-        feedback={modalFeedback}
-        hasPrev={selectedIndex > 0}
-        hasNext={
-          selectedIndex !== -1 && selectedIndex < visibleLessons.length - 1
-        }
-        onClose={() => {
-          setSelectedLessonId(null);
-          setModalFeedback(null);
-        }}
-        onNavigate={handleNavigate}
-        onUpdateStatus={(lessonId, status) =>
-          void mutateProgress({ lessonId, status })
-        }
-        onCompletePractice={(lessonId) =>
-          void mutateProgress({ lessonId, incrementPractice: true })
-        }
-      />
     </section>
   );
 }

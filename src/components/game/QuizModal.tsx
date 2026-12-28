@@ -9,12 +9,14 @@ import {
   Heart,
   Sparkles,
   Volume2,
+  VolumeX,
   XCircle,
   Zap,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { audioEngine } from "@/lib/audio";
+import { isReadingQuestionPrompt } from "@/lib/dojo-audio";
 import type { OwnedConsumableDTO } from "@/lib/shop-service";
 import type { ActiveQuestion } from "@/stores/useGameStore";
 
@@ -89,6 +91,7 @@ export function QuizModal({
   const totalMs = (question.timeLimitSec + bonusTimeSec) * 1000;
   const timeRatio = Math.max(0, Math.min(1, remainingMs / totalMs));
   const isCritZone = timeRatio >= 0.7;
+  const isReadingSpoiler = isReadingQuestionPrompt(question.prompt);
 
   // Reset waktu saat komponen di-mount untuk soal baru (Time Scroll tidak mereset elapsedMs)
   useEffect(() => {
@@ -259,25 +262,35 @@ export function QuizModal({
       <div className="mt-4 text-center">
         <p className="text-sm font-medium text-slate-300">{question.prompt}</p>
         {question.subPrompt ? (
-          <div className="mt-2 flex items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-4 py-3">
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-4 py-3">
             <p className="font-jp text-2xl font-bold tracking-wide text-slate-50 sm:text-4xl">
               {question.subPrompt}
             </p>
-            <button
-              type="button"
-              aria-label="Dengarkan pelafalan bahasa Jepang"
-              onClick={() => {
-                if (question.subPrompt) {
-                  audioEngine.speakJapanese(
-                    question.subPrompt,
-                    question.audioUrl,
-                  );
-                }
-              }}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-night-900 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
-            >
-              <Volume2 className="h-5 w-5" />
-            </button>
+            {!feedback && isReadingSpoiler ? (
+              <span
+                title="Audio dinonaktifkan sementara agar tidak membocorkan jawaban bacaan"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-night-900/90 px-2.5 py-1.5 text-[11px] font-medium text-slate-400"
+              >
+                <VolumeX className="h-3.5 w-3.5 text-slate-500" />
+                <span>Audio aktif setelah dijawab</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                aria-label="Dengarkan pelafalan bahasa Jepang"
+                onClick={() => {
+                  if (question.subPrompt) {
+                    audioEngine.speakJapanese(
+                      question.subPrompt,
+                      question.audioUrl,
+                    );
+                  }
+                }}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-night-900 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
+              >
+                <Volume2 className="h-5 w-5" />
+              </button>
+            )}
           </div>
         ) : null}
       </div>
@@ -421,6 +434,42 @@ export function QuizModal({
             <p className="text-xs leading-relaxed text-slate-200">
               {feedback.explanation}
             </p>
+            {question.subPrompt ? (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (question.subPrompt) {
+                      audioEngine.speakJapanese(
+                        question.subPrompt,
+                        question.audioUrl,
+                        { rate: 1 },
+                      );
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gold-400/45 bg-night-950/80 px-2.5 py-1 text-[11px] font-semibold text-gold-300 transition hover:border-gold-400 hover:bg-night-900"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>Dengarkan (1×)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (question.subPrompt) {
+                      audioEngine.speakJapanese(
+                        question.subPrompt,
+                        question.audioUrl,
+                        { rate: 0.7 },
+                      );
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-night-950/80 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>Lambat (0.7×)</span>
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <button

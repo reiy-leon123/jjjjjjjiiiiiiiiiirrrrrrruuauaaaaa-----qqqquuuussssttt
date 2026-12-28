@@ -1,3 +1,4 @@
+import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import {
@@ -11,6 +12,8 @@ import { apiError } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { createChallengeToken } from "@/lib/challenge-token";
 import { getQuestionTimeLimitSec, isBossCheckpointSegment } from "@/lib/combat";
+import { getLessonAudioPath } from "@/lib/dojo-audio";
+import { resolveAvailableJaAudioFiles } from "@/lib/dojo-service";
 import { selectWeightedQuestion } from "@/lib/srs";
 import { questionQuerySchema } from "@/lib/validators";
 
@@ -212,6 +215,19 @@ export async function GET(request: Request) {
     timeLimitMs: timeLimitSec * 1000,
   });
 
+  let resolvedAudioUrl = selected.audioUrl;
+  if (
+    !resolvedAudioUrl &&
+    selected.lessonId &&
+    selected.subPrompt?.trim().length === 1
+  ) {
+    const candidatePath = getLessonAudioPath(selected.lessonId);
+    const available = resolveAvailableJaAudioFiles();
+    if (available.has(path.basename(candidatePath))) {
+      resolvedAudioUrl = candidatePath;
+    }
+  }
+
   return NextResponse.json({
     question: {
       id: selected.id,
@@ -223,7 +239,7 @@ export async function GET(request: Request) {
       options,
       timeLimitSec,
       lessonId: selected.lessonId,
-      audioUrl: selected.audioUrl,
+      audioUrl: resolvedAudioUrl,
     },
     challengeToken,
   });

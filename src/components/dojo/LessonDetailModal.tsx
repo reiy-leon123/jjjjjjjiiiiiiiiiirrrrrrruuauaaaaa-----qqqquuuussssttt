@@ -15,6 +15,7 @@ import { Modal } from "@/components/ui/Modal";
 import type { LessonStatus } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
+import { PronunciationPractice } from "./PronunciationPractice";
 import { WritingCanvas } from "./WritingCanvas";
 
 interface LessonDetailModalProps {
@@ -105,19 +106,43 @@ export function LessonDetailModal({
                     >
                       {statusInfo.label}
                     </span>
-                    <button
-                      type="button"
-                      aria-label={`Dengarkan pelafalan ${lesson.symbol}`}
-                      onClick={() => audioEngine.speakJapanese(lesson.symbol)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-night-900 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
-                    >
-                      <Volume2 className="h-4 w-4" />
-                    </button>
                   </div>
                   <p className="text-xl font-bold text-gold-400">
                     {lesson.reading}
                   </p>
                   <p className="text-sm text-slate-200">{lesson.meaning}</p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      aria-label={`Dengarkan pelafalan normal ${lesson.symbol}`}
+                      onClick={() =>
+                        audioEngine.speakJapanese(
+                          lesson.speechText,
+                          lesson.audioUrl,
+                          { rate: 1 },
+                        )
+                      }
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-gold-400/50 bg-gold-500/10 px-2.5 py-1 text-xs font-semibold text-gold-300 transition hover:bg-gold-500/20"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      <span>Dengar (1×)</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Dengarkan pelafalan lambat ${lesson.symbol}`}
+                      onClick={() =>
+                        audioEngine.speakJapanese(
+                          lesson.speechText,
+                          lesson.audioUrl,
+                          { rate: 0.7 },
+                        )
+                      }
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-700 bg-night-900 px-2.5 py-1 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      <span>Lambat (0.7×)</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -140,6 +165,8 @@ export function LessonDetailModal({
                   {lesson.visualHint}
                 </p>
               </div>
+
+              <PronunciationPractice lesson={lesson} />
 
               <div className="space-y-2">
                 <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-400 uppercase">

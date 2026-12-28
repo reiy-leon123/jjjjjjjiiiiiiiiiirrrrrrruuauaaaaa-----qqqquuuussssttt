@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { and, asc, eq, type SQL } from "drizzle-orm";
 import { db, lessonProgress, lessons } from "@/db";
 import type {
@@ -5,7 +7,27 @@ import type {
   LessonJlptLevel,
   LessonStatus,
 } from "@/db/schema";
+import { buildLessonSpeechText, getLessonAudioPath } from "./dojo-audio";
 import { type LessonStrokeData, parseStrokeDataJson } from "./srs";
+
+const JA_AUDIO_DIR = path.join(
+  process.cwd(),
+  "public",
+  "assets",
+  "audio",
+  "ja",
+);
+
+export function resolveAvailableJaAudioFiles(): Set<string> {
+  if (!fs.existsSync(JA_AUDIO_DIR)) return new Set();
+  const files = new Set<string>();
+  for (const entry of fs.readdirSync(JA_AUDIO_DIR, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    if (!entry.name.toLowerCase().endsWith(".mp3")) continue;
+    files.add(entry.name);
+  }
+  return files;
+}
 
 export interface DojoLessonDTO {
   id: string;
@@ -17,6 +39,8 @@ export interface DojoLessonDTO {
   mnemonicTrick: string;
   visualHint: string;
   strokePaths: LessonStrokeData;
+  audioUrl: string | null;
+  speechText: string;
   orderIndex: number;
   status: LessonStatus;
   practiceCount: number;
@@ -88,6 +112,7 @@ export async function getDojoLessonsForCharacter(
   ]);
 
   const progressMap = new Map(progressRows.map((row) => [row.lessonId, row]));
+  const availableAudio = resolveAvailableJaAudioFiles();
 
   let newCount = 0;
   let learningCount = 0;
@@ -96,6 +121,8 @@ export async function getDojoLessonsForCharacter(
   const merged: DojoLessonDTO[] = lessonRows.map((lesson) => {
     const progress = progressMap.get(lesson.id);
     const status: LessonStatus = progress?.status ?? "new";
+    const candidateAudioPath = getLessonAudioPath(lesson.id);
+    const candidateFilename = path.basename(candidateAudioPath);
 
     if (status === "mastered") masteredCount += 1;
     else if (status === "learning") learningCount += 1;
@@ -111,6 +138,10 @@ export async function getDojoLessonsForCharacter(
       mnemonicTrick: lesson.mnemonicTrick,
       visualHint: lesson.visualHint,
       strokePaths: parseStrokeDataJson(lesson.strokeDataJson),
+      audioUrl: availableAudio.has(candidateFilename)
+        ? candidateAudioPath
+        : null,
+      speechText: buildLessonSpeechText(lesson),
       orderIndex: lesson.orderIndex,
       status,
       practiceCount: progress?.practiceCount ?? 0,
