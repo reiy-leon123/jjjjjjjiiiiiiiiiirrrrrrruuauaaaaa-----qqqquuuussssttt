@@ -44,7 +44,8 @@ Seluruh `characters.userId` merujuk ke `user.id` (Better Auth) dengan `onDelete:
 ## 3. Aturan Transaksi, Seeding & Batas Query
 
 - **Seeding Idempotent (`src/db/seed.ts`):** Gunakan ID deterministik (mis. `lesson-hira-a`, `q-n5-001`, `item-onigiri`) dengan `onConflictDoUpdate` / `onConflictDoNothing` sehingga `bun run db:seed` aman dijalankan berkali-kali tanpa menduplikasi baris.
-- **Batas Query (List Bound):** Semua query yang membaca tabel bertumbuh (`adventure_logs`, `learning_history`, `questions`) wajib menyertakan `.limit(...)` eksplisit (misal default 50, maksimal 100) agar tidak membebani memori/render.
+- **Pengayaan Data Modular Non-Skema:** Metadata statis seperti `strokeData`, pemetaan 8 tema Kanji (`src/db/lessons/kanji-themes.ts`), dan contoh *Jukugo* (`src/db/lessons/kanji-jukugo.ts`) digabungkan di layer service (`src/lib/dojo-service.ts`) tanpa menambah kolom di `src/db/schema.ts`, sehingga deploy konten baru ke Turso cukup `bun run db:seed` (upsert idempoten, tanpa reset database).
+- **Batas Query (List Bound):** Semua query yang membaca tabel bertumbuh (`adventure_logs`, `learning_history`, `questions`, `lessons`, `lesson_progress`) wajib menyertakan `.limit(...)` eksplisit (`50–200` untuk log/soal/riwayat per level, `500–1000+` untuk daftar seluruh materi Dojo & `lesson_progress` seiring ekspansi kurikulum N5–N1) agar tidak membebani memori/render.
 - **Konvensi Error Response JSON:**
   ```ts
   { error: { code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "INSUFFICIENT_COINS", message: string } }
@@ -52,5 +53,5 @@ Seluruh `characters.userId` merujuk ke `user.id` (Better Auth) dengan `onDelete:
 - **Kontrak API Kanonik Lintas Fase:**
   - Fase 1: `/api/auth/[...all]` (Better Auth), `GET/POST /api/character`
   - Fase 2: `GET /api/adventure/question`, `POST /api/adventure/answer`, `POST /api/adventure/checkpoint`, `GET/POST/DELETE /api/saves`
-  - Fase 3: `GET /api/dojo/lessons`, `POST /api/dojo/progress`, `GET /api/history/summary`
+  - Fase 3: `GET /api/dojo/lessons`, `POST /api/dojo/progress`, `POST /api/dojo/quiz-complete`, `GET /api/history/summary`
   - Fase 4: `GET /api/shop`, `POST /api/shop/buy`, `POST /api/shop/equip`, `POST /api/adventure/use-item`
