@@ -92,14 +92,29 @@ describe("calculateCheckpointHeal & timers & SRS", () => {
     expect(getQuestionTimeLimitSec("N1", "vocab", "normal")).toBe(10);
   });
 
-  test("menghitung jadwal review SRS ringan", () => {
+  test("menghitung jadwal review SRS ringan sesuai PRD Fase 3", () => {
     const now = 1_000_000;
+    const hourMs = 60 * 60 * 1000;
     expect(calculateSrsNextReview(now, 2, false)).toEqual({
       masteryScore: 1,
       nextReviewAt: now + 10 * 60 * 1000,
     });
-    expect(calculateSrsNextReview(now, 4, true).masteryScore).toBe(5);
-    expect(calculateSrsNextReview(now, 5, true).masteryScore).toBe(5);
+    expect(calculateSrsNextReview(now, 0, false)).toEqual({
+      masteryScore: 0,
+      nextReviewAt: now + 10 * 60 * 1000,
+    });
+    expect(calculateSrsNextReview(now, 0, true)).toEqual({
+      masteryScore: 1,
+      nextReviewAt: now + 12 * hourMs,
+    });
+    expect(calculateSrsNextReview(now, 4, true)).toEqual({
+      masteryScore: 5,
+      nextReviewAt: now + 60 * hourMs,
+    });
+    expect(calculateSrsNextReview(now, 5, true)).toEqual({
+      masteryScore: 5,
+      nextReviewAt: now + 60 * hourMs,
+    });
   });
 });
 

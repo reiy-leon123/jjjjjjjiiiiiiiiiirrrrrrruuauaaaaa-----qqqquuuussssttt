@@ -1,0 +1,431 @@
+"use client";
+
+import { BookOpen, CheckCircle2, Clock, PenTool, Search } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import {
+  JLPT_LEVELS,
+  type JlptLevel,
+  type LessonCategory,
+  type LessonStatus,
+} from "@/db/schema";
+import type { DojoLessonDTO, DojoProgressCounts } from "@/lib/dojo-service";
+import { LessonDetailModal } from "./LessonDetailModal";
+
+interface DojoClientProps {
+  characterName: string;
+  initialLessons: DojoLessonDTO[];
+  initialSummary: DojoProgressCounts;
+}
+
+const CATEGORY_TABS: Array<{ key: LessonCategory; label: string }> = [
+  { key: "hiragana", label: "Hiragana" },
+  { key: "katakana", label: "Katakana" },
+  { key: "kanji", label: "Kanji" },
+];
+
+const KANJI_JLPT_FILTERS: Array<"ALL" | JlptLevel> = ["ALL", ...JLPT_LEVELS];
+
+const CARD_STATUS_STYLES: Record<
+  LessonStatus,
+  { card: string; badge: string; label: string }
+> = {
+  new: {
+    card: "border-slate-800 bg-night-950/80 hover:border-slate-600",
+    badge: "bg-slate-800 text-slate-300",
+    label: "Baru",
+  },
+  learning: {
+    card: "border-amber-500/45 bg-amber-500/10 hover:border-amber-400/75",
+    badge: "bg-amber-500/20 text-amber-300",
+    label: "Dipelajari",
+  },
+  mastered: {
+    card: "border-emerald-500/45 bg-emerald-500/10 hover:border-emerald-400/75",
+    badge: "bg-emerald-500/20 text-emerald-300",
+    label: "Hafal",
+  },
+};
+
+export function DojoClient({
+  characterName,
+  initialLessons,
+  initialSummary,
+}: DojoClientProps) {
+  const isSubmittingRef = useRef(false);
+
+  const [lessons, setLessons] = useState<DojoLessonDTO[]>(initialLessons);
+  const [summary, setSummary] = useState<DojoProgressCounts>(initialSummary);
+  const [activeCategory, setActiveCategory] =
+    useState<LessonCategory>("hiragana");
+  const [kanjiFilter, setKanjiFilter] = useState<"ALL" | JlptLevel>("ALL");
+  const [statusFilter, setStatusFilter] = useState<"all" | LessonStatus>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [modalFeedback, setModalFeedback] = useState<{
+    type: "error" | "success";
+    message: string;
+  } | null>(null);
+
+  const categoryStats = useMemo(() => {
+    const map: Record<LessonCategory, { total: number; mastered: number }> = {
+      hiragana: { total: 0, mastered: 0 },
+      katakana: { total: 0, mastered: 0 },
+      kanji: { total: 0, mastered: 0 },
+    };
+    for (const item of lessons) {
+      map[item.category].total += 1;
+      if (item.status === "mastered") map[item.category].mastered += 1;
+    }
+    return map;
+  }, [lessons]);
+
+  const visibleLessons = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return lessons.filter((item) => {
+      if (item.category !== activeCategory) return false;
+      if (
+        activeCategory === "kanji" &&
+        kanjiFilter !== "ALL" &&
+        item.jlptLevel !== kanjiFilter
+      ) {
+        return false;
+      }
+      if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (q.length > 0) {
+        return (
+          item.symbol.toLowerCase().includes(q) ||
+          item.reading.toLowerCase().includes(q) ||
+          item.meaning.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [activeCategory, kanjiFilter, lessons, searchQuery, statusFilter]);
+
+  const selectedIndex = useMemo(() => {
+    if (!selectedLessonId) return -1;
+    return visibleLessons.findIndex((item) => item.id === selectedLessonId);
+  }, [selectedLessonId, visibleLessons]);
+
+  const selectedLesson = useMemo(() => {
+    if (!selectedLessonId) return null;
+    return lessons.find((item) => item.id === selectedLessonId) ?? null;
+  }, [lessons, selectedLessonId]);
+
+  const masteredPercent =
+    summary.total > 0
+      ? Math.round((summary.masteredCount / summary.total) * 100)
+      : 0;
+
+  async function mutateProgress(payload: {
+    lessonId: string;
+    status?: LessonStatus;
+    incrementPractice?: boolean;
+  }) {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setIsSaving(true);
+    setModalFeedback(null);
+
+    try {
+      const res = await fetch("/api/dojo/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as {
+        progress?: {
+          lessonId: string;
+          status: LessonStatus;
+          practiceCount: number;
+          updatedAt: number;
+        };
+        error?: { message?: string };
+      };
+
+      if (!res.ok || !json.progress) {
+        setModalFeedback({
+          type: "error",
+          message: json.error?.message ?? "Gagal menyimpan progres Dojo.",
+        });
+        return;
+      }
+
+      const updated = json.progress;
+      setLessons((prev) => {
+        const next = prev.map((item) =>
+          item.id === updated.lessonId
+            ? {
+                ...item,
+                status: updated.status,
+                practiceCount: updated.practiceCount,
+                updatedAt: updated.updatedAt,
+              }
+            : item,
+        );
+        setSummary(recomputeSummary(next));
+        return next;
+      });
+
+      setModalFeedback({
+        type: "success",
+        message: payload.incrementPractice
+          ? `Latihan tercatat! Total latihan sekarang ${updated.practiceCount}×.`
+          : `Status diperbarui menjadi "${CARD_STATUS_STYLES[updated.status].label}".`,
+      });
+    } catch {
+      setModalFeedback({
+        type: "error",
+        message: "Koneksi terputus saat menyimpan progres Dojo.",
+      });
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSaving(false);
+    }
+  }
+
+  function handleNavigate(direction: "prev" | "next") {
+    if (selectedIndex === -1) return;
+    const nextIdx =
+      direction === "prev" ? selectedIndex - 1 : selectedIndex + 1;
+    const target = visibleLessons[nextIdx];
+    if (target) {
+      setModalFeedback(null);
+      setSelectedLessonId(target.id);
+    }
+  }
+
+  return (
+    <section className="mt-6 rounded-3xl border border-slate-800 bg-night-900/95 p-6 sm:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15">
+            <BookOpen className="h-6 w-6 text-emerald-400" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-slate-50">
+              Dojo Pembelajaran
+            </h1>
+            <p className="text-sm text-slate-400">
+              {summary.masteredCount} / {summary.total} huruf dikuasai oleh{" "}
+              {characterName}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 font-semibold text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {summary.masteredCount} Hafal
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-3 py-1 font-semibold text-amber-300">
+            <Clock className="h-3.5 w-3.5" />
+            {summary.learningCount} Dipelajari
+          </span>
+          <span className="rounded-full border border-slate-700 bg-night-950 px-3 py-1 font-semibold text-slate-300">
+            {summary.newCount} Baru
+          </span>
+        </div>
+      </div>
+
+      {/* Progress Bar */}
+      <div className="mt-5">
+        <div className="mb-1.5 flex items-center justify-between text-xs text-slate-400">
+          <span>Progres Penguasaan Total</span>
+          <span className="font-mono text-emerald-400">{masteredPercent}%</span>
+        </div>
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-night-950">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all"
+            style={{ width: `${masteredPercent}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Tab Kategori */}
+      <div
+        role="tablist"
+        aria-label="Kategori pembelajaran Dojo"
+        className="mt-6 flex flex-wrap gap-2 border-b border-slate-800 pb-3"
+      >
+        {CATEGORY_TABS.map((tab) => {
+          const isActive = activeCategory === tab.key;
+          const stat = categoryStats[tab.key];
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => {
+                setActiveCategory(tab.key);
+                setSelectedLessonId(null);
+              }}
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold transition ${
+                isActive
+                  ? "border-gold-400/60 bg-gold-500/15 text-gold-400"
+                  : "border-slate-800 bg-night-950/70 text-slate-300 hover:border-slate-600 hover:text-white"
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span className="rounded-md bg-night-900/90 px-1.5 py-0.5 text-[11px] font-semibold text-slate-300">
+                {stat.mastered}/{stat.total}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Sub-filter Kanji JLPT + Filter Status + Pencarian */}
+      <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          {activeCategory === "kanji" ? (
+            KANJI_JLPT_FILTERS.map((level) => {
+              const active = kanjiFilter === level;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => setKanjiFilter(level)}
+                  className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-bold transition ${
+                    active
+                      ? "border-crimson-500/60 bg-crimson-500/20 text-rose-200"
+                      : "border-slate-800 bg-night-950 text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                  }`}
+                >
+                  {level === "ALL" ? "Semua Level" : level}
+                </button>
+              );
+            })
+          ) : (
+            <p className="text-xs text-slate-400">
+              Klik kartu untuk melihat trik hafal cepat dan membuka kanvas
+              latihan tulis.
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              type="search"
+              aria-label="Cari huruf, cara baca, atau arti"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Cari huruf / romaji / arti..."
+              className="w-full rounded-xl border border-slate-700/80 bg-night-950 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-gold-400/70 focus:outline-none sm:w-56"
+            />
+          </div>
+
+          <select
+            aria-label="Filter status penguasaan"
+            value={statusFilter}
+            onChange={(event) =>
+              setStatusFilter(event.target.value as "all" | LessonStatus)
+            }
+            className="rounded-xl border border-slate-700/80 bg-night-950 px-3 py-2 text-xs font-medium text-slate-200 focus:border-gold-400/70 focus:outline-none"
+          >
+            <option value="all">Semua Status</option>
+            <option value="new">Baru</option>
+            <option value="learning">Sedang Dipelajari</option>
+            <option value="mastered">Sudah Hafal</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Grid Kartu */}
+      {visibleLessons.length === 0 ? (
+        <div className="mt-6 rounded-2xl border border-dashed border-slate-800 bg-night-950/60 px-4 py-10 text-center text-sm text-slate-400">
+          Tidak ada materi yang cocok dengan filter saat ini.
+        </div>
+      ) : (
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {visibleLessons.map((lesson) => {
+            const style = CARD_STATUS_STYLES[lesson.status];
+            return (
+              <button
+                key={lesson.id}
+                type="button"
+                onClick={() => {
+                  setModalFeedback(null);
+                  setSelectedLessonId(lesson.id);
+                }}
+                className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${style.card}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${style.badge}`}
+                  >
+                    {style.label}
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    {lesson.jlptLevel}
+                  </span>
+                </div>
+
+                <div className="my-3 text-center">
+                  <p className="font-jp text-4xl font-bold text-slate-50 transition group-hover:scale-105">
+                    {lesson.symbol}
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-gold-400">
+                    {lesson.reading}
+                  </p>
+                </div>
+
+                <div className="space-y-1 border-t border-slate-800/70 pt-2">
+                  <p className="line-clamp-2 text-[11px] text-slate-300">
+                    {lesson.meaning}
+                  </p>
+                  <p className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                    <PenTool className="h-3 w-3" />
+                    <span>{lesson.practiceCount}× latihan</span>
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <LessonDetailModal
+        lesson={selectedLesson}
+        isSaving={isSaving}
+        feedback={modalFeedback}
+        hasPrev={selectedIndex > 0}
+        hasNext={
+          selectedIndex !== -1 && selectedIndex < visibleLessons.length - 1
+        }
+        onClose={() => {
+          setSelectedLessonId(null);
+          setModalFeedback(null);
+        }}
+        onNavigate={handleNavigate}
+        onUpdateStatus={(lessonId, status) =>
+          void mutateProgress({ lessonId, status })
+        }
+        onCompletePractice={(lessonId) =>
+          void mutateProgress({ lessonId, incrementPractice: true })
+        }
+      />
+    </section>
+  );
+}
+
+function recomputeSummary(items: DojoLessonDTO[]): DojoProgressCounts {
+  let newCount = 0;
+  let learningCount = 0;
+  let masteredCount = 0;
+  for (const item of items) {
+    if (item.status === "mastered") masteredCount += 1;
+    else if (item.status === "learning") learningCount += 1;
+    else newCount += 1;
+  }
+  return {
+    total: items.length,
+    newCount,
+    learningCount,
+    masteredCount,
+  };
+}

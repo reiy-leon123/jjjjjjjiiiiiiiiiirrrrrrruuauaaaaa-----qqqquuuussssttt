@@ -1,10 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { db, questions } from "@/db";
+import { db, learningHistory, lessonProgress, questions } from "@/db";
 import { apiError } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { createChallengeToken } from "@/lib/challenge-token";
 import { getQuestionTimeLimitSec } from "@/lib/combat";
+import { selectWeightedQuestion } from "@/lib/srs";
 import { questionQuerySchema } from "@/lib/validators";
 
 function parseOptionsJson(
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
         eq(questions.difficulty, difficulty),
       ),
     )
-    .limit(50);
+    .limit(100);
 
   if (rows.length === 0 && difficulty !== "normal") {
     rows = await db
@@ -99,7 +100,7 @@ export async function GET(request: Request) {
           eq(questions.difficulty, "normal"),
         ),
       )
-      .limit(50);
+      .limit(100);
   }
 
   if (rows.length === 0) {
@@ -110,9 +111,51 @@ export async function GET(request: Request) {
     );
   }
 
-  const freshRows = rows.filter((row) => !excludeSet.has(row.id));
-  const pool = freshRows.length > 0 ? freshRows : rows;
-  const selected = pool[Math.floor(Math.random() * pool.length)];
+  const candidateIds = rows.map((row) => row.id);
+  const [historyRows, learningLessonRows] = await Promise.all([
+    db
+      .select({
+        questionId: learningHistory.questionId,
+        correctCount: learningHistory.correctCount,
+        wrongCount: learningHistory.wrongCount,
+        masteryScore: learningHistory.masteryScore,
+        nextReviewAt: learningHistory.nextReviewAt,
+      })
+      .from(learningHistory)
+      .where(
+        and(
+          eq(learningHistory.characterId, auth.character.id),
+          inArray(learningHistory.questionId, candidateIds),
+        ),
+      )
+      .limit(100),
+    db
+      .select({ lessonId: lessonProgress.lessonId })
+      .from(lessonProgress)
+      .where(
+        and(
+          eq(lessonProgress.characterId, auth.character.id),
+          eq(lessonProgress.status, "learning"),
+        ),
+      )
+      .limit(100),
+  ]);
+
+  const historyMap = new Map(
+    historyRows.map((entry) => [entry.questionId, entry]),
+  );
+  const learningLessonIds = new Set(
+    learningLessonRows.map((entry) => entry.lessonId),
+  );
+
+  const selection = selectWeightedQuestion({
+    candidates: rows,
+    historyMap,
+    learningLessonIds,
+    excludeIds: excludeSet,
+    nowMs: Date.now(),
+  });
+  const selected = selection?.question;
   if (!selected) {
     return apiError(404, "NOT_FOUND", "Soal tidak ditemukan.");
   }

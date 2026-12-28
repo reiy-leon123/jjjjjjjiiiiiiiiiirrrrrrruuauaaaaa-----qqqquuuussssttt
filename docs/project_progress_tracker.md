@@ -3,7 +3,7 @@
 > **Instruksi untuk AI Agent (Antigravity):** Perbarui status `[ ]` menjadi `[x]` segera setelah setiap task selesai dan terverifikasi (`bun run check` / skill `jalankan-check`). Catat juga keputusan teknis penting di bagian *Notes* agar sesi berikutnya tidak mengulang pekerjaan.
 
 ## Status Global
-- **Fase Aktif:** Fase 2 Selesai -> Siap Masuk Fase 3 (Learning Dojo & Smart History)
+- **Fase Aktif:** Fase 3 Selesai -> Siap Masuk Fase 4 (RPG Polish, Audio & Content Scaling)
 - **Terakhir Diperbarui:** 2026-12-28
 
 ---
@@ -35,11 +35,11 @@
 - [x] Verifikasi Build, Audit & Typecheck Fase 2 (`bun run check`)
 
 ## Fase 3: Learning Dojo & Smart History (`docs/phase_3_learning_dojo_smart_history.md`)
-- [ ] Task 3.1: Halaman Dojo (Hiragana, Katakana, Kanji + Trik Hafal Cepat)
-- [ ] Task 3.2: Kanvas Latihan Tulis (*Drawing Pad*) & Status Penguasaan
-- [ ] Task 3.3: Halaman Riwayat Belajar & Grimoire (Soal Lemah/Hafal)
-- [ ] Task 3.4: Algoritma Prioritas Soal (SRS Ringan + Sinkronisasi Dojo)
-- [ ] Verifikasi Build, Audit & Typecheck Fase 3 (`bun run check`)
+- [x] Task 3.1: Halaman Dojo (Hiragana, Katakana, Kanji + Trik Hafal Cepat)
+- [x] Task 3.2: Kanvas Latihan Tulis (*Drawing Pad*) & Status Penguasaan
+- [x] Task 3.3: Halaman Riwayat Belajar & Grimoire (Soal Lemah/Hafal)
+- [x] Task 3.4: Algoritma Prioritas Soal (SRS Ringan + Sinkronisasi Dojo)
+- [x] Verifikasi Build, Audit & Typecheck Fase 3 (`bun run check`)
 
 ## Fase 4: RPG Polish, Audio & Content Scaling (`docs/phase_4_rpg_polish_audio_content_scaling.md`)
 - [ ] Task 4.1: Boss Battle di Akhir Zona (PixiJS v8)
@@ -68,3 +68,10 @@
   - Monster & background parallax 3 lapis sementara dibuat prosedural per zona N5–N1 di `src/game/AssetLoader.ts` dengan auto-deteksi opsional untuk `public/monsters/` dan `public/backgrounds/`.
   - Engine combat deterministik (`src/lib/combat.ts`), HMAC `challenge-token.ts`, dan 4 API route server-authoritative (`/api/adventure/question`, `/api/adventure/answer`, `/api/adventure/checkpoint`, `/api/saves`) terintegrasi dengan `useGameStore` (zero `correctIndex` sebelum dijawab), `AdventureHUD`, `QuizModal` tersemat di bawah kanvas, `ShortcutGateModal`, `CheckpointModal`, `GameOverModal`, `SaveLoadModal`, `HubClient`, dan `SaveSlotsPanel` di `/history`.
   - Seluruh gerbang kualitas `bun run check` lulus (exit code `0`, 17/17 `bun test`, 6/6 `audit:all`, `next build`). Ringkasan tersimpan di `.agents/HASIL.md`.
+- **2026-12-28 (Fase 3 — Selesai & Terverifikasi):**
+  - Mode **Ringkas** sesuai persetujuan: 15 Hiragana, 10 Katakana, 10 Kanji N5, dan 8 Kanji starter N4–N1 (`43` materi Dojo, tertaut ke soal Kanji N4–N1) lengkap dengan data urutan guratan ternormalisasi `0..100` di `src/db/stroke-data.ts` (seed idempotent 2× terverifikasi via `bun run db:seed`).
+  - Engine SRS deterministik `src/lib/srs.ts` (`selectWeightedQuestion` 50% lemah/jatuh tempo, 30% materi Dojo `learning`, 20% soal baru; fallback `review_pool`), `classifyGrimoireStatus`, dan `parseStrokeDataJson`. Formula `calculateSrsNextReview` di `src/lib/combat.ts` diselaraskan ke PRD Fase 3 (`+masteryScore * 12 jam` jika benar, `+10 menit` jika salah).
+  - API & service baru: `src/lib/dojo-service.ts`, `src/lib/history-service.ts`, `GET /api/dojo/lessons`, `POST /api/dojo/progress` (origin guard + transaksi upsert), `GET /api/history/summary`, dan peningkatan SRS berbobot di `GET /api/adventure/question` (tetap tanpa bocor `correctIndex`).
+  - UI baru: `DojoClient.tsx`, `LessonDetailModal.tsx` (memakai `<Modal>`), `WritingCanvas.tsx` (HTML5 Canvas HiDPI Pointer Events `touch-action: none`, Undo, Clear, Toggle Panduan, animasi *Putar Urutan Guratan*), dan `HistoryClient.tsx` 3 tab (Riwayat Petualangan + akurasi + *Lanjut dari Sini*, Save & Load Slots, Buku Catatan / Grimoire).
+  - Perbaikan produksi Better Auth: `resolveTrustedOrigins()` di `src/lib/origin-guard.ts` otomatis mengizinkan pasangan apex/www (`aruji-quest.web.id` & `www.aruji-quest.web.id`) serta `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL`.
+  - Seluruh gerbang kualitas `bun run check` lulus (exit code `0`, Biome 81 berkas bersih, `tsc --noEmit` 0 error, 34/34 `bun test`, 6/6 `audit:all`, `next build` sukses). Ringkasan tersimpan di `.agents/HASIL.md`.

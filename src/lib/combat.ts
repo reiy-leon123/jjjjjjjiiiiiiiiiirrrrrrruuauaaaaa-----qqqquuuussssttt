@@ -132,7 +132,6 @@ export function calculateCheckpointHeal(
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
 
 export function calculateSrsNextReview(
   nowMs: number,
@@ -148,13 +147,10 @@ export function calculateSrsNextReview(
     return { masteryScore: nextMastery, nextReviewAt: nowMs + 10 * MINUTE_MS };
   }
 
-  let delayMs = HOUR_MS;
-  if (nextMastery === 2) delayMs = 6 * HOUR_MS;
-  else if (nextMastery === 3) delayMs = DAY_MS;
-  else if (nextMastery === 4) delayMs = 3 * DAY_MS;
-  else if (nextMastery >= 5) delayMs = 7 * DAY_MS;
-
-  return { masteryScore: nextMastery, nextReviewAt: nowMs + delayMs };
+  return {
+    masteryScore: nextMastery,
+    nextReviewAt: nowMs + nextMastery * 12 * HOUR_MS,
+  };
 }
 
 export interface MonsterSpec {

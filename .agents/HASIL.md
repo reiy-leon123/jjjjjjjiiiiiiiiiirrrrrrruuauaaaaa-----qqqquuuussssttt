@@ -1,7 +1,7 @@
 # HASIL.md — hasil `bun run check`
 
-- Waktu: 2026-12-28 14:52 WIB
-- Commit: `803ac73` (+ 24 berkas berubah)
+- Waktu: 2026-12-28 15:19 WIB
+- Commit: `2991620` (+ 18 berkas berubah)
 - Perintah: `bun run check`
 - Exit code: 0
 - Status: **LULUS**
@@ -12,12 +12,15 @@
 |---|---|
 | lint (Biome) | LULUS |
 | typecheck (`tsc --noEmit`) | LULUS |
-| test (`bun test`) | LULUS (17 pass, 0 fail) |
-| audit (`audit:all`) | LULUS (6/6 gerbang audit) |
-| build (`next build`) | LULUS (13/13 static, 15 route) |
+| test (`bun test`) | LULUS |
+| audit (`audit:all`) | LULUS |
+| build (`next build`) | LULUS |
 
 ## Galat (maks 10, urutan kemunculan)
-(tidak ada)
+Tidak ada galat.
 
 ## Catatan
-Seluruh gerbang kualitas Fase 2 lulus pada `pixi.js@8.24.0` dan `next@16.5.3` (Turbopack).
+- Biome memeriksa 81 berkas dalam 271ms tanpa perbaikan tambahan.
+- `bun test` menjalankan 34 tes di 6 berkas (34 pass, 0 fail).
+- `audit:all` lulus 6/6 gerbang (59 berkas dipindai, 12 route terjaga sesi, 7 route terjaga origin, 7/7 `isSubmittingRef`, 9/9 label formulir aksesibel, 0 pelanggaran).
+- `next build` sukses (13.9s, 15/15 halaman statis ter-generate).

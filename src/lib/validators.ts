@@ -91,6 +91,36 @@ export const deleteSaveSchema = z
   })
   .strict();
 
+export const lessonCategorySchema = z.enum(["hiragana", "katakana", "kanji"]);
+export const lessonJlptLevelSchema = z.enum([
+  "BASIC",
+  "N5",
+  "N4",
+  "N3",
+  "N2",
+  "N1",
+]);
+export const lessonStatusSchema = z.enum(["new", "learning", "mastered"]);
+
+export const dojoLessonsQuerySchema = z
+  .object({
+    category: lessonCategorySchema.optional(),
+    jlpt: lessonJlptLevelSchema.optional(),
+    status: z.enum(["all", "new", "learning", "mastered"]).optional(),
+  })
+  .strict();
+
+export const updateDojoProgressSchema = z
+  .object({
+    lessonId: z.string().min(1).max(64),
+    status: lessonStatusSchema.optional(),
+    incrementPractice: z.boolean().default(false),
+  })
+  .strict()
+  .refine((v) => v.status !== undefined || v.incrementPractice === true, {
+    message: "Harus menyertakan status atau latihan selesai.",
+  });
+
 export const INITIAL_CHARACTER_STATS = {
   level: 1,
   exp: 0,

@@ -1,10 +1,13 @@
 import { count, sql } from "drizzle-orm";
 import { db, lessons, questions } from "./index";
 import { SEED_LESSONS, SEED_QUESTIONS } from "./seed-data";
+import { LESSON_STROKE_DATA } from "./stroke-data";
 
 async function seed() {
   await db.transaction(async (tx) => {
     for (const lesson of SEED_LESSONS) {
+      const strokes = LESSON_STROKE_DATA[lesson.id];
+      const strokeDataJson = strokes ? JSON.stringify(strokes) : null;
       await tx
         .insert(lessons)
         .values({
@@ -16,7 +19,7 @@ async function seed() {
           meaning: lesson.meaning,
           mnemonicTrick: lesson.mnemonicTrick,
           visualHint: lesson.visualHint,
-          strokeDataJson: null,
+          strokeDataJson,
           orderIndex: lesson.orderIndex,
         })
         .onConflictDoUpdate({
@@ -29,6 +32,7 @@ async function seed() {
             meaning: sql`excluded.meaning`,
             mnemonicTrick: sql`excluded.mnemonic_trick`,
             visualHint: sql`excluded.visual_hint`,
+            strokeDataJson: sql`excluded.stroke_data_json`,
             orderIndex: sql`excluded.order_index`,
           },
         });

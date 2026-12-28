@@ -3,9 +3,11 @@ import {
   checkpointActionSchema,
   createCharacterSchema,
   createSaveSchema,
+  dojoLessonsQuerySchema,
   expToNextLevel,
   parseJlptLevelParam,
   submitAnswerSchema,
+  updateDojoProgressSchema,
 } from "./validators";
 
 describe("createCharacterSchema", () => {
@@ -129,6 +131,63 @@ describe("phase 2 anti-cheat strict schemas", () => {
         slotName: "Slot 1",
         jlptLevel: "N5",
         savedHp: 999,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("phase 3 dojo strict schemas", () => {
+  test("dojoLessonsQuerySchema memvalidasi kategori, jlpt, dan status", () => {
+    expect(
+      dojoLessonsQuerySchema.safeParse({
+        category: "kanji",
+        jlpt: "N5",
+        status: "learning",
+      }).success,
+    ).toBe(true);
+    expect(
+      dojoLessonsQuerySchema.safeParse({
+        category: "romaji",
+      }).success,
+    ).toBe(false);
+    expect(
+      dojoLessonsQuerySchema.safeParse({
+        category: "hiragana",
+        extra: "hack",
+      }).success,
+    ).toBe(false);
+  });
+
+  test("updateDojoProgressSchema mewajibkan minimal satu aksi dan menolak field cheat", () => {
+    expect(
+      updateDojoProgressSchema.safeParse({
+        lessonId: "lesson-hira-a",
+        status: "mastered",
+      }).success,
+    ).toBe(true);
+    expect(
+      updateDojoProgressSchema.safeParse({
+        lessonId: "lesson-hira-a",
+        incrementPractice: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      updateDojoProgressSchema.safeParse({
+        lessonId: "lesson-hira-a",
+      }).success,
+    ).toBe(false);
+    expect(
+      updateDojoProgressSchema.safeParse({
+        lessonId: "lesson-hira-a",
+        status: "learning",
+        practiceCount: 999,
+      }).success,
+    ).toBe(false);
+    expect(
+      updateDojoProgressSchema.safeParse({
+        lessonId: "lesson-hira-a",
+        status: "learning",
+        userId: "attacker",
       }).success,
     ).toBe(false);
   });
