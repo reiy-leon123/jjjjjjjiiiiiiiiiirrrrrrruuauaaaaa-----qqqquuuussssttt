@@ -108,7 +108,26 @@ export default async function HomePage() {
               </span>
             </div>
 
-            <CharacterAvatar gender="male" size="lg" className="h-72" />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5 text-center">
+                <CharacterAvatar gender="male" size="lg" className="h-64" />
+                <p className="text-xs font-semibold text-slate-200">
+                  Kenji{" "}
+                  <span className="block font-normal text-slate-400">
+                    Pendekar Muda
+                  </span>
+                </p>
+              </div>
+              <div className="space-y-1.5 text-center">
+                <CharacterAvatar gender="female" size="lg" className="h-64" />
+                <p className="text-xs font-semibold text-slate-200">
+                  Yuki{" "}
+                  <span className="block font-normal text-slate-400">
+                    Penjelajah Senja
+                  </span>
+                </p>
+              </div>
+            </div>
 
             <div className="mt-4 grid grid-cols-3 gap-2 text-center">
               <div className="rounded-xl border border-slate-800 bg-night-950/90 py-2.5">
@@ -117,7 +136,7 @@ export default async function HomePage() {
               </div>
               <div className="rounded-xl border border-slate-800 bg-night-950/90 py-2.5">
                 <p className="text-xs text-slate-400">Materi Dojo</p>
-                <p className="text-base font-bold text-emerald-400">35 Huruf</p>
+                <p className="text-base font-bold text-emerald-400">43 Huruf</p>
               </div>
               <div className="rounded-xl border border-slate-800 bg-night-950/90 py-2.5">
                 <p className="text-xs text-slate-400">Bank Soal</p>
