@@ -271,7 +271,7 @@ export const N4_EXTRA_QUESTIONS: SeedQuestion[] = [
     options: ["Memutuskan", "Menanyakan", "Menunggu", "Menjelaskan"],
     correctIndex: 0,
     explanation: "決める (kimeru) berarti memutuskan sesuatu secara sadar.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n4-kimeru",
     audioUrl: null,
   },
   {
@@ -326,7 +326,7 @@ export const N4_EXTRA_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "予約 (yoyaku) berarti pemesanan di muka atau reservasi (mis. hotel/restoran).",
-    lessonId: null,
+    lessonId: "lesson-kanji-n4-yo-pre",
     audioUrl: null,
   },
   {

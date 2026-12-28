@@ -156,7 +156,7 @@ const LEGACY_LESSON_IDS = [
 ] as const;
 
 describe("seed-data integrity", () => {
-  test("melengkapi seluruh 46 Hiragana, 46 Katakana, 103 Kanji N5, 170 Kanji N4, dan 6+ Kanji N3–N1", () => {
+  test("melengkapi seluruh 46 Hiragana, 46 Katakana, 103 Kanji N5, 200 Kanji N4, dan 6+ Kanji N3–N1", () => {
     const hiragana = SEED_LESSONS.filter((l) => l.category === "hiragana");
     const katakana = SEED_LESSONS.filter((l) => l.category === "katakana");
     const kanjiN5 = SEED_LESSONS.filter(
@@ -171,11 +171,11 @@ describe("seed-data integrity", () => {
     );
     const allKanji = SEED_LESSONS.filter((l) => l.category === "kanji");
 
-    expect(SEED_LESSONS.length).toBe(371);
+    expect(SEED_LESSONS.length).toBe(401);
     expect(hiragana.length).toBe(46);
     expect(katakana.length).toBe(46);
     expect(kanjiN5.length).toBe(103);
-    expect(kanjiN4.length).toBe(170);
+    expect(kanjiN4.length).toBe(200);
     expect(kanjiAdvanced.length).toBeGreaterThanOrEqual(6);
 
     const hiraSymbols = new Set(hiragana.map((l) => l.symbol));
@@ -211,9 +211,9 @@ describe("seed-data integrity", () => {
     }
   });
 
-  test("seluruh 279 Kanji memiliki tema valid dan minimal 2 contoh Jukugo berbahasa Jepang murni", () => {
+  test("seluruh 309 Kanji memiliki tema valid dan minimal 2 contoh Jukugo berbahasa Jepang murni", () => {
     const allKanji = SEED_LESSONS.filter((l) => l.category === "kanji");
-    expect(allKanji.length).toBe(279);
+    expect(allKanji.length).toBe(309);
 
     for (const kanji of allKanji) {
       expect(getKanjiTheme(kanji)).not.toBeNull();
@@ -247,9 +247,22 @@ describe("seed-data integrity", () => {
       const levelQuestions = SEED_QUESTIONS.filter(
         (q) => q.jlptLevel === level,
       );
-      const minimum = level === "N4" ? 60 : level === "N5" ? 25 : 5;
+      const minimum = level === "N5" || level === "N4" ? 60 : 5;
       expect(levelQuestions.length).toBeGreaterThanOrEqual(minimum);
     }
+
+    const n5Normal = SEED_QUESTIONS.filter(
+      (q) => q.jlptLevel === "N5" && q.difficulty === "normal",
+    );
+    const n5Shortcuts = SEED_QUESTIONS.filter(
+      (q) => q.jlptLevel === "N5" && q.difficulty === "shortcut",
+    );
+    const n5Boss = SEED_QUESTIONS.filter(
+      (q) => q.jlptLevel === "N5" && q.difficulty === "boss",
+    );
+    expect(n5Normal.length).toBeGreaterThanOrEqual(40);
+    expect(n5Shortcuts.length).toBeGreaterThanOrEqual(11);
+    expect(n5Boss.length).toBeGreaterThanOrEqual(9);
 
     const n4Normal = SEED_QUESTIONS.filter(
       (q) => q.jlptLevel === "N4" && q.difficulty === "normal",
@@ -263,11 +276,6 @@ describe("seed-data integrity", () => {
     expect(n4Normal.length).toBeGreaterThanOrEqual(40);
     expect(n4Shortcuts.length).toBeGreaterThanOrEqual(10);
     expect(n4Boss.length).toBeGreaterThanOrEqual(9);
-
-    const n5Shortcuts = SEED_QUESTIONS.filter(
-      (q) => q.jlptLevel === "N5" && q.difficulty === "shortcut",
-    );
-    expect(n5Shortcuts.length).toBeGreaterThanOrEqual(4);
 
     for (const q of SEED_QUESTIONS) {
       expect(q.options.length).toBe(4);

@@ -227,6 +227,7 @@ export const JLPT_ZONE_META: Record<
     label: string;
     subtitle: string;
     rankTag: string;
+    cefrTag: string;
     accentClass: string;
   }
 > = {
@@ -234,30 +235,35 @@ export const JLPT_ZONE_META: Record<
     label: "Desa Awal",
     subtitle: "Hiragana, Katakana, Kanji & kosakata dasar",
     rankTag: "Pemula",
+    cefrTag: "CEFR A1",
     accentClass: "from-emerald-500/20 to-teal-500/5 border-emerald-500/35",
   },
   N4: {
     label: "Hutan Bambu",
     subtitle: "Kosakata harian & pola kalimat dasar",
     rankTag: "Dasar Lanjut",
+    cefrTag: "CEFR A2",
     accentClass: "from-sky-500/20 to-cyan-500/5 border-sky-500/35",
   },
   N3: {
     label: "Kuil Kabut",
     subtitle: "Kanji menengah & nuansa percakapan",
     rankTag: "Menengah",
+    cefrTag: "CEFR A2–B1",
     accentClass: "from-amber-500/20 to-orange-500/5 border-amber-500/35",
   },
   N2: {
     label: "Kastel Senja",
     subtitle: "Tata bahasa formal & bacaan kompleks",
     rankTag: "Mahir",
+    cefrTag: "CEFR B1–B2",
     accentClass: "from-rose-500/20 to-crimson-500/5 border-rose-500/35",
   },
   N1: {
     label: "Puncak Aruji",
     subtitle: "Kanji tingkat tinggi & ekspresi halus",
     rankTag: "Master",
+    cefrTag: "CEFR B2–C1",
     accentClass: "from-purple-500/20 to-fuchsia-500/5 border-purple-500/35",
   },
 };

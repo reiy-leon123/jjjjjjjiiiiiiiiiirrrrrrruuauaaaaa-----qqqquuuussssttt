@@ -278,10 +278,15 @@ export function HubClient({
           {/* Banner Lanjutkan Terakhir */}
           <div className="flex flex-col justify-between rounded-3xl border border-crimson-500/40 bg-gradient-to-br from-crimson-600/20 via-night-900 to-night-950 p-6 shadow-xl shadow-black/40 lg:col-span-5">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/15 px-3 py-1 text-xs font-semibold text-gold-400">
-                <Flag className="h-3.5 w-3.5" />
-                Lanjutkan Terakhir
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-500/15 px-3 py-1 text-xs font-semibold text-gold-400">
+                  <Flag className="h-3.5 w-3.5" />
+                  Lanjutkan Terakhir
+                </span>
+                <span className="rounded-full border border-slate-700 bg-night-950/90 px-2.5 py-1 text-[11px] font-semibold text-slate-200">
+                  {activeZoneMeta.cefrTag}
+                </span>
+              </div>
               <h2 className="mt-3 text-xl font-bold text-slate-50">
                 JLPT {character.lastPlayedJlpt} · {activeZoneMeta.label}
               </h2>
@@ -483,9 +488,14 @@ export function HubClient({
                       </span>
                     </div>
 
-                    <p className="mt-1.5 text-sm font-bold text-slate-100">
-                      {meta.label}
-                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
+                      <p className="text-sm font-bold text-slate-100">
+                        {meta.label}
+                      </p>
+                      <span className="rounded-md border border-slate-700/80 bg-night-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                        {meta.cefrTag}
+                      </span>
+                    </div>
                     <p className="mt-0.5 text-xs text-slate-400">
                       {meta.subtitle}
                     </p>

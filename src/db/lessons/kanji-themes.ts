@@ -79,5 +79,15 @@ export function getKanjiTheme(lesson: {
   if (idx >= 531 && idx <= 550) return "kerja_aktivitas";
   if (idx >= 551 && idx <= 570) return "gerak_perubahan";
 
+  // N4 ekstra (orderIndex 571..600 -> genap 200 Kanji N4)
+  if (idx >= 571 && idx <= 578) return "sifat_angka";
+  if (idx >= 579 && idx <= 581) return "orang_tubuh";
+  if (idx >= 582 && idx <= 585) return "alam_waktu";
+  if (idx >= 586 && idx <= 587) return "tempat_arah";
+  if (idx >= 588 && idx <= 589) return "benda_budaya";
+  if (idx >= 590 && idx <= 595) return "belajar_ilmu";
+  if (idx >= 596 && idx <= 598) return "kerja_aktivitas";
+  if (idx >= 599 && idx <= 600) return "gerak_perubahan";
+
   return null;
 }
