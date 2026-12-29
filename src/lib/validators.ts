@@ -27,17 +27,19 @@ export const fsrsRatingSchema = z.union([
   z.literal(4),
 ]);
 
+export const characterNameSchema = z
+  .string()
+  .trim()
+  .min(2, "Nama karakter minimal 2 karakter.")
+  .max(20, "Nama karakter maksimal 20 karakter.")
+  .regex(
+    /^[a-zA-Z0-9 ]+$/,
+    "Nama karakter hanya boleh berisi huruf, angka, dan spasi.",
+  );
+
 export const createCharacterSchema = z
   .object({
-    name: z
-      .string()
-      .trim()
-      .min(2, "Nama karakter minimal 2 karakter.")
-      .max(20, "Nama karakter maksimal 20 karakter.")
-      .regex(
-        /^[a-zA-Z0-9 ]+$/,
-        "Nama karakter hanya boleh berisi huruf, angka, dan spasi.",
-      ),
+    name: characterNameSchema,
     gender: characterGenderSchema,
   })
   .strict();
@@ -76,9 +78,18 @@ export const submitAnswerSchema = z
 
 export const updateCharacterPreferencesSchema = z
   .object({
-    preferredStudyMode: studyModeSchema,
+    preferredStudyMode: studyModeSchema.optional(),
+    gender: characterGenderSchema.optional(),
+    name: characterNameSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (v) =>
+      v.preferredStudyMode !== undefined ||
+      v.gender !== undefined ||
+      v.name !== undefined,
+    { message: "Minimal satu perubahan karakter harus disertakan." },
+  );
 
 export const srsOverrideSchema = z
   .object({

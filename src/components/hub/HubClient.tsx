@@ -18,16 +18,18 @@ import {
   Sword,
   Swords,
   Trophy,
+  UserRoundPen,
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { Modal } from "@/components/ui/Modal";
 import type {
   Character,
+  CharacterGender,
   JlptLevel,
   StageProgress,
   StudyMode,
@@ -79,7 +81,19 @@ export function HubClient({
   );
   const [savingStudyMode, setSavingStudyMode] = useState(false);
 
-  const profile = CHARACTER_ASSETS[character.gender];
+  const [currentGender, setCurrentGender] = useState<CharacterGender>(
+    character.gender,
+  );
+  const [currentName, setCurrentName] = useState<string>(character.name);
+  const [editCharModalOpen, setEditCharModalOpen] = useState(false);
+  const [draftGender, setDraftGender] = useState<CharacterGender>(
+    character.gender,
+  );
+  const [draftName, setDraftName] = useState<string>(character.name);
+  const [isSavingChar, setIsSavingChar] = useState(false);
+  const [editCharError, setEditCharError] = useState<string | null>(null);
+
+  const profile = CHARACTER_ASSETS[currentGender];
   const expTarget = expToNextLevel(character.level);
   const expPercent = Math.min(
     100,
@@ -130,6 +144,61 @@ export function HubClient({
     } finally {
       isSubmittingRef.current = false;
       setSavingStudyMode(false);
+    }
+  }
+
+  async function handleSaveCharacter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isSubmittingRef.current) return;
+
+    const trimmed = draftName.trim();
+    if (trimmed.length < 2 || trimmed.length > 20) {
+      setEditCharError("Nama karakter harus antara 2 hingga 20 karakter.");
+      return;
+    }
+    if (!/^[a-zA-Z0-9 ]+$/.test(trimmed)) {
+      setEditCharError(
+        "Nama karakter hanya boleh berisi huruf, angka, dan spasi.",
+      );
+      return;
+    }
+
+    if (draftGender === currentGender && trimmed === currentName) {
+      setEditCharModalOpen(false);
+      return;
+    }
+
+    isSubmittingRef.current = true;
+    setIsSavingChar(true);
+    setEditCharError(null);
+
+    try {
+      const res = await fetch("/api/character", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gender: draftGender, name: trimmed }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+
+      if (!res.ok) {
+        setEditCharError(
+          json?.error?.message ?? "Gagal mengubah karakter. Silakan coba lagi.",
+        );
+        return;
+      }
+
+      setCurrentGender(draftGender);
+      setCurrentName(trimmed);
+      setEditCharModalOpen(false);
+      audioEngine.playSfx("buff");
+      router.refresh();
+    } catch {
+      setEditCharError("Koneksi terputus saat menyimpan perubahan karakter.");
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSavingChar(false);
     }
   }
 
@@ -218,7 +287,7 @@ export function HubClient({
           <div className="rounded-3xl border border-slate-800 bg-night-900/95 p-6 shadow-xl shadow-black/40 lg:col-span-7">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
               <CharacterAvatar
-                gender={character.gender}
+                gender={currentGender}
                 size="md"
                 className="h-28 w-28 shrink-0"
               />
@@ -227,17 +296,32 @@ export function HubClient({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h1 className="text-2xl font-bold text-slate-50">
-                      {character.name}
+                      {currentName}
                     </h1>
                     <p className="text-xs font-medium text-slate-400">
                       {profile.codeName} · {profile.title} (
                       {profile.genderLabel})
                     </p>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/15 px-3 py-1 text-xs font-bold text-gold-400">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Lv. {character.level}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/15 px-3 py-1 text-xs font-bold text-gold-400">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Lv. {character.level}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftGender(currentGender);
+                        setDraftName(currentName);
+                        setEditCharError(null);
+                        setEditCharModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-night-950 px-3 py-1 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-400"
+                    >
+                      <UserRoundPen className="h-3.5 w-3.5" />
+                      <span>Ubah Karakter</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* EXP Bar */}
@@ -722,6 +806,117 @@ export function HubClient({
           </a>
         </p>
       </footer>
+
+      <Modal
+        open={editCharModalOpen}
+        onClose={() => {
+          if (!isSavingChar) setEditCharModalOpen(false);
+        }}
+        title="Ubah Karakter & Gender"
+        description="Ganti karakter antara Kenji dan Yuki kapan saja. Level, EXP, HP, koin, perlengkapan, Dojo, dan seluruh checkpoint tetap aman."
+        dismissible={!isSavingChar}
+      >
+        <form onSubmit={handleSaveCharacter} className="space-y-4">
+          {editCharError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-sm text-rose-200"
+            >
+              {editCharError}
+            </div>
+          ) : null}
+
+          <fieldset>
+            <legend className="mb-2 text-xs font-semibold text-slate-300">
+              Pilih Karakter
+            </legend>
+            <div className="grid grid-cols-2 gap-3">
+              {(["male", "female"] as const).map((opt) => {
+                const optionProfile = CHARACTER_ASSETS[opt];
+                const active = draftGender === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setDraftGender(opt);
+                      audioEngine.playCharacterVoice(opt, "greeting");
+                    }}
+                    className={`flex flex-col rounded-2xl border p-3 text-left transition ${
+                      active
+                        ? "border-gold-400 bg-night-850 ring-2 ring-gold-400/30"
+                        : "border-slate-800 bg-night-950/70 hover:border-slate-700"
+                    }`}
+                  >
+                    <CharacterAvatar gender={opt} size="lg" className="h-40" />
+                    <div className="mt-2.5 flex items-center justify-between gap-1">
+                      <div>
+                        <p className="text-sm font-bold text-slate-50">
+                          {optionProfile.codeName}
+                        </p>
+                        <p className="text-[11px] text-gold-400">
+                          {optionProfile.genderLabel}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          active
+                            ? "bg-gold-500 text-night-950"
+                            : "bg-slate-800 text-slate-400"
+                        }`}
+                      >
+                        {active ? "Dipilih" : "Pilih"}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <div>
+            <label
+              htmlFor="edit-character-name"
+              className="mb-1.5 block text-xs font-semibold text-slate-300"
+            >
+              Nama Karakter
+            </label>
+            <input
+              id="edit-character-name"
+              name="name"
+              type="text"
+              required
+              minLength={2}
+              maxLength={20}
+              value={draftName}
+              onChange={(event) => setDraftName(event.target.value)}
+              className="w-full rounded-xl border border-slate-700/80 bg-night-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-gold-400 focus:outline-none"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">
+              2–20 karakter, huruf, angka, dan spasi saja.
+            </p>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-1">
+            <button
+              type="button"
+              disabled={isSavingChar}
+              onClick={() => setEditCharModalOpen(false)}
+              className="rounded-xl border border-slate-700 bg-night-850 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-500 disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={isSavingChar}
+              className="rounded-xl bg-crimson-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-crimson-500 disabled:opacity-60"
+            >
+              {isSavingChar ? "Menyimpan..." : "Simpan Perubahan"}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={logoutModalOpen}

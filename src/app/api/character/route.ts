@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { characters, db, JLPT_LEVELS, stageProgress } from "@/db";
+import type { CharacterGender, StudyMode } from "@/db/schema";
 import { apiError } from "@/lib/api-response";
 import { requireOwnedCharacter, requireSession } from "@/lib/auth-guard";
 import {
@@ -176,19 +177,33 @@ export async function PATCH(request: Request) {
     );
   }
 
+  const updates: {
+    preferredStudyMode?: StudyMode;
+    gender?: CharacterGender;
+    name?: string;
+    updatedAt: number;
+  } = { updatedAt: Date.now() };
+
+  if (parsed.data.preferredStudyMode !== undefined) {
+    updates.preferredStudyMode = parsed.data.preferredStudyMode;
+  }
+  if (parsed.data.gender !== undefined) {
+    updates.gender = parsed.data.gender;
+  }
+  if (parsed.data.name !== undefined) {
+    updates.name = parsed.data.name;
+  }
+
   const [updated] = await db
     .update(characters)
-    .set({
-      preferredStudyMode: parsed.data.preferredStudyMode,
-      updatedAt: Date.now(),
-    })
+    .set(updates)
     .where(eq(characters.id, auth.character.id))
     .returning();
 
   return NextResponse.json({
     character: updated ?? {
       ...auth.character,
-      preferredStudyMode: parsed.data.preferredStudyMode,
+      ...updates,
     },
   });
 }

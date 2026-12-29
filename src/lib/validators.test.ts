@@ -9,6 +9,7 @@ import {
   expToNextLevel,
   parseJlptLevelParam,
   submitAnswerSchema,
+  updateCharacterPreferencesSchema,
   updateDojoProgressSchema,
   useConsumableSchema,
 } from "./validators";
@@ -52,6 +53,50 @@ describe("createCharacterSchema", () => {
         name: "Yuki",
         gender: "female",
         coins: 999999,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("updateCharacterPreferencesSchema", () => {
+  test("menerima pembaruan gender, nama+gender, atau preferredStudyMode", () => {
+    expect(
+      updateCharacterPreferencesSchema.safeParse({ gender: "female" }).success,
+    ).toBe(true);
+    const nameAndGender = updateCharacterPreferencesSchema.safeParse({
+      name: "  Yuki 02  ",
+      gender: "female",
+    });
+    expect(nameAndGender.success).toBe(true);
+    if (nameAndGender.success) {
+      expect(nameAndGender.data.name).toBe("Yuki 02");
+      expect(nameAndGender.data.gender).toBe("female");
+    }
+    expect(
+      updateCharacterPreferencesSchema.safeParse({
+        preferredStudyMode: "jp_to_meaning",
+      }).success,
+    ).toBe(true);
+  });
+
+  test("menolak objek kosong, gender/nama ilegal, dan field cheat (.strict())", () => {
+    expect(updateCharacterPreferencesSchema.safeParse({}).success).toBe(false);
+    expect(
+      updateCharacterPreferencesSchema.safeParse({ gender: "other" }).success,
+    ).toBe(false);
+    expect(
+      updateCharacterPreferencesSchema.safeParse({ name: "A" }).success,
+    ).toBe(false);
+    expect(
+      updateCharacterPreferencesSchema.safeParse({ name: "Kenji<script>" })
+        .success,
+    ).toBe(false);
+    expect(
+      updateCharacterPreferencesSchema.safeParse({
+        gender: "male",
+        level: 99,
+        coins: 9999,
+        userId: "attacker",
       }).success,
     ).toBe(false);
   });
