@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { S3Client } from "bun";
 import { writeStaticAssetManifest } from "./generate-asset-manifest";
 import {
   collectProductionAssets,
@@ -51,34 +52,49 @@ function saveSyncCache(bucket: string, hashes: Record<string, string>): void {
   fs.writeFileSync(CACHE_PATH, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
 }
 
-function resolveWranglerBin(): string {
-  const localWin = path.join(
-    ROOT_DIR,
-    "mp-server",
-    "node_modules",
-    ".bin",
-    "wrangler.cmd",
-  );
-  const localPosix = path.join(
-    ROOT_DIR,
-    "mp-server",
-    "node_modules",
-    ".bin",
-    "wrangler",
-  );
-  if (process.platform === "win32" && fs.existsSync(localWin)) return localWin;
-  if (process.platform !== "win32" && fs.existsSync(localPosix)) {
-    return localPosix;
+function resolveWranglerCommand(): { bin: string; prefixArgs: string[] } {
+  const candidates =
+    process.platform === "win32"
+      ? [
+          path.join(
+            ROOT_DIR,
+            "mp-server",
+            "node_modules",
+            ".bin",
+            "wrangler.exe",
+          ),
+          path.join(
+            ROOT_DIR,
+            "mp-server",
+            "node_modules",
+            ".bin",
+            "wrangler.cmd",
+          ),
+          path.join(ROOT_DIR, "node_modules", ".bin", "wrangler.exe"),
+          path.join(ROOT_DIR, "node_modules", ".bin", "wrangler.cmd"),
+        ]
+      : [
+          path.join(ROOT_DIR, "mp-server", "node_modules", ".bin", "wrangler"),
+          path.join(ROOT_DIR, "node_modules", ".bin", "wrangler"),
+        ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return { bin: candidate, prefixArgs: [] };
+    }
   }
-  return process.platform === "win32" ? "wrangler.cmd" : "wrangler";
+  return {
+    bin: process.platform === "win32" ? "bunx.exe" : "bunx",
+    prefixArgs: ["wrangler"],
+  };
 }
 
 function runWrangler(args: string[]): { ok: boolean; stderr: string } {
-  const bin = resolveWranglerBin();
-  const proc = spawnSync(bin, args, {
+  const { bin, prefixArgs } = resolveWranglerCommand();
+  const proc = spawnSync(bin, [...prefixArgs, ...args], {
     cwd: ROOT_DIR,
     encoding: "utf8",
-    shell: process.platform === "win32",
+    shell: false,
   });
   if (proc.error) {
     return { ok: false, stderr: proc.error.message };
@@ -87,6 +103,123 @@ function runWrangler(args: string[]): { ok: boolean; stderr: string } {
     ok: proc.status === 0,
     stderr: (proc.stderr || proc.stdout || "").trim(),
   };
+}
+
+async function runWranglerAsync(
+  args: string[],
+): Promise<{ ok: boolean; stderr: string }> {
+  const { bin, prefixArgs } = resolveWranglerCommand();
+  try {
+    const proc = Bun.spawn([bin, ...prefixArgs, ...args], {
+      cwd: ROOT_DIR,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [exitCode, stdoutText, stderrText] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    return {
+      ok: exitCode === 0,
+      stderr: (stderrText || stdoutText).trim(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      stderr: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+interface S3Config {
+  accessKeyId: string;
+  secretAccessKey: string;
+  endpoint: string;
+}
+
+function resolveS3Config(bucket: string): S3Config | null {
+  const accessKeyId = (
+    process.env.R2_ACCESS_KEY_ID ??
+    process.env.S3_ACCESS_KEY_ID ??
+    ""
+  ).trim();
+  const secretAccessKey = (
+    process.env.R2_SECRET_ACCESS_KEY ??
+    process.env.S3_SECRET_ACCESS_KEY ??
+    ""
+  ).trim();
+  const rawEndpoint = (
+    process.env.R2_ENDPOINT ??
+    process.env.S3_ENDPOINT ??
+    (process.env.R2_ACCOUNT_ID
+      ? `https://${process.env.R2_ACCOUNT_ID.trim()}.r2.cloudflarestorage.com`
+      : "")
+  ).trim();
+
+  if (!accessKeyId || !secretAccessKey || !rawEndpoint) return null;
+
+  // Cloudflare dashboard menampilkan S3 API URL dengan akhiran `/<bucket>`.
+  // Pangkas akhiran tersebut agar path objek tidak menjadi `/<bucket>/<bucket>/...`.
+  const normalized = rawEndpoint
+    .replace(/\/+$/, "")
+    .replace(new RegExp(`/${bucket}$`), "");
+
+  return { accessKeyId, secretAccessKey, endpoint: normalized };
+}
+
+async function uploadPoolS3(
+  bucket: string,
+  s3Cfg: S3Config,
+  items: Array<{ asset: ProductionAssetFile; hash: string }>,
+  concurrency: number,
+  hashes: Record<string, string>,
+): Promise<{ uploaded: number; failed: string[] }> {
+  const client = new S3Client({
+    accessKeyId: s3Cfg.accessKeyId,
+    secretAccessKey: s3Cfg.secretAccessKey,
+    bucket,
+    endpoint: s3Cfg.endpoint,
+    region: "auto",
+  });
+
+  let cursor = 0;
+  let uploaded = 0;
+  const failed: string[] = [];
+
+  const worker = async () => {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      const entry = items[idx];
+      if (!entry) break;
+      const { asset, hash } = entry;
+      try {
+        await client.write(asset.relPath, Bun.file(asset.absPath), {
+          type: asset.contentType,
+          retry: 3,
+        });
+        uploaded += 1;
+        hashes[asset.relPath] = hash;
+        if (uploaded % 50 === 0 || uploaded === items.length) {
+          console.log(`  [${uploaded}/${items.length}] ${asset.relPath}`);
+          saveSyncCache(bucket, hashes);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        failed.push(`${asset.relPath}: ${msg}`);
+        console.error(`  [GAGAL] ${asset.relPath} -> ${msg}`);
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from(
+      { length: Math.min(concurrency, Math.max(1, items.length)) },
+      () => worker(),
+    ),
+  );
+  return { uploaded, failed };
 }
 
 async function uploadPool(
@@ -106,7 +239,7 @@ async function uploadPool(
       const entry = items[idx];
       if (!entry) break;
       const { asset, hash } = entry;
-      const res = runWrangler([
+      const res = await runWranglerAsync([
         "r2",
         "object",
         "put",
@@ -150,7 +283,7 @@ async function main() {
       "dry-run": { type: "boolean", default: false },
       force: { type: "boolean", default: false },
       "apply-cors": { type: "boolean", default: false },
-      concurrency: { type: "string", default: "6" },
+      concurrency: { type: "string" },
     },
   });
 
@@ -159,11 +292,13 @@ async function main() {
     process.env.R2_BUCKET_NAME ??
     "aruji-quest-assets"
   ).trim();
+  const s3Cfg = resolveS3Config(bucket);
   const dryRun = Boolean(values["dry-run"]);
   const force = Boolean(values.force);
+  const defaultConcurrency = s3Cfg ? 20 : 6;
   const concurrency = Math.max(
     1,
-    Math.min(12, Number(values.concurrency) || 6),
+    Math.min(32, Number(values.concurrency) || defaultConcurrency),
   );
 
   // Selalu sinkronkan manifest statis sebelum unggah ke R2
@@ -184,6 +319,9 @@ async function main() {
 
   console.log("Sinkronisasi Aset Produksi Aruji Quest -> Cloudflare R2");
   console.log(`  Bucket tujuan : ${bucket}`);
+  console.log(
+    `  Mode unggah   : ${s3Cfg ? `Bun S3Client paralel (${concurrency}x)` : `Wrangler CLI (${concurrency}x — isi R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT agar ~20x lebih cepat)`}`,
+  );
   console.log(`  Total aset    : ${assets.length} berkas (${totalMb} MB)`);
   console.log(`  Perlu unggah  : ${pending.length} berkas`);
   console.log(`  Cache-Control : ${CACHE_CONTROL}`);
@@ -199,7 +337,7 @@ async function main() {
       console.log(`  ... dan ${pending.length - 10} berkas lainnya.`);
     }
     console.log(
-      `\nLangkah berikutnya:\n  1. wrangler login\n  2. wrangler r2 bucket create ${bucket}\n  3. wrangler r2 bucket cors set ${bucket} --file deploy/r2/cors.json\n  4. bun run r2:sync -- --bucket ${bucket}`,
+      `\nLangkah berikutnya:\n  1. .\\mp-server\\node_modules\\.bin\\wrangler.exe login\n  2. .\\mp-server\\node_modules\\.bin\\wrangler.exe r2 bucket create ${bucket}\n  3. bun run r2:sync -- --bucket ${bucket} --apply-cors`,
     );
     return;
   }
@@ -214,6 +352,7 @@ async function main() {
       bucket,
       "--file",
       CORS_PATH,
+      "-y",
     ]);
     if (!corsRes.ok) {
       console.error(`Gagal menerapkan CORS: ${corsRes.stderr}`);
@@ -228,12 +367,17 @@ async function main() {
   }
 
   const nextHashes = { ...cachedHashes };
-  const { uploaded, failed } = await uploadPool(
-    bucket,
-    pending,
-    concurrency,
-    nextHashes,
-  );
+  process.once("SIGINT", () => {
+    saveSyncCache(bucket, nextHashes);
+    console.log(
+      "\nDihentikan. Progres yang sudah terunggah tersimpan di .r2-sync-cache.json.",
+    );
+    process.exit(130);
+  });
+
+  const { uploaded, failed } = s3Cfg
+    ? await uploadPoolS3(bucket, s3Cfg, pending, concurrency, nextHashes)
+    : await uploadPool(bucket, pending, concurrency, nextHashes);
   saveSyncCache(bucket, nextHashes);
 
   console.log(

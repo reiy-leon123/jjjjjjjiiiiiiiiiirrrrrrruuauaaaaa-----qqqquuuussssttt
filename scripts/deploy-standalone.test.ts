@@ -225,12 +225,16 @@ describe("konfigurasi standalone Windows/Linux & persiapan Cloudflare R2", () =>
     expect(nextCfg).toContain("ARUJI_BUILD_STANDALONE");
     expect(nextCfg).toContain('output: "standalone"');
 
-    const cors = JSON.parse(read("deploy/r2/cors.json")) as Array<{
-      AllowedMethods: string[];
-      AllowedOrigins: string[];
-    }>;
-    expect(Array.isArray(cors)).toBe(true);
-    expect(cors[0]?.AllowedMethods).toContain("GET");
-    expect(cors[0]?.AllowedMethods).toContain("HEAD");
+    const cors = JSON.parse(read("deploy/r2/cors.json")) as {
+      rules?: Array<{
+        allowed?: {
+          methods?: string[];
+          origins?: string[];
+        };
+      }>;
+    };
+    expect(Array.isArray(cors.rules)).toBe(true);
+    expect(cors.rules?.[0]?.allowed?.methods).toContain("GET");
+    expect(cors.rules?.[0]?.allowed?.methods).toContain("HEAD");
   });
 });

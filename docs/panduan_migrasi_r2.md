@@ -9,11 +9,12 @@ Dokumen ini menjelaskan cara memindahkan aset statis produksi Aruji Quest (`~20,
 ## Langkah 1 — Buat Bucket R2 di Cloudflare
 
 1. Masuk ke Dashboard Cloudflare → **R2 Object Storage** → **Create bucket** (misalnya `aruji-quest-assets`).
-2. Atau lewat Wrangler CLI:
-   ```bash
-   wrangler login
-   wrangler r2 bucket create aruji-quest-assets
+2. Atau lewat Wrangler CLI (sudah terpasang di `mp-server/`):
+   ```powershell
+   .\mp-server\node_modules\.bin\wrangler.exe login
+   .\mp-server\node_modules\.bin\wrangler.exe r2 bucket create aruji-quest-assets
    ```
+   *(Di Linux/Mac: `./mp-server/node_modules/.bin/wrangler ...`, atau gunakan `bunx wrangler ...`.)*
 
 ## Langkah 2 — Aktifkan Akses Publik & Domain
 
@@ -27,8 +28,8 @@ PixiJS v8 (WebGL/WebGPU) dan Howler.js membutuhkan header CORS agar tekstur spri
 
 1. Sesuaikan daftar domain aplikasi di [deploy/r2/cors.json](../deploy/r2/cors.json) (`AllowedOrigins`).
 2. Terapkan ke bucket:
-   ```bash
-   wrangler r2 bucket cors set aruji-quest-assets --file deploy/r2/cors.json
+   ```powershell
+   .\mp-server\node_modules\.bin\wrangler.exe r2 bucket cors set aruji-quest-assets --file deploy/r2/cors.json
    ```
    *(Atau tambahkan flag `--apply-cors` saat menjalankan `bun run r2:sync` pada Langkah 4.)*
 
