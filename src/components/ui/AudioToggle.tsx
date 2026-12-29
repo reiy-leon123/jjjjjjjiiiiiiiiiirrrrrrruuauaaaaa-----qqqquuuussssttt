@@ -1,6 +1,6 @@
 "use client";
 
-import { Volume2, VolumeX } from "lucide-react";
+import { Music, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type AudioPreferences, audioEngine } from "@/lib/audio";
 
@@ -11,6 +11,7 @@ interface AudioToggleProps {
 export function AudioToggle({ compact = false }: AudioToggleProps) {
   const [prefs, setPrefs] = useState<AudioPreferences>({
     muted: false,
+    bgmMuted: false,
     volume: 0.6,
   });
 
@@ -22,7 +23,7 @@ export function AudioToggle({ compact = false }: AudioToggleProps) {
   const volumePercent = Math.round(prefs.volume * 100);
 
   return (
-    <div className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-night-900/95 px-2.5 py-1.5">
+    <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-900/95 px-2.5 py-1.5">
       <button
         type="button"
         aria-label={isMuted ? "Aktifkan suara game" : "Bisukan suara game"}
@@ -41,6 +42,28 @@ export function AudioToggle({ compact = false }: AudioToggleProps) {
         ) : (
           <Volume2 className="h-4 w-4 text-emerald-400" />
         )}
+      </button>
+
+      <button
+        type="button"
+        title={prefs.bgmMuted ? "Musik latar nonaktif" : "Musik latar aktif"}
+        aria-label={
+          prefs.bgmMuted ? "Aktifkan musik latar" : "Bisukan musik latar"
+        }
+        aria-pressed={prefs.bgmMuted}
+        onClick={() => {
+          audioEngine.toggleBgmMute();
+          if (!isMuted) {
+            audioEngine.playSfx("click");
+          }
+        }}
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition hover:bg-night-850 ${
+          prefs.bgmMuted || isMuted
+            ? "text-slate-500 hover:text-slate-300"
+            : "text-gold-400 hover:text-gold-300"
+        }`}
+      >
+        <Music className="h-3.5 w-3.5" />
       </button>
 
       {!compact ? (

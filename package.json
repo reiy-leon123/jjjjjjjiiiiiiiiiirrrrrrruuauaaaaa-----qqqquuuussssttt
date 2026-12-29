@@ -17,6 +17,7 @@
     "assets:backgrounds": "bun scripts/build-backgrounds.ts",
     "assets:items": "bun scripts/build-items.ts",
     "assets:audio": "bun scripts/generate-dojo-audio.ts",
+    "assets:game-audio": "bun scripts/build-game-audio.ts",
     "audit:all": "bun scripts/audit-all.ts",
     "check:quick": "bun run lint && bun run typecheck && bun run test && bun run audit:all",
     "check": "bun run check:quick && bun run build"

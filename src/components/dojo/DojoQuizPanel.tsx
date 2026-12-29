@@ -57,6 +57,7 @@ export function DojoQuizPanel({
 }: DojoQuizPanelProps) {
   const isSubmittingRef = useRef(false);
   const autoSavedSessionRef = useRef(false);
+  const lastAnnouncedKeyRef = useRef<string | null>(null);
 
   const [category, setCategory] = useState<LessonCategory>("hiragana");
   const [kanjiLevel, setKanjiLevel] = useState<"ALL" | JlptLevel>("N5");
@@ -242,11 +243,37 @@ export function DojoQuizPanel({
     }
   }, [currentItem, finished, pickedOptionId]);
 
-  // Auto-save progres saat sesi selesai
+  // Putar announcer untuk soal non-listening (reading/meaning) tanpa mengganggu audio listening
+  useEffect(() => {
+    if (!currentItem || finished || currentItem.quizType === "listening") {
+      return;
+    }
+    const key = `${currentIndex}-${currentItem.lesson.id}`;
+    if (lastAnnouncedKeyRef.current === key) return;
+    lastAnnouncedKeyRef.current = key;
+
+    if (currentIndex === 0) {
+      audioEngine.playAnnouncer("quiz_start");
+    } else if (sessionItems && currentIndex === sessionItems.length - 1) {
+      audioEngine.playAnnouncer("quiz_last");
+    } else {
+      audioEngine.playAnnouncer("quiz_next");
+    }
+  }, [currentItem, currentIndex, finished, sessionItems]);
+
+  // Auto-save progres & putar audio hasil saat sesi selesai
   useEffect(() => {
     if (!finished || autoSavedSessionRef.current || records.length === 0)
       return;
     autoSavedSessionRef.current = true;
+    const correctCount = records.filter((r) => r.isCorrect).length;
+    const accuracy = Math.round((correctCount / records.length) * 100);
+    if (accuracy === 100) {
+      audioEngine.playSfx("victory");
+      audioEngine.playAnnouncer("quiz_perfect");
+    } else if (accuracy >= 70) {
+      audioEngine.playSfx("victory");
+    }
     void saveQuizResults(records, false);
   }, [finished, records, saveQuizResults]);
 
@@ -328,6 +355,7 @@ export function DojoQuizPanel({
     if (built.length === 0) return;
 
     autoSavedSessionRef.current = false;
+    lastAnnouncedKeyRef.current = null;
     setSessionItems(built);
     setCurrentIndex(0);
     setPickedOptionId(null);
@@ -410,18 +438,14 @@ export function DojoQuizPanel({
                   }}
                   className="w-full rounded-xl border border-slate-700 bg-night-900 px-3 py-2.5 text-sm text-slate-100 focus:border-gold-400/70 focus:outline-none"
                 >
-                  <option value="N5">N5 ({kanjiLevelCounts.N5} Kanji)</option>
-                  <option value="N4">N4 ({kanjiLevelCounts.N4} Kanji)</option>
+                  {JLPT_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {level} ({kanjiLevelCounts[level]} Kanji)
+                    </option>
+                  ))}
                   <option value="ALL">
                     Semua Level ({kanjiLevelCounts.ALL} Kanji)
                   </option>
-                  {JLPT_LEVELS.filter((l) => l !== "N5" && l !== "N4").map(
-                    (level) => (
-                      <option key={level} value={level}>
-                        {level} ({kanjiLevelCounts[level]} Kanji)
-                      </option>
-                    ),
-                  )}
                 </select>
               </label>
 

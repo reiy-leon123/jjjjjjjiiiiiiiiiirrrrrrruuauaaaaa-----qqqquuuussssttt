@@ -49,6 +49,9 @@ export function AdventureClient({
 }: AdventureClientProps) {
   const isSubmittingRef = useRef(false);
   const autoCheckpointFiredRef = useRef(false);
+  const sessionVoicePlayedRef = useRef<string | null>(null);
+  const lastEncounterSoundKeyRef = useRef<string | null>(null);
+  const audioTimersRef = useRef<number[]>([]);
 
   const phase = useGameStore((s) => s.phase);
   const isPaused = useGameStore((s) => s.isPaused);
@@ -146,9 +149,45 @@ export function AdventureClient({
     initSession,
   ]);
 
+  const scheduleAudio = useCallback((fn: () => void, delayMs: number) => {
+    const id = window.setTimeout(() => {
+      audioTimersRef.current = audioTimersRef.current.filter((t) => t !== id);
+      fn();
+    }, delayMs);
+    audioTimersRef.current.push(id);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of audioTimersRef.current) {
+        window.clearTimeout(timerId);
+      }
+      audioTimersRef.current = [];
+      audioEngine.stopAmbience();
+      audioEngine.stopSfx("time_warning");
+    };
+  }, []);
+
+  // Sinkronkan ambience zona & suara awal karakter per sesi stage
+  useEffect(() => {
+    audioEngine.playAmbience(jlptLevel);
+    const sessionKey = `${jlptLevel}-${initialStage.currentStage}-${initialStage.lastCheckpoint}`;
+    if (sessionVoicePlayedRef.current !== sessionKey) {
+      sessionVoicePlayedRef.current = sessionKey;
+      audioEngine.playCharacterVoice(character.gender, "start");
+    }
+  }, [
+    jlptLevel,
+    character.gender,
+    initialStage.currentStage,
+    initialStage.lastCheckpoint,
+  ]);
+
   // Sinkronkan BGM terhadap state petualangan aktif
   useEffect(() => {
-    if (
+    if (phase === "GAME_OVER" || phase === "STAGE_CLEAR") {
+      audioEngine.stopBgm();
+    } else if (
       currentMonster?.isBoss &&
       (phase === "ENCOUNTER" || phase === "COMBAT_TURN")
     ) {
@@ -159,6 +198,21 @@ export function AdventureClient({
       audioEngine.playBgm("explore");
     }
   }, [phase, currentMonster?.isBoss]);
+
+  // Putar SFX/voice saat monster atau Boss muncul
+  useEffect(() => {
+    if (phase !== "ENCOUNTER" || !currentMonster) return;
+    const key = `${encounterIndex}-${currentMonster.name}-${currentMonster.isBoss ? "boss" : "mob"}`;
+    if (lastEncounterSoundKeyRef.current === key) return;
+    lastEncounterSoundKeyRef.current = key;
+
+    if (currentMonster.isBoss) {
+      audioEngine.playSfx("boss_intro");
+      audioEngine.playCharacterVoice(character.gender, "boss");
+    } else {
+      audioEngine.playSfx("encounter");
+    }
+  }, [phase, currentMonster, encounterIndex, character.gender]);
 
   const fetchNextQuestion = useCallback(
     async (difficulty: "normal" | "shortcut" | "boss") => {
@@ -280,6 +334,7 @@ export function AdventureClient({
     isSubmittingRef.current = true;
     setSubmittingAnswer(true);
     setQuizError(null);
+    audioEngine.stopSfx("time_warning");
 
     try {
       const res = await fetch("/api/adventure/answer", {
@@ -333,33 +388,59 @@ export function AdventureClient({
       if (json.isCorrect) {
         if (shortcutMode) {
           audioEngine.playSfx("correct");
+          audioEngine.playSfx("jump");
+          audioEngine.playCharacterVoice(character.gender, "attack");
           triggerVisualCue({ kind: "player_jump", label: "LOMPAT +35%!" });
         } else {
           audioEngine.playSfx(json.isCritical ? "crit" : "attack");
+          audioEngine.playCharacterVoice(
+            character.gender,
+            json.isCritical ? "crit" : "attack",
+          );
           triggerVisualCue({
             kind: json.isCritical ? "player_crit" : "player_attack",
             value: json.damageDealt,
           });
           if (json.isBossDefeated) {
-            audioEngine.playSfx("victory");
-            window.setTimeout(() => {
+            scheduleAudio(() => {
+              audioEngine.playSfx("stage_clear");
+              audioEngine.playCharacterVoice(character.gender, "victory");
+              if ((json.coinsGained ?? 0) > 0) {
+                audioEngine.playSfx("coin");
+              }
               triggerVisualCue({ kind: "boss_defeat", label: "BOSS KALAH!" });
-            }, 260);
+            }, 320);
           } else if (json.monsterDefeated) {
-            window.setTimeout(() => {
+            scheduleAudio(() => {
+              audioEngine.playSfx("victory");
+              audioEngine.playSfx("sheath");
+              audioEngine.playCharacterVoice(character.gender, "victory");
+              if ((json.coinsGained ?? 0) > 0) {
+                audioEngine.playSfx("coin");
+              }
               triggerVisualCue({ kind: "monster_defeat", label: "KALAH!" });
-            }, 260);
+            }, 280);
           }
         }
         if (json.leveledUp) {
-          audioEngine.playSfx("levelup");
-          window.setTimeout(() => {
+          scheduleAudio(() => {
+            audioEngine.playSfx("levelup");
+            audioEngine.playAnnouncer("levelup");
             triggerVisualCue({ kind: "level_up", label: "LEVEL UP!" });
-          }, 420);
+          }, 520);
         }
       } else {
         audioEngine.playSfx("wrong");
-        audioEngine.playSfx("hurt");
+        audioEngine.playSfx(currentMonster?.isBoss ? "boss_atk" : "hurt");
+        if (json.isGameOver) {
+          audioEngine.playSfx("defeat");
+          audioEngine.playCharacterVoice(character.gender, "defeat");
+        } else if (json.damageTaken <= 4) {
+          audioEngine.playSfx("block");
+          audioEngine.playCharacterVoice(character.gender, "block");
+        } else {
+          audioEngine.playCharacterVoice(character.gender, "hurt");
+        }
         triggerVisualCue({ kind: "player_hurt", value: json.damageTaken });
       }
 
@@ -449,7 +530,8 @@ export function AdventureClient({
         json.updatedChallengeToken &&
         json.addedSeconds
       ) {
-        audioEngine.playSfx("correct");
+        audioEngine.playSfx("warp");
+        audioEngine.stopSfx("time_warning");
         applyTimeScroll(
           json.itemId,
           json.addedSeconds,
@@ -457,7 +539,7 @@ export function AdventureClient({
           remaining,
         );
       } else if (json.effect === "reveal_furigana" && json.furiganaHint) {
-        audioEngine.playSfx("click");
+        audioEngine.playSfx("buff");
         applyFuriganaHint(json.itemId, json.furiganaHint, remaining);
       }
     } catch {

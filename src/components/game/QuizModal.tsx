@@ -79,6 +79,7 @@ export function QuizModal({
   const isSubmittingRef = useRef(false);
   const startedAtRef = useRef(Date.now());
   const timedOutRef = useRef(false);
+  const warningPlayedRef = useRef(false);
   const onSubmitRef = useRef(onSubmitAnswer);
   const onContinueRef = useRef(onContinue);
 
@@ -99,10 +100,26 @@ export function QuizModal({
   useEffect(() => {
     startedAtRef.current = Date.now();
     timedOutRef.current = false;
+    warningPlayedRef.current = false;
     isSubmittingRef.current = false;
     setSelectedIndex(null);
     setRemainingMs(question.timeLimitSec * 1000);
   }, [question.timeLimitSec]);
+
+  useEffect(() => {
+    if (remainingMs > 5200 && warningPlayedRef.current) {
+      warningPlayedRef.current = false;
+    }
+  }, [remainingMs]);
+
+  useEffect(() => {
+    if (feedback) {
+      audioEngine.stopSfx("time_warning");
+    }
+    return () => {
+      audioEngine.stopSfx("time_warning");
+    };
+  }, [feedback]);
 
   useEffect(() => {
     if (feedback || submitting) return;
@@ -113,6 +130,15 @@ export function QuizModal({
       setRemainingMs(nextRemaining);
 
       if (
+        nextRemaining > 0 &&
+        nextRemaining <= 5000 &&
+        !warningPlayedRef.current
+      ) {
+        warningPlayedRef.current = true;
+        audioEngine.playSfx("time_warning");
+      }
+
+      if (
         nextRemaining <= 0 &&
         !timedOutRef.current &&
         !isSubmittingRef.current
@@ -120,6 +146,7 @@ export function QuizModal({
         timedOutRef.current = true;
         isSubmittingRef.current = true;
         window.clearInterval(interval);
+        audioEngine.stopSfx("time_warning");
         void onSubmitRef
           .current({
             selectedIndex: null,
@@ -488,7 +515,10 @@ export function QuizModal({
 
           <button
             type="button"
-            onClick={onContinue}
+            onClick={() => {
+              audioEngine.playSfx("click");
+              onContinue();
+            }}
             className="min-h-[44px] shrink-0 rounded-xl bg-gradient-to-r from-crimson-600 to-crimson-500 px-5 py-2.5 text-sm font-bold text-white transition hover:from-crimson-500 hover:to-rose-500"
           >
             {feedback.isGameOver

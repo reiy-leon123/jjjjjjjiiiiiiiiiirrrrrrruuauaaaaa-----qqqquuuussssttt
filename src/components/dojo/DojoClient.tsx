@@ -8,7 +8,7 @@ import {
   PenTool,
   Search,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { KANJI_THEMES, type KanjiThemeId } from "@/db/lessons/kanji-themes";
 import {
   JLPT_LEVELS,
@@ -16,6 +16,7 @@ import {
   type LessonCategory,
   type LessonStatus,
 } from "@/db/schema";
+import { audioEngine } from "@/lib/audio";
 import type { DojoLessonDTO, DojoProgressCounts } from "@/lib/dojo-service";
 import { DojoQuizPanel, type UpdatedLessonProgressItem } from "./DojoQuizPanel";
 import { LessonDetailModal } from "./LessonDetailModal";
@@ -61,6 +62,11 @@ export function DojoClient({
   initialSummary,
 }: DojoClientProps) {
   const isSubmittingRef = useRef(false);
+
+  useEffect(() => {
+    audioEngine.stopAmbience();
+    audioEngine.playBgm("dojo");
+  }, []);
 
   const [lessons, setLessons] = useState<DojoLessonDTO[]>(initialLessons);
   const [summary, setSummary] = useState<DojoProgressCounts>(initialSummary);

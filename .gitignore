@@ -83,3 +83,6 @@ public/items/potions/
 public/items/weapon/
 public/items/weapon-armor-dark-fantasy/
 public/items/generated/
+
+# Raw downloaded game audio packs (keep only optimized public/assets/audio/*.mp3)
+public/audio/raw/

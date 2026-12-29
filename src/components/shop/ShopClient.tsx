@@ -8,7 +8,7 @@ import {
   Sword,
 } from "lucide-react";
 import Image from "next/image";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ShopItemType } from "@/db/schema";
 import { COIN_ICON_ASSET, getShopItemIcon } from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
@@ -34,6 +34,11 @@ export function ShopClient({
   initialCatalog,
 }: ShopClientProps) {
   const isSubmittingRef = useRef(false);
+
+  useEffect(() => {
+    audioEngine.stopAmbience();
+    audioEngine.playBgm("hub");
+  }, []);
 
   const [catalog, setCatalog] = useState<ShopCatalogDTO>(initialCatalog);
   const [activeTab, setActiveTab] = useState<ShopItemType>("weapon");
@@ -71,7 +76,7 @@ export function ShopClient({
         });
         return;
       }
-      audioEngine.playSfx("correct");
+      audioEngine.playSfx("coin");
       setCatalog({
         coins: json.coins,
         bonuses: json.bonuses ?? catalog.bonuses,
@@ -114,7 +119,13 @@ export function ShopClient({
         });
         return;
       }
-      audioEngine.playSfx("click");
+      if (!equip) {
+        audioEngine.playSfx("cancel");
+      } else if (item.type === "weapon") {
+        audioEngine.playSfx("encounter");
+      } else {
+        audioEngine.playSfx("block");
+      }
       setCatalog({
         coins: json.coins ?? catalog.coins,
         bonuses: json.bonuses,

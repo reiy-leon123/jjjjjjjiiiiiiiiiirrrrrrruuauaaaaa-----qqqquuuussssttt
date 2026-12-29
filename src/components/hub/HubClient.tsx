@@ -21,12 +21,13 @@ import {
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { Modal } from "@/components/ui/Modal";
 import type { Character, JlptLevel, StageProgress } from "@/db/schema";
 import { CHARACTER_ASSETS, JLPT_ZONE_META } from "@/lib/assets";
+import { audioEngine } from "@/lib/audio";
 import { signOut } from "@/lib/auth-client";
 import type { DojoSummary } from "@/lib/character-service";
 import type { EquippedBonuses } from "@/lib/shop-service";
@@ -53,6 +54,11 @@ export function HubClient({
 }: HubClientProps) {
   const router = useRouter();
   const isSubmittingRef = useRef(false);
+
+  useEffect(() => {
+    audioEngine.stopAmbience();
+    audioEngine.playBgm("hub");
+  }, []);
 
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -576,6 +582,10 @@ export function HubClient({
           </div>
         </section>
       </main>
+
+      <footer className="mt-10 border-t border-slate-800/70 pt-4 text-center text-[11px] text-slate-500">
+        Audio: PeriTune (CC-BY 4.0) · MaouDamashii · Sound Effect Lab
+      </footer>
 
       <Modal
         open={logoutModalOpen}

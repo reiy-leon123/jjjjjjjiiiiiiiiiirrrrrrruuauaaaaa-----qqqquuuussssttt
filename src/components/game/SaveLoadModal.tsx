@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import type { JlptLevel } from "@/db/schema";
+import { audioEngine } from "@/lib/audio";
 
 export interface SaveSlotDTO {
   id: string;
@@ -55,6 +56,7 @@ export function SaveLoadModal({
 
   useEffect(() => {
     if (!open) return;
+    audioEngine.playAnnouncer("save_prompt");
     setSlotName(`Petualangan ${jlptLevel} CP ${checkpointNumber}`);
     setError(null);
     setNotice(null);
@@ -116,6 +118,7 @@ export function SaveLoadModal({
       }
 
       const saved = json.slot;
+      audioEngine.playAnnouncer("save_done");
       setManualSlots((prev) => {
         const filtered = prev.filter((s) => s.id !== saved.id);
         return [saved, ...filtered].slice(0, 3);
@@ -156,6 +159,7 @@ export function SaveLoadModal({
         return;
       }
 
+      audioEngine.playAnnouncer("load_done");
       onClose();
       if (json.jlptLevel === jlptLevel) {
         router.refresh();
@@ -189,6 +193,7 @@ export function SaveLoadModal({
         return;
       }
 
+      audioEngine.playSfx("cancel");
       setManualSlots((prev) => prev.filter((s) => s.id !== slotId));
       setNotice("Slot simpan manual telah dihapus.");
     } catch {

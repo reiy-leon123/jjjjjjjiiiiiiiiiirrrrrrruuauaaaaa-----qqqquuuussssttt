@@ -422,15 +422,7 @@ export const KANJI_JUKUGO_N5_AND_ADV: Record<
     { word: "会社", reading: "かいしゃ", meaning: "Perusahaan" },
   ],
 
-  // --- 6 Kanji Starter N3–N1 ---
-  "lesson-kanji-n3-kaku": [
-    { word: "確認", reading: "かくにん", meaning: "Konfirmasi" },
-    { word: "確かめる", reading: "たしかめる", meaning: "Memastikan kembali" },
-  ],
-  "lesson-kanji-n3-kai": [
-    { word: "解決", reading: "かいけつ", meaning: "Penyelesaian / Solusi" },
-    { word: "理解", reading: "りかい", meaning: "Pemahaman" },
-  ],
+  // --- 4 Kanji Starter N2–N1 ---
   "lesson-kanji-n2-ha": [
     { word: "把握", reading: "はあく", meaning: "Memahami secara menyeluruh" },
     { word: "把握する", reading: "はあくする", meaning: "Menguasai situasi" },

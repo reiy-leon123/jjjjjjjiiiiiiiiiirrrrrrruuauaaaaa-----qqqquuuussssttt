@@ -12,8 +12,9 @@ import {
   Search,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { JLPT_LEVELS, type JlptLevel } from "@/db/schema";
+import { audioEngine } from "@/lib/audio";
 import type { HistorySummaryResult } from "@/lib/history-service";
 import type { GrimoireGroup } from "@/lib/srs";
 import { SaveSlotsPanel } from "./SaveSlotsPanel";
@@ -85,6 +86,11 @@ export function HistoryClient({
   );
   const [jlptFilter, setJlptFilter] = useState<"ALL" | JlptLevel>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    audioEngine.stopAmbience();
+    audioEngine.playBgm("hub");
+  }, []);
 
   const filteredGrimoire = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

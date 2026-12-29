@@ -1,6 +1,7 @@
 import { Howl, Howler } from "howler";
 
-export type BgmTrack = "hub" | "explore" | "combat" | "boss";
+export type BgmTrack = "hub" | "dojo" | "explore" | "combat" | "boss";
+export type AmbienceZone = "n5" | "n4" | "n3" | "n2" | "n1";
 export type SfxName =
   | "attack"
   | "crit"
@@ -8,12 +9,50 @@ export type SfxName =
   | "correct"
   | "wrong"
   | "click"
+  | "cancel"
+  | "coin"
   | "levelup"
   | "heal"
-  | "victory";
+  | "victory"
+  | "stage_clear"
+  | "defeat"
+  | "encounter"
+  | "sheath"
+  | "block"
+  | "boss_intro"
+  | "monster_atk"
+  | "boss_atk"
+  | "buff"
+  | "warp"
+  | "jump"
+  | "time_warning";
+
+export type VoiceGender = "male" | "female";
+export type VoiceCue =
+  | "greeting"
+  | "start"
+  | "attack"
+  | "crit"
+  | "hurt"
+  | "block"
+  | "boss"
+  | "victory"
+  | "defeat"
+  | "danger";
+
+export type AnnouncerCue =
+  | "save_prompt"
+  | "save_done"
+  | "load_done"
+  | "levelup"
+  | "quiz_start"
+  | "quiz_next"
+  | "quiz_last"
+  | "quiz_perfect";
 
 export interface AudioPreferences {
   muted: boolean;
+  bgmMuted: boolean;
   volume: number;
 }
 
@@ -21,29 +60,206 @@ export interface SpeakOptions {
   rate?: number;
 }
 
+/** Seluruh 74 nama dasar berkas audio hasil optimasi `bun run assets:game-audio` */
+export const GAME_AUDIO_EXPECTED_TRACKS: readonly string[] = [
+  // 5 BGM
+  "bgm-hub",
+  "bgm-dojo",
+  "bgm-explore",
+  "bgm-combat",
+  "bgm-boss",
+  // 5 Ambience
+  "amb-n5",
+  "amb-n4",
+  "amb-n3",
+  "amb-n2",
+  "amb-n1",
+  // 22 Short SFX
+  "sfx-attack1",
+  "sfx-attack2",
+  "sfx-attack3",
+  "sfx-crit",
+  "sfx-encounter",
+  "sfx-sheath",
+  "sfx-hurt1",
+  "sfx-hurt2",
+  "sfx-block",
+  "sfx-boss-intro",
+  "sfx-monster-atk",
+  "sfx-boss-atk",
+  "sfx-heal",
+  "sfx-buff",
+  "sfx-warp",
+  "sfx-jump",
+  "sfx-click",
+  "sfx-cancel",
+  "sfx-coin",
+  "sfx-correct",
+  "sfx-wrong",
+  "sfx-time-warning",
+  // 4 Jingles
+  "sfx-victory",
+  "sfx-stage-clear",
+  "sfx-defeat",
+  "sfx-levelup",
+  // 14 Male (Kenji) voices
+  "voice-male-greeting",
+  "voice-male-start",
+  "voice-male-attack1",
+  "voice-male-attack2",
+  "voice-male-attack3",
+  "voice-male-crit1",
+  "voice-male-crit2",
+  "voice-male-hurt1",
+  "voice-male-hurt2",
+  "voice-male-defeat",
+  "voice-male-block",
+  "voice-male-boss",
+  "voice-male-victory1",
+  "voice-male-victory2",
+  // 16 Female (Yuki) voices
+  "voice-female-greeting",
+  "voice-female-start",
+  "voice-female-attack1",
+  "voice-female-attack2",
+  "voice-female-attack3",
+  "voice-female-attack4",
+  "voice-female-crit1",
+  "voice-female-crit2",
+  "voice-female-hurt1",
+  "voice-female-hurt2",
+  "voice-female-block",
+  "voice-female-boss",
+  "voice-female-danger",
+  "voice-female-victory1",
+  "voice-female-victory2",
+  "voice-female-defeat",
+  // 8 Announcer voices
+  "announcer-save-prompt",
+  "announcer-save-done",
+  "announcer-load-done",
+  "announcer-levelup",
+  "announcer-quiz-start",
+  "announcer-quiz-next",
+  "announcer-quiz-last",
+  "announcer-quiz-perfect",
+];
+
 const STORAGE_KEY = "aruji-quest-audio-v1";
-const DEFAULT_PREFS: AudioPreferences = { muted: false, volume: 0.6 };
+const DEFAULT_PREFS: AudioPreferences = {
+  muted: false,
+  bgmMuted: false,
+  volume: 0.6,
+};
+
+const BGM_VOLUME_SCALE = 0.42;
+const AMBIENCE_VOLUME_SCALE = 0.22;
+const BGM_DUCK_FACTOR = 0.35;
+const AMBIENCE_DUCK_FACTOR = 0.4;
 
 const BGM_BASE_NAMES: Record<BgmTrack, string> = {
   hub: "bgm-hub",
+  dojo: "bgm-dojo",
   explore: "bgm-explore",
   combat: "bgm-combat",
   boss: "bgm-boss",
 };
 
-const SFX_BASE_NAMES: Record<SfxName, string> = {
-  attack: "sfx-attack",
-  crit: "sfx-crit",
-  hurt: "sfx-hurt",
-  correct: "sfx-correct",
-  wrong: "sfx-wrong",
-  click: "sfx-click",
-  levelup: "sfx-levelup",
-  heal: "sfx-heal",
-  victory: "sfx-victory",
+const AMBIENCE_ZONES = new Set<AmbienceZone>(["n5", "n4", "n3", "n2", "n1"]);
+
+const SFX_VARIANTS: Record<SfxName, readonly string[]> = {
+  attack: ["sfx-attack1", "sfx-attack2", "sfx-attack3", "sfx-attack"],
+  crit: ["sfx-crit"],
+  hurt: ["sfx-hurt1", "sfx-hurt2", "sfx-hurt"],
+  correct: ["sfx-correct"],
+  wrong: ["sfx-wrong"],
+  click: ["sfx-click"],
+  cancel: ["sfx-cancel"],
+  coin: ["sfx-coin"],
+  levelup: ["sfx-levelup"],
+  heal: ["sfx-heal"],
+  victory: ["sfx-victory"],
+  stage_clear: ["sfx-stage-clear"],
+  defeat: ["sfx-defeat"],
+  encounter: ["sfx-encounter"],
+  sheath: ["sfx-sheath"],
+  block: ["sfx-block"],
+  boss_intro: ["sfx-boss-intro"],
+  monster_atk: ["sfx-monster-atk"],
+  boss_atk: ["sfx-boss-atk"],
+  buff: ["sfx-buff"],
+  warp: ["sfx-warp"],
+  jump: ["sfx-jump"],
+  time_warning: ["sfx-time-warning"],
+};
+
+const VOICE_VARIANTS: Record<
+  VoiceGender,
+  Record<VoiceCue, readonly string[]>
+> = {
+  male: {
+    greeting: ["voice-male-greeting"],
+    start: ["voice-male-start"],
+    attack: ["voice-male-attack1", "voice-male-attack2", "voice-male-attack3"],
+    crit: ["voice-male-crit1", "voice-male-crit2"],
+    hurt: ["voice-male-hurt1", "voice-male-hurt2"],
+    block: ["voice-male-block"],
+    boss: ["voice-male-boss"],
+    victory: ["voice-male-victory1", "voice-male-victory2"],
+    defeat: ["voice-male-defeat"],
+    danger: [],
+  },
+  female: {
+    greeting: ["voice-female-greeting"],
+    start: ["voice-female-start"],
+    attack: [
+      "voice-female-attack1",
+      "voice-female-attack2",
+      "voice-female-attack3",
+      "voice-female-attack4",
+    ],
+    crit: ["voice-female-crit1", "voice-female-crit2"],
+    hurt: ["voice-female-hurt1", "voice-female-hurt2"],
+    block: ["voice-female-block"],
+    boss: ["voice-female-boss"],
+    victory: ["voice-female-victory1", "voice-female-victory2"],
+    defeat: ["voice-female-defeat"],
+    danger: ["voice-female-danger"],
+  },
+};
+
+const ANNOUNCER_BASE_NAMES: Record<AnnouncerCue, string> = {
+  save_prompt: "announcer-save-prompt",
+  save_done: "announcer-save-done",
+  load_done: "announcer-load-done",
+  levelup: "announcer-levelup",
+  quiz_start: "announcer-quiz-start",
+  quiz_next: "announcer-quiz-next",
+  quiz_last: "announcer-quiz-last",
+  quiz_perfect: "announcer-quiz-perfect",
 };
 
 const JAPANESE_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff]/;
+
+export function normalizeAmbienceZone(zone: string): AmbienceZone | null {
+  const lower = zone.trim().toLowerCase() as AmbienceZone;
+  return AMBIENCE_ZONES.has(lower) ? lower : null;
+}
+
+export function resolveSfxVariantBaseNames(name: SfxName): readonly string[] {
+  return SFX_VARIANTS[name];
+}
+
+export function resolveVoiceVariantBaseNames(
+  gender: VoiceGender,
+  cue: VoiceCue,
+): readonly string[] {
+  return VOICE_VARIANTS[gender][cue];
+}
+
+export function resolveAnnouncerBaseName(cue: AnnouncerCue): string {
+  return ANNOUNCER_BASE_NAMES[cue];
+}
 
 export function extractSpeakableJapanese(raw: string): string {
   const cleaned = raw
@@ -74,11 +290,25 @@ class ArujiAudioEngine {
   private availableTracks = new Map<string, string>();
   private failedUrls = new Set<string>();
   private sfxCache = new Map<string, Howl>();
+  private voiceCache = new Map<string, Howl>();
   private speechCache = new Map<string, Howl>();
+  private lastPickedIndex = new Map<string, number>();
+
   private activeSpeechHowl: Howl | null = null;
+  private activeVoiceHowl: Howl | null = null;
+
   private bgmHowl: Howl | null = null;
   private activeBgmTrack: BgmTrack | null = null;
   private activeBgmUrl: string | null = null;
+
+  private ambienceHowl: Howl | null = null;
+  private activeAmbienceZone: AmbienceZone | null = null;
+  private activeAmbienceUrl: string | null = null;
+
+  private duckActive = false;
+  private duckTimer: number | null = null;
+  private autoplayUnlockBound = false;
+
   private synthCtx: AudioContext | null = null;
   private synthBgmTimer: number | null = null;
   private synthStep = 0;
@@ -92,6 +322,8 @@ class ArujiAudioEngine {
       const parsed = JSON.parse(raw) as Partial<AudioPreferences>;
       this.prefs = {
         muted: typeof parsed.muted === "boolean" ? parsed.muted : false,
+        bgmMuted:
+          typeof parsed.bgmMuted === "boolean" ? parsed.bgmMuted : false,
         volume:
           typeof parsed.volume === "number" && Number.isFinite(parsed.volume)
             ? Math.max(0, Math.min(1, parsed.volume))
@@ -119,6 +351,64 @@ class ArujiAudioEngine {
     }
   }
 
+  private getBgmTargetVolume(): number {
+    const base = this.prefs.volume * BGM_VOLUME_SCALE;
+    return this.duckActive ? base * BGM_DUCK_FACTOR : base;
+  }
+
+  private getAmbienceTargetVolume(): number {
+    const base = this.prefs.volume * AMBIENCE_VOLUME_SCALE;
+    return this.duckActive ? base * AMBIENCE_DUCK_FACTOR : base;
+  }
+
+  private syncBackgroundVolumes(): void {
+    if (this.bgmHowl) {
+      this.bgmHowl.volume(this.getBgmTargetVolume());
+    }
+    if (this.ambienceHowl) {
+      this.ambienceHowl.volume(this.getAmbienceTargetVolume());
+    }
+  }
+
+  private applyDuck(active: boolean, safetyMs = 3500): void {
+    if (typeof window === "undefined") return;
+    if (this.duckTimer !== null) {
+      window.clearTimeout(this.duckTimer);
+      this.duckTimer = null;
+    }
+    this.duckActive = active;
+    this.syncBackgroundVolumes();
+
+    if (active) {
+      this.duckTimer = window.setTimeout(() => {
+        this.duckTimer = null;
+        this.duckActive = false;
+        this.syncBackgroundVolumes();
+      }, safetyMs);
+    }
+  }
+
+  private bindAutoplayUnlock(): void {
+    if (typeof window === "undefined" || this.autoplayUnlockBound) return;
+    this.autoplayUnlockBound = true;
+
+    const unlock = () => {
+      this.autoplayUnlockBound = false;
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      if (this.prefs.muted || this.prefs.bgmMuted) return;
+      if (this.bgmHowl && !this.bgmHowl.playing()) {
+        this.bgmHowl.play();
+      }
+      if (this.ambienceHowl && !this.ambienceHowl.playing()) {
+        this.ambienceHowl.play();
+      }
+    };
+
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+  }
+
   public getPreferences(): AudioPreferences {
     this.ensurePrefsLoaded();
     return this.prefs;
@@ -141,6 +431,18 @@ class ArujiAudioEngine {
         this.availableTracks.set(base, `/assets/audio/${name}`);
       }
     }
+
+    // Upgrade otomatis bila BGM atau Ambience dimulai sebelum track terdaftar
+    if (this.activeBgmTrack && !this.bgmHowl) {
+      const track = this.activeBgmTrack;
+      this.activeBgmTrack = null;
+      this.playBgm(track);
+    }
+    if (this.activeAmbienceZone && !this.ambienceHowl) {
+      const zone = this.activeAmbienceZone;
+      this.activeAmbienceZone = null;
+      this.playAmbience(zone);
+    }
   }
 
   public setMuted(muted: boolean): void {
@@ -151,8 +453,19 @@ class ArujiAudioEngine {
     }
     if (muted) {
       this.stopSynthBgm();
-    } else if (this.activeBgmTrack && !this.bgmHowl) {
-      this.startSynthBgm(this.activeBgmTrack);
+      this.bgmHowl?.pause();
+      this.ambienceHowl?.pause();
+    } else if (!this.prefs.bgmMuted) {
+      if (this.activeBgmTrack) {
+        if (this.bgmHowl) {
+          if (!this.bgmHowl.playing()) this.bgmHowl.play();
+        } else {
+          this.startSynthBgm(this.activeBgmTrack);
+        }
+      }
+      if (this.ambienceHowl && !this.ambienceHowl.playing()) {
+        this.ambienceHowl.play();
+      }
     }
     this.persistPrefs();
     this.emit();
@@ -163,10 +476,39 @@ class ArujiAudioEngine {
     this.setMuted(!this.prefs.muted);
   }
 
+  public setBgmMuted(bgmMuted: boolean): void {
+    this.ensurePrefsLoaded();
+    this.prefs = { ...this.prefs, bgmMuted };
+    if (bgmMuted) {
+      this.stopSynthBgm();
+      this.bgmHowl?.pause();
+      this.ambienceHowl?.pause();
+    } else if (!this.prefs.muted) {
+      if (this.activeBgmTrack) {
+        if (this.bgmHowl) {
+          if (!this.bgmHowl.playing()) this.bgmHowl.play();
+        } else {
+          this.startSynthBgm(this.activeBgmTrack);
+        }
+      }
+      if (this.ambienceHowl && !this.ambienceHowl.playing()) {
+        this.ambienceHowl.play();
+      }
+    }
+    this.persistPrefs();
+    this.emit();
+  }
+
+  public toggleBgmMute(): void {
+    this.ensurePrefsLoaded();
+    this.setBgmMuted(!this.prefs.bgmMuted);
+  }
+
   public setVolume(volume: number): void {
     this.ensurePrefsLoaded();
     const clamped = Math.max(0, Math.min(1, volume));
     this.prefs = {
+      ...this.prefs,
       muted: clamped === 0 ? true : this.prefs.muted,
       volume: clamped,
     };
@@ -174,9 +516,7 @@ class ArujiAudioEngine {
       Howler.volume(clamped);
       Howler.mute(this.prefs.muted);
     }
-    if (this.bgmHowl) {
-      this.bgmHowl.volume(clamped * 0.45);
-    }
+    this.syncBackgroundVolumes();
     this.persistPrefs();
     this.emit();
   }
@@ -237,15 +577,34 @@ class ArujiAudioEngine {
       case "click":
         this.playTone(620, 0.06, "triangle", 0.14);
         break;
+      case "cancel":
+        this.playTone(420, 0.08, "triangle", 0.12, 0, 280);
+        break;
+      case "coin":
+        this.playTone(987.77, 0.08, "sine", 0.14, 0);
+        this.playTone(1318.51, 0.18, "sine", 0.14, 0.07);
+        break;
       case "attack":
+      case "encounter":
         this.playTone(420, 0.14, "sawtooth", 0.12, 0, 120);
+        break;
+      case "sheath":
+        this.playTone(900, 0.12, "triangle", 0.1, 0, 320);
         break;
       case "crit":
         this.playTone(587.33, 0.18, "sawtooth", 0.16, 0, 220);
         this.playTone(880, 0.22, "triangle", 0.15, 0.04, 1174.66);
         break;
       case "hurt":
+      case "monster_atk":
         this.playTone(150, 0.22, "square", 0.15, 0, 58);
+        break;
+      case "boss_atk":
+      case "boss_intro":
+        this.playTone(110, 0.36, "sawtooth", 0.18, 0, 48);
+        break;
+      case "block":
+        this.playTone(320, 0.1, "square", 0.12, 0, 180);
         break;
       case "correct":
         this.playTone(523.25, 0.14, "triangle", 0.16, 0);
@@ -256,9 +615,19 @@ class ArujiAudioEngine {
         this.playTone(210, 0.24, "sawtooth", 0.11, 0.12);
         break;
       case "heal":
+      case "buff":
         this.playTone(440, 0.15, "sine", 0.14, 0);
         this.playTone(554.37, 0.15, "sine", 0.14, 0.08);
         this.playTone(659.25, 0.22, "sine", 0.15, 0.16);
+        break;
+      case "warp":
+        this.playTone(300, 0.24, "sine", 0.14, 0, 920);
+        break;
+      case "jump":
+        this.playTone(240, 0.1, "triangle", 0.14, 0, 520);
+        break;
+      case "time_warning":
+        this.playTone(880, 0.08, "square", 0.09, 0);
         break;
       case "levelup":
         this.playTone(523.25, 0.14, "triangle", 0.18, 0);
@@ -267,10 +636,16 @@ class ArujiAudioEngine {
         this.playTone(1046.5, 0.36, "triangle", 0.2, 0.3);
         break;
       case "victory":
+      case "stage_clear":
         this.playTone(392, 0.16, "triangle", 0.16, 0);
         this.playTone(523.25, 0.16, "triangle", 0.16, 0.12);
         this.playTone(659.25, 0.18, "triangle", 0.18, 0.24);
         this.playTone(783.99, 0.42, "triangle", 0.2, 0.36);
+        break;
+      case "defeat":
+        this.playTone(329.63, 0.24, "triangle", 0.16, 0);
+        this.playTone(293.66, 0.24, "triangle", 0.15, 0.22);
+        this.playTone(261.63, 0.45, "triangle", 0.16, 0.44);
         break;
     }
   }
@@ -285,12 +660,15 @@ class ArujiAudioEngine {
   private startSynthBgm(track: BgmTrack): void {
     if (typeof window === "undefined") return;
     this.stopSynthBgm();
-    if (this.prefs.muted || this.prefs.volume <= 0) return;
+    if (this.prefs.muted || this.prefs.bgmMuted || this.prefs.volume <= 0) {
+      return;
+    }
 
-    // Tangga nada pentatonik Jepang (In / Hirajoshi) agar nuansa tetap lembut
+    // Tangga nada pentatonik Jepang (In / Hirajoshi) sebagai fallback bila MP3 belum tersedia
     const sequences: Record<BgmTrack, { notes: number[]; intervalMs: number }> =
       {
         hub: { notes: [293.66, 329.63, 440, 392, 329.63], intervalMs: 920 },
+        dojo: { notes: [261.63, 293.66, 392, 329.63], intervalMs: 1100 },
         explore: { notes: [293.66, 392, 440, 523.25, 440], intervalMs: 560 },
         combat: { notes: [220, 261.63, 329.63, 293.66], intervalMs: 420 },
         boss: { notes: [196, 207.65, 293.66, 261.63], intervalMs: 320 },
@@ -300,17 +678,43 @@ class ArujiAudioEngine {
     this.synthStep = 0;
 
     this.synthBgmTimer = window.setInterval(() => {
-      if (this.prefs.muted || this.prefs.volume <= 0) return;
+      if (this.prefs.muted || this.prefs.bgmMuted || this.prefs.volume <= 0) {
+        return;
+      }
       if (this.synthCtx?.state !== "running") return;
       const freq = config.notes[this.synthStep % config.notes.length] ?? 293.66;
       this.synthStep += 1;
+      const baseGain = track === "hub" || track === "dojo" ? 0.032 : 0.042;
       this.playTone(
         freq,
         Math.min(0.45, config.intervalMs / 1200),
         track === "boss" ? "triangle" : "sine",
-        track === "hub" ? 0.035 : 0.045,
+        this.duckActive ? baseGain * BGM_DUCK_FACTOR : baseGain,
       );
     }, config.intervalMs);
+  }
+
+  private pickAvailableVariantUrl(
+    key: string,
+    candidates: readonly string[],
+  ): string | null {
+    const validUrls: string[] = [];
+    for (const base of candidates) {
+      const url = this.availableTracks.get(base);
+      if (url && !this.failedUrls.has(url)) {
+        validUrls.push(url);
+      }
+    }
+    if (validUrls.length === 0) return null;
+    if (validUrls.length === 1) return validUrls[0] ?? null;
+
+    const prevIdx = this.lastPickedIndex.get(key) ?? -1;
+    let nextIdx = Math.floor(Math.random() * validUrls.length);
+    if (nextIdx === prevIdx) {
+      nextIdx = (nextIdx + 1) % validUrls.length;
+    }
+    this.lastPickedIndex.set(key, nextIdx);
+    return validUrls[nextIdx] ?? validUrls[0] ?? null;
   }
 
   public playBgm(track: BgmTrack): void {
@@ -329,7 +733,7 @@ class ArujiAudioEngine {
       this.bgmHowl = new Howl({
         src: [url],
         loop: true,
-        volume: this.prefs.volume * 0.45,
+        volume: this.getBgmTargetVolume(),
         onloaderror: () => {
           this.failedUrls.add(url);
           this.bgmHowl = null;
@@ -338,8 +742,11 @@ class ArujiAudioEngine {
             this.startSynthBgm(track);
           }
         },
+        onplayerror: () => {
+          this.bindAutoplayUnlock();
+        },
       });
-      if (!this.prefs.muted) {
+      if (!this.prefs.muted && !this.prefs.bgmMuted) {
         this.bgmHowl.play();
       }
       return;
@@ -361,18 +768,69 @@ class ArujiAudioEngine {
     this.stopSynthBgm();
   }
 
+  public playAmbience(zone: string): void {
+    this.ensurePrefsLoaded();
+    if (typeof window === "undefined") return;
+    const normalized = normalizeAmbienceZone(zone);
+    if (!normalized) {
+      this.stopAmbience();
+      return;
+    }
+    if (this.activeAmbienceZone === normalized) return;
+    this.activeAmbienceZone = normalized;
+
+    const url = this.availableTracks.get(`amb-${normalized}`) ?? null;
+    if (!url || this.failedUrls.has(url)) {
+      this.ambienceHowl?.stop();
+      this.ambienceHowl?.unload();
+      this.ambienceHowl = null;
+      this.activeAmbienceUrl = null;
+      return;
+    }
+
+    if (this.activeAmbienceUrl === url && this.ambienceHowl) return;
+    this.ambienceHowl?.stop();
+    this.ambienceHowl?.unload();
+    this.activeAmbienceUrl = url;
+    this.ambienceHowl = new Howl({
+      src: [url],
+      loop: true,
+      volume: this.getAmbienceTargetVolume(),
+      onloaderror: () => {
+        this.failedUrls.add(url);
+        this.ambienceHowl = null;
+        this.activeAmbienceUrl = null;
+      },
+      onplayerror: () => {
+        this.bindAutoplayUnlock();
+      },
+    });
+    if (!this.prefs.muted && !this.prefs.bgmMuted) {
+      this.ambienceHowl.play();
+    }
+  }
+
+  public stopAmbience(): void {
+    this.activeAmbienceZone = null;
+    this.activeAmbienceUrl = null;
+    this.ambienceHowl?.stop();
+    this.ambienceHowl?.unload();
+    this.ambienceHowl = null;
+  }
+
   public playSfx(name: SfxName): void {
     this.ensurePrefsLoaded();
     if (typeof window === "undefined") return;
     if (this.prefs.muted || this.prefs.volume <= 0) return;
 
-    const url = this.availableTracks.get(SFX_BASE_NAMES[name]);
-    if (url && !this.failedUrls.has(url)) {
+    const candidates = resolveSfxVariantBaseNames(name);
+    const url = this.pickAvailableVariantUrl(`sfx:${name}`, candidates);
+    if (url) {
       let howl = this.sfxCache.get(url);
       if (!howl) {
         howl = new Howl({
           src: [url],
-          volume: this.prefs.volume * 0.75,
+          volume: this.prefs.volume * 0.78,
           onloaderror: () => {
             this.failedUrls.add(url);
             this.playSynthSfx(name);
@@ -380,13 +838,98 @@ class ArujiAudioEngine {
         });
         this.sfxCache.set(url, howl);
       } else {
-        howl.volume(this.prefs.volume * 0.75);
+        howl.volume(this.prefs.volume * 0.78);
+      }
+      if (name === "attack" || name === "hurt") {
+        howl.rate(0.97 + Math.random() * 0.06);
+      } else {
+        howl.rate(1);
       }
       howl.play();
       return;
     }
 
     this.playSynthSfx(name);
+  }
+
+  public stopSfx(name: SfxName): void {
+    const candidates = resolveSfxVariantBaseNames(name);
+    for (const base of candidates) {
+      const url = this.availableTracks.get(base);
+      if (!url) continue;
+      const howl = this.sfxCache.get(url);
+      if (howl) {
+        howl.stop();
+      }
+    }
+  }
+
+  private stopActiveVoice(): void {
+    if (this.activeVoiceHowl) {
+      this.activeVoiceHowl.stop();
+      this.activeVoiceHowl = null;
+    }
+  }
+
+  private playVoiceUrl(url: string): void {
+    this.stopActiveVoice();
+    let howl = this.voiceCache.get(url);
+    const targetVolume = Math.min(1, this.prefs.volume * 0.9);
+    const releaseDuck = () => {
+      if (this.activeVoiceHowl === howl) {
+        this.activeVoiceHowl = null;
+        this.applyDuck(false);
+      }
+    };
+
+    if (!howl) {
+      howl = new Howl({
+        src: [url],
+        volume: targetVolume,
+        onend: releaseDuck,
+        onstop: releaseDuck,
+        onloaderror: () => {
+          this.failedUrls.add(url);
+          this.voiceCache.delete(url);
+          releaseDuck();
+        },
+        onplayerror: () => {
+          releaseDuck();
+        },
+      });
+      this.voiceCache.set(url, howl);
+    } else {
+      howl.volume(targetVolume);
+    }
+
+    this.activeVoiceHowl = howl;
+    this.applyDuck(true, 3200);
+    howl.play();
+  }
+
+  public playCharacterVoice(gender: VoiceGender, cue: VoiceCue): void {
+    this.ensurePrefsLoaded();
+    if (typeof window === "undefined") return;
+    if (this.prefs.muted || this.prefs.volume <= 0) return;
+
+    const candidates = resolveVoiceVariantBaseNames(gender, cue);
+    const url = this.pickAvailableVariantUrl(
+      `voice:${gender}:${cue}`,
+      candidates,
+    );
+    if (!url) return;
+    this.playVoiceUrl(url);
+  }
+
+  public playAnnouncer(cue: AnnouncerCue): void {
+    this.ensurePrefsLoaded();
+    if (typeof window === "undefined") return;
+    if (this.prefs.muted || this.prefs.volume <= 0) return;
+
+    const base = resolveAnnouncerBaseName(cue);
+    const url = this.availableTracks.get(base);
+    if (!url || this.failedUrls.has(url)) return;
+    this.playVoiceUrl(url);
   }
 
   private stopActiveSpeech(): void {
@@ -418,9 +961,12 @@ class ArujiAudioEngine {
           .getVoices()
           .find((v) => v.lang.toLowerCase().startsWith("ja"));
         if (jaVoice) utterance.voice = jaVoice;
+        this.applyDuck(true, 4500);
+        utterance.onend = () => this.applyDuck(false);
+        utterance.onerror = () => this.applyDuck(false);
         synth.speak(utterance);
       } catch {
-        // Abaikan bila perangkat tidak mendukung TTS
+        this.applyDuck(false);
       }
     };
 
@@ -455,20 +1001,33 @@ class ArujiAudioEngine {
         ? Math.max(0.5, Math.min(1.5, options.rate))
         : 1;
 
+    // Prioritaskan pelafalan belajar bahasa Jepang: hentikan voice/announcer yang sedang aktif
+    this.stopActiveVoice();
     this.stopActiveSpeech();
 
     if (audioUrl?.startsWith("/") && !this.failedUrls.has(audioUrl)) {
       let howl = this.speechCache.get(audioUrl);
+      const releaseDuck = () => {
+        if (this.activeSpeechHowl === howl) {
+          this.activeSpeechHowl = null;
+          this.applyDuck(false);
+        }
+      };
+
       if (!howl) {
         howl = new Howl({
           src: [audioUrl],
           volume: Math.max(0.7, this.prefs.volume),
+          onend: releaseDuck,
+          onstop: releaseDuck,
           onloaderror: () => {
             this.failedUrls.add(audioUrl);
             this.speechCache.delete(audioUrl);
+            releaseDuck();
             if (cleanText) this.speakViaWebSpeech(cleanText, rate);
           },
           onplayerror: () => {
+            releaseDuck();
             if (cleanText) this.speakViaWebSpeech(cleanText, rate);
           },
         });
@@ -478,6 +1037,7 @@ class ArujiAudioEngine {
       }
       howl.rate(rate);
       this.activeSpeechHowl = howl;
+      this.applyDuck(true, 4500);
       howl.play();
       return;
     }

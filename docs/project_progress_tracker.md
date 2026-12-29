@@ -4,7 +4,7 @@
 
 ## Status Global
 - **Fase Aktif:** Fase 4 Selesai (Seluruh Fase 1–4 Tuntas)
-- **Terakhir Diperbarui:** 2026-12-28
+- **Terakhir Diperbarui:** 2026-12-29
 
 ---
 
@@ -110,3 +110,11 @@
   - **60 Soal Petualangan N5 (Menyamai N4):** menambah 32 soal N5 baru di `src/db/questions/n5.ts` (`21 normal`, `5 shortcut`, `6 boss`) -> total N5 menjadi **60 soal** (`40 normal`, `11 shortcut`, `9 boss`).
   - **Badge CEFR Resmi (JLPT 2025/2026):** menambahkan `cefrTag` (`CEFR A1`–`CEFR B2–C1`) di `src/lib/assets.ts` (`JLPT_ZONE_META`) dan menampilkannya pada banner *Lanjutkan Terakhir* serta 5 kartu zona di `src/components/hub/HubClient.tsx`.
   - **Verifikasi penuh:** `bun run db:seed` 2× idempoten (`401 materi Dojo, 154 soal JLPT (N5–N1), 11 item Toko`), `bun run check` exit code `0` (`biome check .` 134 berkas bersih, `tsc --noEmit` 0 error, seluruh `bun test` lulus termasuk `7.757` assertion data/audio/kuis, `6/6` `audit:all` lulus termasuk `17/17` label formulir, `next build` sukses `13.1s`).
+- **2026-12-29 (Paket Lengkap JLPT N3 — CEFR A2–B1: Dojo, Jukugo, Audio Lokal & Petualangan — Selesai & Terverifikasi):**
+  - **360 Kanji N3 Lengkap (Total Dojo 759 Materi):** 2 ID legacy (`lesson-kanji-n3-kaku`, `lesson-kanji-n3-kai`) + 358 Kanji N3 baru (`orderIndex: 1001..1360`, tepat 45 Kanji × 8 tema) disusun di `src/db/lessons/kanji-n3-{a,b,c,d,e,f}.ts`, urutan guratan vektor `0..100` di `src/db/strokes/kanji-n3-{a,b,c,d,e,f}.ts`, serta pemetaan tema di `src/db/lessons/kanji-themes.ts`. Total Dojo: **759 materi** (`46` Hiragana, `46` Katakana, `103` Kanji N5, `200` Kanji N4, **360 Kanji N3**, `4` starter N2–N1; **667 total Kanji**, kumulatif N5+N4+N3 = **663 Kanji**). Memperbaiki 1 ID duplikat (`留` dipisah dari `泊` menjadi `lesson-kanji-n3-ryuu-stay`). Zero perubahan pada `src/db/schema.ts`.
+  - **Jukugo N3 (360 × 2 Contoh):** dibuat di `src/db/lessons/kanji-jukugo-n3-{a,b,c,d}.ts` dan digabungkan di `src/db/lessons/kanji-jukugo.ts` dengan bacaan Hiragana/Katakana murni tanpa huruf Latin/tanda kurung.
+  - **52 Soal Petualangan N3 Baru (Total 60 Soal N3):** `src/db/questions/n3.ts` menambah `36 normal` (14 Kanji tertaut `lessonId` untuk SRS, 11 kosakata, 11 tata bahasa inti N3), `10 shortcut`, dan `6 boss` (total **60 soal N3**: `40 normal`, `11 shortcut`, `9 boss` melawan *Phoenix Api*).
+  - **Batas Query & Dropdown Level:** menaikkan `.limit()` di `src/lib/dojo-service.ts` (`1000` -> `2000`) dan `src/app/api/adventure/question/route.ts` `lessonProgress` (`500` -> `1000`), serta mengurutkan dropdown level di `src/components/dojo/DojoQuizPanel.tsx` menjadi `N5..N1` lalu `Semua Level`.
+  - **+358 Audio Lokal `.mp3`:** `bun run assets:audio` (2× idempoten) menghasilkan **713 file `.mp3` lokal** (`358` baru + `355` dilewati, total **9.19 MB**) di `public/assets/audio/ja/`.
+  - **Verifikasi penuh:** `bun test src/db/seed-data.test.ts src/lib/dojo-audio.test.ts src/lib/dojo-quiz.test.ts` lulus (`14/14`, `13.315+` assertion), `bun run db:seed` 2× idempoten (`759 materi Dojo, 206 soal JLPT (N5–N1), 11 item Toko`), `bun run check` exit code `0` (`biome check .` 153 berkas bersih, `tsc --noEmit` 0 error, seluruh `bun test` lulus, `6/6` `audit:all` lulus termasuk `17/17` label formulir, `next build` sukses).
+  - **Catatan deploy:** tidak perlu reset Turso. Commit/deploy `public/assets/audio/ja/*.mp3` lalu jalankan `bun run db:seed` sekali terhadap database Turso produksi.

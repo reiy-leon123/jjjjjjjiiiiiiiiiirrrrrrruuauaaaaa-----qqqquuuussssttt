@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { SaveSlotDTO } from "@/components/game/SaveLoadModal";
 import type { JlptLevel } from "@/db/schema";
+import { audioEngine } from "@/lib/audio";
 
 interface SaveSlotsPanelProps {
   initialSlots: SaveSlotDTO[];
@@ -40,6 +41,7 @@ export function SaveSlotsPanel({ initialSlots }: SaveSlotsPanelProps) {
         setError(json.error?.message ?? "Gagal memuat slot simpan.");
         return;
       }
+      audioEngine.playAnnouncer("load_done");
       router.push(`/adventure/${json.jlptLevel}`);
     } catch {
       setError("Koneksi terputus saat memuat slot simpan.");
@@ -67,6 +69,7 @@ export function SaveSlotsPanel({ initialSlots }: SaveSlotsPanelProps) {
         setError(json.error?.message ?? "Gagal menghapus slot simpan.");
         return;
       }
+      audioEngine.playSfx("cancel");
       setSlots((prev) => prev.filter((item) => item.id !== slot.id));
       setNotice(`Slot "${slot.slotName}" berhasil dihapus.`);
     } catch {

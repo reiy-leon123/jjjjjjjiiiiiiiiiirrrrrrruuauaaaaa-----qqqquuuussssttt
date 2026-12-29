@@ -7,6 +7,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import type { CharacterGender } from "@/db/schema";
 import { CHARACTER_ASSETS } from "@/lib/assets";
+import { audioEngine } from "@/lib/audio";
 import { INITIAL_CHARACTER_STATS } from "@/lib/validators";
 
 interface CreateCharacterFormProps {
@@ -125,7 +126,10 @@ export function CreateCharacterForm({
                   key={option}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setGender(option)}
+                  onClick={() => {
+                    setGender(option);
+                    audioEngine.playCharacterVoice(option, "greeting");
+                  }}
                   className={`group flex flex-col rounded-2xl border p-4 text-left transition ${
                     active
                       ? "border-gold-400 bg-night-850 ring-2 ring-gold-400/30"

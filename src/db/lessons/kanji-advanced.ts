@@ -1,32 +1,7 @@
 import type { SeedLesson } from "./types";
 
 export const KANJI_ADVANCED_LESSONS: SeedLesson[] = [
-  // --- 6 Kanji Starter N3–N1 (orderIndex anti-tabrakan: N3 1001+, N2 2001+, N1 3001+) ---
-  {
-    id: "lesson-kanji-n3-kaku",
-    category: "kanji",
-    jlptLevel: "N3",
-    symbol: "確",
-    reading: "kaku / tashi(ka)",
-    meaning: "Pasti / Konfirmasi (dalam 確認)",
-    mnemonicTrick:
-      "Sekokoh batu (石) di bawah burung yang terbang tinggi — informasi yang sudah pasti dan terkonfirmasi.",
-    visualHint: "Radikal batu 石 di kiri + atap kecil dan radikal burung 隹.",
-    orderIndex: 1001,
-  },
-  {
-    id: "lesson-kanji-n3-kai",
-    category: "kanji",
-    jlptLevel: "N3",
-    symbol: "解",
-    reading: "kai / to(ku)",
-    meaning: "Mengurai / Solusi (dalam 解決)",
-    mnemonicTrick:
-      "Memakai pisau (刀) untuk membelah tanduk (角) kerbau (牛) hingga masalah terurai tuntas.",
-    visualHint:
-      "Tanduk 角 di kiri + pisau 刀 di kanan atas dan sapi 牛 di bawah.",
-    orderIndex: 1002,
-  },
+  // --- 4 Kanji Starter N2–N1 (orderIndex anti-tabrakan: N2 2001+, N1 3001+) ---
   {
     id: "lesson-kanji-n2-ha",
     category: "kanji",
