@@ -10,7 +10,8 @@ import {
   normalizeCoopCategory,
   resolveCoopRound,
 } from "../lib/combat";
-import { signS2sHeaders, verifyTicketJwt } from "../lib/security";
+import { postInternalApi } from "../lib/s2s";
+import { verifyTicketJwt } from "../lib/security";
 import type {
   ActiveRoundView,
   ClientToServerMessage,
@@ -1153,65 +1154,19 @@ export class CoopRaidRoom implements DurableObject {
     this.broadcast({ type: "MATCH_SUMMARY", summary });
   }
 
-  private async postInternalApi(
-    path: string,
-    payload: unknown,
-  ): Promise<Response | null> {
-    const baseUrl = (
-      this.env.VERCEL_APP_URL ?? "http://localhost:3000"
-    ).replace(/\/+$/, "");
-    const rawBody = JSON.stringify(payload);
-    const headers = await signS2sHeaders(rawBody, this.env.MULTIPLAYER_SECRET);
-    const endpoint = `${baseUrl}${path}`;
-
-    const tryPost = async (url: string): Promise<Response | null> => {
-      try {
-        return await fetch(url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...headers,
-          },
-          body: rawBody,
-        });
-      } catch (err) {
-        console.error(`[CoopRaidRoom] S2S error di ${url}:`, err);
-        return null;
-      }
-    };
-
-    let res = await tryPost(endpoint);
-    const localIpv4Match = baseUrl.match(
-      /^http:\/\/(?:localhost|127\.0\.0\.1)(:\d+)?$/i,
-    );
-    if (localIpv4Match && (!res || res.status === 404)) {
-      const port = localIpv4Match[1] ?? "";
-      const fallbackUrl = `http://[::1]${port}${path}`;
-      const retryRes = await tryPost(fallbackUrl);
-      if (retryRes) res = retryRes;
-    }
-
-    if (!res || !res.ok) {
-      const errText = res ? await res.text().catch(() => "") : "";
-      console.error(
-        `[CoopRaidRoom] S2S gagal (${res?.status ?? "NETWORK"}) di ${path}: ${errText.slice(0, 200)}`,
-      );
-      return null;
-    }
-    return res;
-  }
-
   private async fetchQuestions(
     jlptLevel: JlptLevel,
     category: CoopCategory,
   ): Promise<InternalQuestionItem[]> {
-    const res = await this.postInternalApi(
+    const res = await postInternalApi(
+      this.env,
       "/api/internal/multiplayer/questions",
       {
         jlptLevel,
         category,
         count: COOP_MAX_ROUNDS,
       },
+      "CoopRaidRoom",
     );
     if (!res) return [];
     const json = (await res.json()) as { questions?: InternalQuestionItem[] };
@@ -1232,9 +1187,11 @@ export class CoopRaidRoom implements DurableObject {
       }
     >
   > {
-    const res = await this.postInternalApi(
+    const res = await postInternalApi(
+      this.env,
       "/api/internal/multiplayer/finalize",
       payload,
+      "CoopRaidRoom",
     );
     if (!res) return {};
     const json = (await res.json()) as {

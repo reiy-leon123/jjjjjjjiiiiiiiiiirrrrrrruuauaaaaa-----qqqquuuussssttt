@@ -1,0 +1,401 @@
+"use client";
+
+import { Clock, Flame, Shield, Sparkles, Swords, Wifi } from "lucide-react";
+import { useEffect, useState } from "react";
+import { getRankByMmr } from "@/lib/mp-ranking";
+import type {
+  MpEmoteEvent,
+  MpVersusActiveRoundView,
+  MpVersusMode,
+  MpVersusModifier,
+  MpVersusPlayerView,
+  MpVersusRoundRevealView,
+} from "@/stores/useMultiplayerStore";
+
+interface VersusHUDProps {
+  myCharacterId: string;
+  mode: MpVersusMode;
+  modifier: MpVersusModifier | null;
+  players: MpVersusPlayerView[];
+  activeRound: MpVersusActiveRoundView | null;
+  roundReveal: MpVersusRoundRevealView | null;
+  selectedIndex: number | null;
+  pingMs: number | null;
+  countdownSec: number;
+  activeEmotes: MpEmoteEvent[];
+  onSubmitAnswer: (roundId: string, selectedIndex: number) => void;
+}
+
+const MODIFIER_BADGE: Record<MpVersusModifier, string> = {
+  normal: "Normal",
+  sudden_death: "Sudden Death (20 HP)",
+  blitz_5s: "Blitz 5 Detik",
+  kanji_only: "Kanji Only",
+};
+
+const CLASH_BADGE: Record<
+  MpVersusRoundRevealView["clashType"],
+  { label: string; className: string }
+> = {
+  clean_hit: {
+    label: "Clean Hit!",
+    className: "bg-emerald-500/20 text-emerald-300",
+  },
+  speed_clash: {
+    label: "Speed Clash · Parry!",
+    className: "bg-gold-500/20 text-gold-300",
+  },
+  simultaneous_clash: {
+    label: "Benturan Bersamaan!",
+    className: "bg-sky-500/20 text-sky-300",
+  },
+  double_miss: {
+    label: "Double Miss",
+    className: "bg-slate-700/60 text-slate-300",
+  },
+  sudden_death: {
+    label: "SUDDEN DEATH!",
+    className: "bg-rose-500/25 text-rose-200",
+  },
+};
+
+export function VersusHUD({
+  myCharacterId,
+  mode,
+  modifier,
+  players,
+  activeRound,
+  roundReveal,
+  selectedIndex,
+  pingMs,
+  countdownSec,
+  activeEmotes,
+  onSubmitAnswer,
+}: VersusHUDProps) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!activeRound) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [activeRound]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!activeRound || selectedIndex !== null || roundReveal) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
+      if (event.key >= "1" && event.key <= "4") {
+        event.preventDefault();
+        onSubmitAnswer(activeRound.roundId, Number(event.key) - 1);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeRound, selectedIndex, roundReveal, onSubmitAnswer]);
+
+  const me = players.find((p) => p.characterId === myCharacterId) ?? players[0];
+  const opp = players.find((p) => p.characterId !== me?.characterId) ?? null;
+
+  const remainingMs = activeRound ? Math.max(0, activeRound.endsAt - nowMs) : 0;
+  const remainingSec = (remainingMs / 1000).toFixed(1);
+  const timerPct = activeRound
+    ? Math.max(0, Math.min(100, (remainingMs / activeRound.timeLimitMs) * 100))
+    : 0;
+  const isCriticalZone = timerPct >= 70;
+
+  const renderFighterCard = (
+    fighter: MpVersusPlayerView | null | undefined,
+    isSelf: boolean,
+  ) => {
+    if (!fighter) {
+      return (
+        <div className="rounded-xl border border-slate-800 bg-night-900/70 p-3 text-xs text-slate-400">
+          Menunggu lawan...
+        </div>
+      );
+    }
+    const hpPct =
+      fighter.maxHp > 0
+        ? Math.max(0, Math.round((fighter.hp / fighter.maxHp) * 100))
+        : 0;
+    const rank = getRankByMmr(fighter.mmr);
+    const latestEmote = [...activeEmotes]
+      .reverse()
+      .find((e) => e.characterId === fighter.characterId);
+
+    return (
+      <div
+        className={`rounded-xl border p-3 ${
+          fighter.overdrive
+            ? "border-gold-400/80 bg-gradient-to-br from-amber-950/35 to-night-900 shadow-lg shadow-amber-900/25"
+            : isSelf
+              ? "border-sky-500/45 bg-night-900"
+              : "border-rose-500/45 bg-night-900"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-sm font-bold text-slate-50">
+              {fighter.name}
+              {isSelf ? " (Kamu)" : ""}
+            </span>
+            {fighter.isShadow ? (
+              <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-300">
+                Shadow
+              </span>
+            ) : null}
+          </div>
+          <span className="font-mono text-xs font-bold text-slate-200">
+            {fighter.hp}/{fighter.maxHp} HP
+          </span>
+        </div>
+
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px]">
+          <span
+            className={`rounded border px-1.5 py-0.5 font-bold ${rank.badgeClass}`}
+          >
+            {rank.name} · {fighter.mmr} MMR
+          </span>
+          <div className="flex items-center gap-1.5">
+            {fighter.overdrive ? (
+              <span className="inline-flex items-center gap-0.5 rounded bg-gold-500/20 px-1.5 py-0.5 font-bold text-gold-300">
+                <Flame className="h-3 w-3" />
+                Overdrive +5!
+              </span>
+            ) : fighter.correctStreak > 0 ? (
+              <span className="text-amber-300">
+                Streak {fighter.correctStreak}
+              </span>
+            ) : null}
+            {fighter.hasAnswered ? (
+              <span className="font-bold text-emerald-400">✓ Siap</span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-night-950">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${
+              hpPct <= 30
+                ? "bg-rose-500"
+                : isSelf
+                  ? "bg-gradient-to-r from-emerald-500 to-sky-400"
+                  : "bg-gradient-to-r from-rose-500 to-amber-400"
+            }`}
+            style={{ width: `${hpPct}%` }}
+          />
+        </div>
+
+        {latestEmote ? (
+          <div className="mt-1.5 inline-block rounded-full border border-gold-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-bold text-gold-400">
+            {latestEmote.emoteId}!
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Header Duel 1v1 */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-11 sm:items-center">
+        <div className="sm:col-span-5">{renderFighterCard(me, true)}</div>
+        <div className="flex flex-row items-center justify-center gap-2 sm:col-span-1 sm:flex-col sm:gap-1">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full border border-gold-400/50 bg-night-950">
+            <Swords className="h-4 w-4 text-gold-400" />
+          </div>
+          <span className="text-center text-[10px] font-bold text-slate-400">
+            {mode === "versus_ranked"
+              ? "RANKED"
+              : modifier
+                ? MODIFIER_BADGE[modifier]
+                : "FRIENDLY"}
+          </span>
+        </div>
+        <div className="sm:col-span-5">{renderFighterCard(opp, false)}</div>
+      </div>
+
+      {/* Countdown 3-2-1-HAJIME! */}
+      {countdownSec > 0 ? (
+        <div className="rounded-2xl border border-gold-400/50 bg-amber-950/40 px-4 py-6 text-center">
+          <p className="text-xs font-bold tracking-widest text-gold-400 uppercase">
+            Bersiaplah!
+          </p>
+          <p className="mt-1 text-5xl font-black text-white">{countdownSec}</p>
+        </div>
+      ) : null}
+
+      {/* Panel Soal */}
+      {activeRound ? (
+        <div
+          className={`rounded-2xl border bg-night-900/95 p-4 shadow-xl ${
+            activeRound.isSuddenDeath
+              ? "border-rose-500/75 shadow-rose-950/50"
+              : "border-slate-700/80"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              {activeRound.isSuddenDeath ? (
+                <span className="animate-pulse rounded-full border border-rose-400/70 bg-rose-600/25 px-2.5 py-0.5 font-black text-rose-200 uppercase">
+                  SUDDEN DEATH!
+                </span>
+              ) : (
+                <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 font-bold text-slate-200">
+                  Ronde {activeRound.roundNumber}/{activeRound.totalRounds}
+                </span>
+              )}
+              <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-300 uppercase">
+                {activeRound.category}
+              </span>
+              {isCriticalZone ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/50 bg-gold-500/15 px-2 py-0.5 font-bold text-gold-400">
+                  <Sparkles className="h-3 w-3" />
+                  Crit 30 DMG!
+                </span>
+              ) : null}
+              {!activeRound.isSuddenDeath && activeRound.roundNumber >= 8 ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-semibold text-rose-300">
+                  <Shield className="h-3 w-3" />
+                  Sudden Pressure
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1 font-mono text-slate-300">
+                <Clock className="h-3.5 w-3.5 text-gold-400" />
+                {remainingSec}d
+              </span>
+              {pingMs !== null ? (
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-300">
+                  <Wifi className="h-3.5 w-3.5" />
+                  {pingMs}ms
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-night-950">
+            <div
+              className={`h-full transition-all duration-100 ${
+                timerPct >= 70
+                  ? "bg-gradient-to-r from-amber-400 to-gold-400"
+                  : timerPct >= 30
+                    ? "bg-emerald-500"
+                    : "bg-rose-500"
+              }`}
+              style={{ width: `${timerPct}%` }}
+            />
+          </div>
+
+          <div className="mt-3 text-center">
+            <p className="text-sm font-semibold text-slate-200">
+              {activeRound.prompt}
+            </p>
+            {activeRound.subPrompt ? (
+              <p className="font-jp mt-2 text-2xl font-bold text-slate-50 sm:text-3xl">
+                {activeRound.subPrompt}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {activeRound.options.map((opt, idx) => {
+              const isSelected = selectedIndex === idx;
+              const isDisabled = selectedIndex !== null;
+              return (
+                <button
+                  key={`${activeRound.roundId}-${opt}`}
+                  type="button"
+                  disabled={isDisabled}
+                  onClick={() => onSubmitAnswer(activeRound.roundId, idx)}
+                  className={`flex min-h-[54px] items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${
+                    isSelected
+                      ? "border-gold-400 bg-amber-500/20 text-gold-200"
+                      : "border-slate-700/80 bg-night-950 text-slate-100 hover:border-rose-400/70 hover:bg-slate-800/80"
+                  } disabled:cursor-not-allowed disabled:opacity-75`}
+                >
+                  <kbd className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-night-900 text-xs font-bold text-slate-300">
+                    {idx + 1}
+                  </kbd>
+                  <span className="font-jp break-words">{opt}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Panel Reveal Pasca-Ronde */}
+      {roundReveal ? (
+        <div className="rounded-2xl border border-gold-400/45 bg-night-900/95 p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-gold-400">
+              Jawaban Benar: {roundReveal.revealedAnswerText}
+            </span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${CLASH_BADGE[roundReveal.clashType].className}`}
+            >
+              {CLASH_BADGE[roundReveal.clashType].label}
+            </span>
+            {roundReveal.suddenPressureApplied ? (
+              <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[11px] font-bold text-rose-300">
+                Sudden Pressure -10 HP!
+              </span>
+            ) : null}
+          </div>
+
+          <div className="mt-2 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+            {roundReveal.outcomes.map((out) => {
+              const fighter = players.find(
+                (p) => p.characterId === out.characterId,
+              );
+              const speedText =
+                out.answerMs !== null
+                  ? `${(out.answerMs / 1000).toFixed(2)}d`
+                  : "Timeout";
+              return (
+                <div
+                  key={out.characterId}
+                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-night-950 px-3 py-1.5"
+                >
+                  <span className="font-semibold text-slate-200">
+                    {fighter?.name ?? "Pemain"}
+                  </span>
+                  <span className="font-mono text-[11px]">
+                    <span
+                      className={
+                        out.isCorrect ? "text-emerald-400" : "text-rose-400"
+                      }
+                    >
+                      {out.isCorrect ? "✓" : "✗"} {speedText}
+                    </span>
+                    {out.damageDealt > 0 ? (
+                      <span className="ml-2 text-gold-300">
+                        +{out.damageDealt} DMG
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <p className="mt-2 text-xs leading-relaxed text-slate-300">
+            {roundReveal.explanation}
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}

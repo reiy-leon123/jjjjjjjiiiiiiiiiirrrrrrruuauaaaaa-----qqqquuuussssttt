@@ -21,11 +21,15 @@ function computeScaleToHeight(texture: Texture, targetHeight: number): number {
 
 export class PlayerEntity {
   public readonly container = new Container();
+  private readonly overdriveAura: Graphics;
   private readonly sprite: AnimatedSprite;
   private readonly shadow: Graphics;
   private readonly frames: LoadedPlayerFrames;
   private readonly gender: CharacterGender;
   private state: PlayerAnimState = "run";
+  private facing: 1 | -1 = 1;
+  private overdrive = false;
+  private slashAuraColor: number | null = null;
   private baseX = 140;
   private baseY = 240;
   private targetHeight = 152;
@@ -44,13 +48,41 @@ export class PlayerEntity {
     this.shadow = new Graphics();
     this.shadow.ellipse(0, 0, 34, 8).fill({ color: 0x000000, alpha: 0.42 });
 
+    this.overdriveAura = new Graphics();
+    this.overdriveAura
+      .circle(0, -68, 56)
+      .fill({ color: 0xf59e0b, alpha: 0.14 });
+    this.overdriveAura
+      .circle(0, -68, 48)
+      .stroke({ color: 0xfbbf24, width: 2.5, alpha: 0.6 });
+    this.overdriveAura.visible = false;
+
     this.sprite = new AnimatedSprite(frames.run);
     this.sprite.anchor.set(0.5, 1);
     this.sprite.animationSpeed = 0.16;
     this.sprite.play();
 
-    this.container.addChild(this.shadow, this.sprite);
+    this.container.addChild(this.shadow, this.overdriveAura, this.sprite);
     this.applyScale();
+  }
+
+  public setFacing(facing: 1 | -1): void {
+    if (this.facing === facing) return;
+    this.facing = facing;
+    this.applyScale();
+  }
+
+  public setOverdrive(active: boolean): void {
+    this.overdrive = active;
+    this.overdriveAura.visible = active;
+  }
+
+  public setSlashAuraColor(hex: string | null): void {
+    if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) {
+      this.slashAuraColor = null;
+      return;
+    }
+    this.slashAuraColor = Number.parseInt(hex.slice(1), 16);
   }
 
   public setBasePosition(
@@ -72,7 +104,7 @@ export class PlayerEntity {
     const framing = PLAYER_ANIM_FRAMING[this.gender][this.state];
     const scale =
       computeScaleToHeight(tex, this.targetHeight) * framing.scaleFactor;
-    this.sprite.scale.set(scale, scale);
+    this.sprite.scale.set(scale * this.facing, scale);
     // Hanya terapkan kompensasi celah bawah pada sprite beresolusi penuh (bukan fallback prosedural kecil)
     this.footOffsetY =
       tex.height >= 256 ? framing.bottomGapRatio * tex.height * scale : 0;
@@ -100,8 +132,15 @@ export class PlayerEntity {
     this.setState("attack");
     this.actionTimer = 0.46;
     this.lungeTimer = 0.36;
-    this.flashTimer = isCritical ? 0.28 : 0;
-    this.flashColor = 0xfbbf24;
+    if (isCritical) {
+      this.flashTimer = 0.28;
+      this.flashColor = 0xfbbf24;
+    } else if (this.slashAuraColor !== null) {
+      this.flashTimer = 0.2;
+      this.flashColor = this.slashAuraColor;
+    } else {
+      this.flashTimer = 0;
+    }
   }
 
   public playHurt(): void {
@@ -129,12 +168,12 @@ export class PlayerEntity {
       this.setState(defaultState);
     }
 
-    // Lunge ke kanan saat menyerang
+    // Lunge ke arah hadap saat menyerang
     let offsetX = 0;
     if (this.lungeTimer > 0) {
       this.lungeTimer -= deltaSec;
       const p = 1 - Math.max(0, this.lungeTimer) / 0.36;
-      offsetX = Math.sin(p * Math.PI) * 58;
+      offsetX = Math.sin(p * Math.PI) * 58 * this.facing;
     }
 
     // Lompatan parabola saat Shortcut Gate berhasil
@@ -155,11 +194,18 @@ export class PlayerEntity {
       offsetY = Math.sin(this.timer * 2.6) * 2;
     }
 
+    if (this.overdrive && this.overdriveAura.visible) {
+      const pulse = 0.96 + Math.sin(this.timer * 8) * 0.1;
+      this.overdriveAura.scale.set(pulse, pulse);
+      this.overdriveAura.alpha = 0.72 + Math.sin(this.timer * 8) * 0.22;
+      this.overdriveAura.y = offsetY;
+    }
+
     if (this.flashTimer > 0) {
       this.flashTimer -= deltaSec;
       this.sprite.tint = this.flashColor;
       if (this.flashColor === 0xf43f5e) {
-        offsetX -= Math.sin(this.timer * 48) * 6;
+        offsetX -= Math.sin(this.timer * 48) * 6 * this.facing;
       }
     } else {
       this.sprite.tint = 0xffffff;

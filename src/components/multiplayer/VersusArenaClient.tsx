@@ -1,0 +1,692 @@
+"use client";
+
+import { ArrowLeft, Check, Copy, Play, Swords, Wifi } from "lucide-react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AudioToggle } from "@/components/ui/AudioToggle";
+import { Modal } from "@/components/ui/Modal";
+import { type CharacterGender, JLPT_LEVELS, type JlptLevel } from "@/db/schema";
+import { audioEngine } from "@/lib/audio";
+import {
+  type MpVersusModifier,
+  useMultiplayerStore,
+} from "@/stores/useMultiplayerStore";
+import { EmoteBar } from "./EmoteBar";
+import { VersusHUD } from "./VersusHUD";
+import { VersusMatchSummaryModal } from "./VersusMatchSummaryModal";
+
+const MultiplayerPixiStage = dynamic(
+  () =>
+    import("@/game/multiplayer/MultiplayerPixiStage").then(
+      (mod) => mod.MultiplayerPixiStage,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[195px] w-full flex-col items-center justify-center rounded-2xl border border-slate-800 bg-night-950 sm:h-[235px]">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold-400 border-t-transparent" />
+        <p className="mt-2 text-xs text-slate-400">
+          Memuat arena Duel 1v1 PixiJS v8...
+        </p>
+      </div>
+    ),
+  },
+);
+
+interface VersusArenaClientProps {
+  code: string;
+  character: {
+    id: string;
+    name: string;
+    gender: CharacterGender;
+    level: number;
+  };
+  unlockedEmotePacks: string[];
+  wsUrl: string | null;
+}
+
+const MODIFIER_LABELS: Record<MpVersusModifier, string> = {
+  normal: "Normal (100 HP)",
+  sudden_death: "Sudden Death (20 HP)",
+  blitz_5s: "Blitz 5 Detik",
+  kanji_only: "Kanji Only",
+};
+
+export function VersusArenaClient({
+  code,
+  character,
+  unlockedEmotePacks,
+  wsUrl,
+}: VersusArenaClientProps) {
+  const router = useRouter();
+  const isSubmittingRef = useRef(false);
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const intentionalLeaveRef = useRef(false);
+
+  const [copied, setCopied] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [startingMatch, setStartingMatch] = useState(false);
+
+  const connectionStatus = useMultiplayerStore((s) => s.connectionStatus);
+  const pingMs = useMultiplayerStore((s) => s.pingMs);
+  const versusMode = useMultiplayerStore((s) => s.versusMode);
+  const versusPhase = useMultiplayerStore((s) => s.versusPhase);
+  const jlptLevel = useMultiplayerStore((s) => s.jlptLevel);
+  const friendlyConfig = useMultiplayerStore((s) => s.versusFriendlyConfig);
+  const hostCharacterId = useMultiplayerStore((s) => s.hostCharacterId);
+  const players = useMultiplayerStore((s) => s.versusPlayers);
+  const countdownSec = useMultiplayerStore((s) => s.countdownSec);
+  const activeRound = useMultiplayerStore((s) => s.versusActiveRound);
+  const selectedIndex = useMultiplayerStore((s) => s.selectedIndex);
+  const roundReveal = useMultiplayerStore((s) => s.versusReveal);
+  const activeEmotes = useMultiplayerStore((s) => s.activeEmotes);
+  const rematchRequestedBy = useMultiplayerStore((s) => s.rematchRequestedBy);
+  const matchSummary = useMultiplayerStore((s) => s.versusSummary);
+  const errorMessage = useMultiplayerStore((s) => s.errorMessage);
+
+  const isHost = hostCharacterId === character.id;
+  const me = players.find((p) => p.characterId === character.id) ?? null;
+  const opp = players.find((p) => p.characterId !== character.id) ?? null;
+
+  useEffect(() => {
+    if (versusPhase !== "LOBBY" || errorMessage) {
+      setStartingMatch(false);
+    }
+    if (versusPhase === "COUNTDOWN") {
+      setSummaryOpen(false);
+    }
+  }, [versusPhase, errorMessage]);
+
+  const sendWs = useCallback((payload: unknown) => {
+    const socket = wsRef.current;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(payload));
+    }
+  }, []);
+
+  const connectWithFreshTicket = useCallback(async () => {
+    if (!wsUrl || intentionalLeaveRef.current || isSubmittingRef.current)
+      return;
+    isSubmittingRef.current = true;
+    const store = useMultiplayerStore.getState();
+    store.setConnectionStatus(store.roomCode ? "reconnecting" : "connecting");
+    store.setErrorMessage(null);
+
+    try {
+      const ticketRes = await fetch("/api/multiplayer/ticket", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const ticketJson = (await ticketRes.json().catch(() => null)) as {
+        ticket?: string;
+        error?: { message?: string };
+      } | null;
+
+      if (!ticketRes.ok || !ticketJson?.ticket) {
+        useMultiplayerStore
+          .getState()
+          .setErrorMessage(
+            ticketJson?.error?.message ?? "Gagal memperoleh tiket koneksi.",
+          );
+        useMultiplayerStore.getState().setConnectionStatus("error");
+        return;
+      }
+
+      const cleanBase = wsUrl.replace(/\/+$/, "");
+      const socket = new WebSocket(
+        `${cleanBase}/ws/versus/${code}?ticket=${encodeURIComponent(ticketJson.ticket)}`,
+      );
+      wsRef.current = socket;
+
+      socket.onopen = () => {
+        useMultiplayerStore.getState().setConnectionStatus("connected");
+        useMultiplayerStore.getState().setErrorMessage(null);
+      };
+
+      socket.onmessage = (event) => {
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(String(event.data)) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const st = useMultiplayerStore.getState();
+
+        switch (msg.type) {
+          case "PONG":
+            if (typeof msg.ts === "number") {
+              st.setPingMs(Math.max(1, Date.now() - msg.ts));
+            }
+            return;
+          case "VERSUS_ROOM_STATE":
+            st.applyVersusRoomState(
+              msg as Parameters<typeof st.applyVersusRoomState>[0],
+            );
+            if (msg.phase === "MATCH_ENDED" && msg.matchSummary) {
+              setSummaryOpen(true);
+            }
+            return;
+          case "COUNTDOWN":
+            if (typeof msg.sec === "number") st.setCountdown(msg.sec);
+            return;
+          case "ROUND_START":
+            if (msg.round) {
+              st.applyVersusRoundStart(
+                msg.round as Parameters<typeof st.applyVersusRoundStart>[0],
+              );
+            }
+            return;
+          case "PLAYER_ANSWERED":
+            if (typeof msg.characterId === "string") {
+              st.markVersusAnswered(msg.characterId);
+            }
+            return;
+          case "VERSUS_ROUND_REVEAL": {
+            const reveal = msg.reveal as Parameters<
+              typeof st.applyVersusRoundReveal
+            >[0];
+            st.applyVersusRoundReveal(
+              reveal,
+              msg.players as Parameters<typeof st.applyVersusRoundReveal>[1],
+            );
+            audioEngine.playSfx(
+              reveal.clashType === "speed_clash" ||
+                reveal.clashType === "sudden_death"
+                ? "crit"
+                : reveal.clashType === "double_miss"
+                  ? "hurt"
+                  : "attack",
+            );
+            return;
+          }
+          case "EMOTE":
+            st.pushEmote({
+              characterId: String(msg.characterId ?? ""),
+              name: String(msg.name ?? ""),
+              emoteId: String(msg.emoteId ?? ""),
+              sentAt: typeof msg.sentAt === "number" ? msg.sentAt : Date.now(),
+            });
+            return;
+          case "REMATCH_STATE":
+            if (Array.isArray(msg.rematchRequestedBy)) {
+              st.applyVersusRematchState(
+                msg.rematchRequestedBy.map((id) => String(id)),
+              );
+            }
+            return;
+          case "VERSUS_MATCH_SUMMARY": {
+            const summary = msg.summary as Parameters<
+              typeof st.applyVersusSummary
+            >[0];
+            st.applyVersusSummary(summary);
+            setSummaryOpen(true);
+            const meSummary = summary.players.find(
+              (p) => p.characterId === character.id,
+            );
+            audioEngine.playSfx(
+              summary.draw || meSummary?.won ? "victory" : "defeat",
+            );
+            return;
+          }
+          case "ERROR":
+            if (typeof msg.message === "string") {
+              st.setErrorMessage(msg.message);
+            }
+            return;
+        }
+      };
+
+      socket.onclose = (evt) => {
+        if (intentionalLeaveRef.current || evt.code === 4001) {
+          useMultiplayerStore.getState().setConnectionStatus("disconnected");
+          if (evt.code === 4001) {
+            useMultiplayerStore
+              .getState()
+              .setErrorMessage("Sesi digantikan oleh tab atau perangkat lain.");
+          }
+          return;
+        }
+        useMultiplayerStore.getState().setConnectionStatus("reconnecting");
+        reconnectTimerRef.current = window.setTimeout(() => {
+          void connectWithFreshTicket();
+        }, 2500);
+      };
+    } catch {
+      useMultiplayerStore.getState().setConnectionStatus("error");
+      useMultiplayerStore
+        .getState()
+        .setErrorMessage("Koneksi WebSocket ke server multiplayer gagal.");
+    } finally {
+      isSubmittingRef.current = false;
+    }
+  }, [code, wsUrl, character.id]);
+
+  useEffect(() => {
+    intentionalLeaveRef.current = false;
+    useMultiplayerStore.getState().resetVersus();
+    audioEngine.stopAmbience();
+    audioEngine.playBgm("combat");
+    void connectWithFreshTicket();
+
+    const pingId = window.setInterval(() => {
+      sendWs({ type: "PING", ts: Date.now() });
+      useMultiplayerStore.getState().pruneOldEmotes(Date.now());
+    }, 5000);
+
+    return () => {
+      intentionalLeaveRef.current = true;
+      window.clearInterval(pingId);
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
+      wsRef.current?.close(1000, "UNMOUNT");
+      wsRef.current = null;
+    };
+  }, [connectWithFreshTicket, sendWs]);
+
+  async function handleCopyInvite() {
+    const inviteUrl = `${window.location.origin}/multiplayer/versus/${code}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Abaikan bila clipboard tidak tersedia
+    }
+  }
+
+  function handleConfirmLeave() {
+    intentionalLeaveRef.current = true;
+    sendWs({ type: "LEAVE_ROOM" });
+    setLeaveOpen(false);
+    router.push("/multiplayer?tab=versus");
+  }
+
+  const activePlayers = players.filter((p) => !p.dropped);
+  const canStart =
+    isHost &&
+    activePlayers.length === 2 &&
+    activePlayers.every((p) => p.ready && p.connected);
+
+  return (
+    <div className="mx-auto min-h-screen max-w-5xl px-3 py-4 sm:px-6">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setLeaveOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-night-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-rose-500/50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Keluar</span>
+          </button>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-base font-black tracking-wider text-gold-400">
+                {code}
+              </span>
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
+                {jlptLevel}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  connectionStatus === "connected"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : "bg-amber-500/15 text-amber-300"
+                }`}
+              >
+                <Wifi className="h-3 w-3" />
+                {connectionStatus === "connected"
+                  ? pingMs !== null
+                    ? `${pingMs}ms`
+                    : "Terhubung"
+                  : connectionStatus}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              {versusMode === "versus_ranked"
+                ? "Versus 1v1 Ranked Arena"
+                : "Friendly Duel (Kode Room)"}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {versusMode === "versus_friendly" ? (
+            <button
+              type="button"
+              onClick={() => void handleCopyInvite()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-night-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              <span>{copied ? "Link Disalin!" : "Salin Link Duel"}</span>
+            </button>
+          ) : null}
+          <AudioToggle />
+        </div>
+      </header>
+
+      {errorMessage ? (
+        <div className="mb-3 rounded-xl border border-rose-500/50 bg-rose-950/45 px-4 py-2.5 text-xs font-semibold text-rose-200">
+          {errorMessage}
+        </div>
+      ) : null}
+
+      {versusPhase === "WAITING_OPPONENT" ? (
+        <main className="flex min-h-[320px] flex-col items-center justify-center rounded-3xl border border-slate-800 bg-night-900/95 p-8 text-center">
+          <div className="h-10 w-10 animate-spin rounded-full border-2 border-gold-400 border-t-transparent" />
+          <h2 className="mt-4 text-lg font-bold text-slate-50">
+            Menyiapkan Arena Duel 1v1...
+          </h2>
+          <p className="mt-1 text-xs text-slate-400">
+            Menunggu kedua pendekar terhubung ke ruangan pertandingan.
+          </p>
+        </main>
+      ) : versusPhase === "LOBBY" && friendlyConfig ? (
+        <main className="grid grid-cols-1 gap-5 md:grid-cols-12">
+          <section className="rounded-3xl border border-slate-800 bg-night-900/95 p-6 md:col-span-7">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Swords className="h-5 w-5 text-sky-400" />
+                <h2 className="text-lg font-bold text-slate-50">
+                  Peserta Duel ({activePlayers.length}/2)
+                </h2>
+              </div>
+              <span className="text-xs text-slate-400">Tanpa MMR</span>
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              {players.map((p) => (
+                <div
+                  key={p.characterId}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-night-950 px-4 py-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-100">{p.name}</span>
+                      {p.characterId === hostCharacterId ? (
+                        <span className="rounded bg-gold-500/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-400">
+                          HOST
+                        </span>
+                      ) : null}
+                      {!p.connected && !p.dropped ? (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                          Menyambung...
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Lv. {p.level} · HP {p.maxHp}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                      p.ready
+                        ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                        : "border-slate-700 bg-slate-900 text-slate-400"
+                    }`}
+                  >
+                    {p.ready ? "Siap" : "Menunggu"}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-3">
+              {me ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    sendWs({ type: "SET_READY", ready: !me.ready })
+                  }
+                  className={`flex-1 rounded-xl px-4 py-3 text-sm font-bold transition ${
+                    me.ready
+                      ? "border border-slate-700 bg-night-950 text-slate-200 hover:border-amber-400/60"
+                      : "bg-emerald-600 text-white hover:bg-emerald-500"
+                  }`}
+                >
+                  {me.ready ? "Batalkan Siap" : "Saya Siap!"}
+                </button>
+              ) : null}
+
+              {isHost ? (
+                <button
+                  type="button"
+                  disabled={!canStart || startingMatch}
+                  onClick={() => {
+                    setStartingMatch(true);
+                    sendWs({ type: "START_MATCH" });
+                  }}
+                  className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition ${
+                    canStart && !startingMatch
+                      ? "cursor-pointer bg-gradient-to-r from-crimson-600 to-rose-500 text-white shadow-lg shadow-rose-600/40 ring-2 ring-gold-400/75 hover:from-crimson-500 hover:to-rose-400"
+                      : "cursor-not-allowed border border-slate-700 bg-slate-800/80 text-slate-400"
+                  }`}
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>
+                    {startingMatch ? "Memuat Soal..." : "Mulai Duel 1v1"}
+                  </span>
+                </button>
+              ) : null}
+            </div>
+          </section>
+
+          <section className="space-y-4 rounded-3xl border border-slate-800 bg-night-900/95 p-6 md:col-span-5">
+            <h2 className="text-lg font-bold text-slate-50">
+              Pengaturan Friendly Duel
+            </h2>
+
+            <label
+              htmlFor="vs-cfg-jlpt"
+              className="block space-y-1 text-xs font-semibold text-slate-300"
+            >
+              <span>Tingkatan JLPT</span>
+              <select
+                id="vs-cfg-jlpt"
+                disabled={!isHost}
+                value={friendlyConfig.jlptLevel}
+                onChange={(e) =>
+                  sendWs({
+                    type: "UPDATE_FRIENDLY_CONFIG",
+                    config: {
+                      ...friendlyConfig,
+                      jlptLevel: e.target.value as JlptLevel,
+                    },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 disabled:opacity-60"
+              >
+                {JLPT_LEVELS.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    JLPT {lvl}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label
+              htmlFor="vs-cfg-rounds"
+              className="block space-y-1 text-xs font-semibold text-slate-300"
+            >
+              <span>Jumlah Ronde</span>
+              <select
+                id="vs-cfg-rounds"
+                disabled={!isHost}
+                value={friendlyConfig.totalRounds}
+                onChange={(e) =>
+                  sendWs({
+                    type: "UPDATE_FRIENDLY_CONFIG",
+                    config: {
+                      ...friendlyConfig,
+                      totalRounds: Number(e.target.value) as 5 | 8 | 10,
+                    },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 disabled:opacity-60"
+              >
+                <option value={5}>5 Ronde</option>
+                <option value={8}>8 Ronde</option>
+                <option value={10}>10 Ronde</option>
+              </select>
+            </label>
+
+            <label
+              htmlFor="vs-cfg-timer"
+              className="block space-y-1 text-xs font-semibold text-slate-300"
+            >
+              <span>Timer per Ronde</span>
+              <select
+                id="vs-cfg-timer"
+                disabled={!isHost || friendlyConfig.modifier === "blitz_5s"}
+                value={
+                  friendlyConfig.modifier === "blitz_5s"
+                    ? 5
+                    : friendlyConfig.timeLimitSec
+                }
+                onChange={(e) =>
+                  sendWs({
+                    type: "UPDATE_FRIENDLY_CONFIG",
+                    config: {
+                      ...friendlyConfig,
+                      timeLimitSec: Number(e.target.value) as 5 | 10 | 12,
+                    },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 disabled:opacity-60"
+              >
+                <option value={5}>5 Detik</option>
+                <option value={10}>10 Detik</option>
+                <option value={12}>12 Detik</option>
+              </select>
+            </label>
+
+            <label
+              htmlFor="vs-cfg-modifier"
+              className="block space-y-1 text-xs font-semibold text-slate-300"
+            >
+              <span>Modifier Duel</span>
+              <select
+                id="vs-cfg-modifier"
+                disabled={!isHost}
+                value={friendlyConfig.modifier}
+                onChange={(e) => {
+                  const mod = e.target.value as MpVersusModifier;
+                  sendWs({
+                    type: "UPDATE_FRIENDLY_CONFIG",
+                    config: {
+                      ...friendlyConfig,
+                      modifier: mod,
+                      timeLimitSec:
+                        mod === "blitz_5s" ? 5 : friendlyConfig.timeLimitSec,
+                    },
+                  });
+                }}
+                className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 disabled:opacity-60"
+              >
+                {(Object.keys(MODIFIER_LABELS) as MpVersusModifier[]).map(
+                  (mod) => (
+                    <option key={mod} value={mod}>
+                      {MODIFIER_LABELS[mod]}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+
+            <Link
+              href="/multiplayer?tab=versus"
+              className="block rounded-xl border border-slate-800 py-2 text-center text-xs font-semibold text-slate-400 hover:text-slate-200"
+            >
+              Kembali ke Lobby
+            </Link>
+          </section>
+        </main>
+      ) : (
+        <main className="space-y-3">
+          <MultiplayerPixiStage
+            mode="versus"
+            jlptLevel={jlptLevel}
+            myCharacterId={character.id}
+          />
+          <VersusHUD
+            myCharacterId={character.id}
+            mode={versusMode}
+            modifier={friendlyConfig?.modifier ?? null}
+            players={players}
+            activeRound={activeRound}
+            roundReveal={roundReveal}
+            selectedIndex={selectedIndex}
+            pingMs={pingMs}
+            countdownSec={countdownSec}
+            activeEmotes={activeEmotes}
+            onSubmitAnswer={(roundId, idx) => {
+              useMultiplayerStore.getState().setSelectedIndex(idx);
+              sendWs({ type: "SUBMIT_ANSWER", roundId, selectedIndex: idx });
+            }}
+          />
+          <EmoteBar
+            unlockedEmotePacks={unlockedEmotePacks}
+            onSendEmote={(emoteId) => sendWs({ type: "SEND_EMOTE", emoteId })}
+          />
+          {versusPhase === "MATCH_ENDED" && matchSummary && !summaryOpen ? (
+            <button
+              type="button"
+              onClick={() => setSummaryOpen(true)}
+              className="w-full rounded-xl bg-gold-500/20 py-3 text-sm font-bold text-gold-300 transition hover:bg-gold-500/30"
+            >
+              Buka Ringkasan Hasil Duel
+            </button>
+          ) : null}
+        </main>
+      )}
+
+      <Modal
+        open={leaveOpen}
+        onClose={() => setLeaveOpen(false)}
+        title="Keluar dari Arena Duel?"
+        description={
+          versusPhase === "LOBBY"
+            ? "Kamu dapat bergabung kembali selama room masih terbuka."
+            : "Jika kamu keluar saat duel berlangsung dan tidak kembali dalam 15 detik, kamu akan dinyatakan kalah WO."
+        }
+      >
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setLeaveOpen(false)}
+            className="rounded-xl border border-slate-700 bg-night-950 px-4 py-2 text-xs font-semibold text-slate-200"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmLeave}
+            className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-500"
+          >
+            Ya, Keluar
+          </button>
+        </div>
+      </Modal>
+
+      <VersusMatchSummaryModal
+        open={summaryOpen}
+        summary={matchSummary}
+        myCharacterId={character.id}
+        opponentConnected={Boolean(opp?.connected)}
+        rematchRequestedBy={rematchRequestedBy}
+        onRequestRematch={() => sendWs({ type: "REQUEST_REMATCH" })}
+        onClose={() => setSummaryOpen(false)}
+      />
+    </div>
+  );
+}

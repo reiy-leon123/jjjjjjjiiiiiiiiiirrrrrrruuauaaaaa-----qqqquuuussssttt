@@ -5,10 +5,17 @@ import {
   isAllowedOrigin,
   verifyTicketJwt,
 } from "./lib/security";
-import type { CoopCategory, Env, JlptLevel } from "./types";
+import type {
+  CoopCategory,
+  Env,
+  JlptLevel,
+  VersusFriendlyConfig,
+  VersusModifier,
+} from "./types";
 
 export { CoopRaidRoom } from "./rooms/CoopRaidRoom";
 export { Matchmaker } from "./rooms/Matchmaker";
+export { VersusRoom } from "./rooms/VersusRoom";
 
 const VALID_JLPT = new Set<JlptLevel>(["N5", "N4", "N3", "N2", "N1"]);
 const VALID_CAT = new Set<CoopCategory>([
@@ -18,6 +25,14 @@ const VALID_CAT = new Set<CoopCategory>([
   "vocab",
   "grammar",
 ]);
+const VALID_MODIFIERS = new Set<VersusModifier>([
+  "normal",
+  "sudden_death",
+  "blitz_5s",
+  "kanji_only",
+]);
+const VALID_ROUNDS = new Set<number>([5, 8, 10]);
+const VALID_TIMERS = new Set<number>([5, 10, 12]);
 
 function jsonWithCors(
   data: unknown,
@@ -174,6 +189,7 @@ export default {
         body: JSON.stringify({
           characterId: verified.payload.characterId,
           roomCode: code,
+          roomType: "coop",
         }),
       });
 
@@ -185,6 +201,152 @@ export default {
         {
           headers: request.headers,
         },
+      );
+    }
+
+    if (url.pathname === "/rooms/versus" && request.method === "POST") {
+      if (!isAllowedOrigin(origin, env.APP_ORIGIN)) {
+        return jsonWithCors(
+          { error: "Origin tidak diizinkan." },
+          403,
+          corsHeaders,
+        );
+      }
+
+      const authHeader = request.headers.get("Authorization") ?? "";
+      const token = authHeader.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : "";
+      const verified = await verifyTicketJwt(token, env.MULTIPLAYER_SECRET);
+      if (!verified.valid) {
+        return jsonWithCors(
+          { error: "Tiket sesi multiplayer tidak valid." },
+          401,
+          corsHeaders,
+        );
+      }
+
+      const mm = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
+      const rateRes = await mm.fetch("https://internal/check-create-limit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ characterId: verified.payload.characterId }),
+      });
+      if (!rateRes.ok) {
+        return jsonWithCors(
+          { error: "Terlalu banyak membuat room. Coba lagi dalam 1 menit." },
+          429,
+          corsHeaders,
+        );
+      }
+
+      let body: Partial<VersusFriendlyConfig> = {};
+      try {
+        body = (await request.json()) as Partial<VersusFriendlyConfig>;
+      } catch {
+        // Gunakan default bila body kosong
+      }
+
+      const jlptLevel: JlptLevel =
+        body.jlptLevel && VALID_JLPT.has(body.jlptLevel)
+          ? body.jlptLevel
+          : "N5";
+      const modifier: VersusModifier =
+        body.modifier && VALID_MODIFIERS.has(body.modifier)
+          ? body.modifier
+          : "normal";
+      const totalRounds = (
+        body.totalRounds && VALID_ROUNDS.has(body.totalRounds)
+          ? body.totalRounds
+          : 10
+      ) as 5 | 8 | 10;
+      const timeLimitSec = (
+        modifier === "blitz_5s"
+          ? 5
+          : body.timeLimitSec && VALID_TIMERS.has(body.timeLimitSec)
+            ? body.timeLimitSec
+            : 10
+      ) as 5 | 10 | 12;
+
+      const config: VersusFriendlyConfig = {
+        jlptLevel,
+        totalRounds,
+        timeLimitSec,
+        modifier,
+      };
+      const code = generateRoomCode();
+      const roomStub = env.VERSUS_ROOM.get(env.VERSUS_ROOM.idFromName(code));
+      await roomStub.fetch("https://internal/init-friendly", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          config,
+          host: verified.payload,
+        }),
+      });
+
+      return jsonWithCors({ code, config }, 201, corsHeaders);
+    }
+
+    if (
+      url.pathname === "/ws/queue" &&
+      request.headers.get("Upgrade") === "websocket"
+    ) {
+      if (!isAllowedOrigin(origin, env.APP_ORIGIN)) {
+        return new Response("Origin tidak diizinkan.", { status: 403 });
+      }
+      const ticket = url.searchParams.get("ticket") ?? "";
+      const verified = await verifyTicketJwt(ticket, env.MULTIPLAYER_SECRET);
+      if (!verified.valid) {
+        return new Response("Tiket tidak valid atau kedaluwarsa.", {
+          status: 401,
+        });
+      }
+      const rawJlpt = (url.searchParams.get("jlpt") ?? "N5").toUpperCase();
+      const jlptLevel: JlptLevel = VALID_JLPT.has(rawJlpt as JlptLevel)
+        ? (rawJlpt as JlptLevel)
+        : "N5";
+      const mm = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
+      return mm.fetch(
+        `https://internal/ws/queue?jlpt=${encodeURIComponent(jlptLevel)}&ticket=${encodeURIComponent(ticket)}`,
+        { headers: request.headers },
+      );
+    }
+
+    const vsMatch = url.pathname.match(/^\/ws\/versus\/([A-Za-z0-9]{6})$/);
+    if (vsMatch && request.headers.get("Upgrade") === "websocket") {
+      if (!isAllowedOrigin(origin, env.APP_ORIGIN)) {
+        return new Response("Origin tidak diizinkan.", { status: 403 });
+      }
+      const code = (vsMatch[1] ?? "").toUpperCase();
+      if (!isValidRoomCode(code)) {
+        return new Response("Kode room tidak valid.", { status: 400 });
+      }
+
+      const ticket = url.searchParams.get("ticket") ?? "";
+      const verified = await verifyTicketJwt(ticket, env.MULTIPLAYER_SECRET);
+      if (!verified.valid) {
+        return new Response("Tiket tidak valid atau kedaluwarsa.", {
+          status: 401,
+        });
+      }
+
+      const mm = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
+      await mm.fetch("https://internal/claim-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characterId: verified.payload.characterId,
+          roomCode: code,
+          roomType: "versus",
+        }),
+      });
+
+      const roomStub = env.VERSUS_ROOM.get(env.VERSUS_ROOM.idFromName(code));
+      return roomStub.fetch(
+        `https://internal/ws?ticket=${encodeURIComponent(ticket)}`,
+        { headers: request.headers },
       );
     }
 

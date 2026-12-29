@@ -40,6 +40,7 @@ export async function POST(request: Request) {
     weaponBonus: summary.weaponBonus,
     cosmetics: summary.cosmetics,
     consumables: summary.consumables,
+    mmrByJlpt: summary.mmrByJlpt,
   });
 
   if (!signed) {

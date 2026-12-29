@@ -6,6 +6,7 @@ export type CoopRoomPhase =
 
 export interface Env {
   COOP_RAID_ROOM: DurableObjectNamespace;
+  VERSUS_ROOM: DurableObjectNamespace;
   MATCHMAKER: DurableObjectNamespace;
   MULTIPLAYER_SECRET?: string;
   APP_ORIGIN?: string;
@@ -39,6 +40,7 @@ export interface VerifiedTicketPayload {
     onigiri: number;
     timeScroll: number;
   };
+  mmrByJlpt?: Partial<Record<JlptLevel, number>>;
   iat: number;
   exp: number;
 }
@@ -236,4 +238,196 @@ export type ServerToClientMessage =
     }
   | { type: "BOSS_HP_ADJUSTED"; reason: string; boss: RaidBossView }
   | { type: "MATCH_SUMMARY"; summary: MatchSummaryPayload }
+  | { type: "ERROR"; message: string };
+
+// --- Kontrak Versus 1v1 Arena (Tahap 6B) ---
+
+export type VersusMode = "versus_ranked" | "versus_friendly";
+export type VersusModifier =
+  "normal" | "sudden_death" | "blitz_5s" | "kanji_only";
+export type VersusRoomPhase =
+  | "LOBBY"
+  | "WAITING_OPPONENT"
+  | "COUNTDOWN"
+  | "ROUND_ACTIVE"
+  | "ROUND_REVEAL"
+  | "MATCH_ENDED";
+
+export interface VersusFriendlyConfig {
+  jlptLevel: JlptLevel;
+  totalRounds: 5 | 8 | 10;
+  timeLimitSec: 5 | 10 | 12;
+  modifier: VersusModifier;
+}
+
+export interface GhostRoundTiming {
+  correct: boolean;
+  answerMs: number;
+}
+
+export interface GhostOpponentProfile {
+  characterId: string;
+  name: string;
+  gender: CharacterGender;
+  jlptLevel: JlptLevel;
+  mmr: number;
+  isSynthetic: boolean;
+  cosmetics: EquippedCosmeticsSnapshot;
+  roundTimings: GhostRoundTiming[];
+}
+
+export interface VersusPlayerView {
+  characterId: string;
+  name: string;
+  gender: CharacterGender;
+  level: number;
+  mmr: number;
+  isShadow: boolean;
+  hp: number;
+  maxHp: number;
+  ready: boolean;
+  connected: boolean;
+  dropped: boolean;
+  hasAnswered: boolean;
+  correctStreak: number;
+  overdrive: boolean;
+  consecutiveTimeouts: number;
+  totalDamage: number;
+  correctCount: number;
+  wrongCount: number;
+  critCount: number;
+  cosmetics: EquippedCosmeticsSnapshot;
+}
+
+export interface VersusActiveRoundView extends ActiveRoundView {
+  isSuddenDeath: boolean;
+}
+
+export interface VersusRoundRevealPlayerOutcome {
+  characterId: string;
+  isCorrect: boolean;
+  isCritical: boolean;
+  answerMs: number | null;
+  damageDealt: number;
+  damageTaken: number;
+  role: "attacker" | "parry" | "simultaneous" | "stunned" | "miss";
+  overdriveApplied: boolean;
+}
+
+export interface VersusRoundRevealView {
+  roundId: string;
+  isSuddenDeath: boolean;
+  revealedAnswerIndex: 0 | 1 | 2 | 3;
+  revealedAnswerText: string;
+  explanation: string;
+  clashType:
+    | "clean_hit"
+    | "speed_clash"
+    | "simultaneous_clash"
+    | "double_miss"
+    | "sudden_death";
+  suddenPressureApplied: boolean;
+  outcomes: VersusRoundRevealPlayerOutcome[];
+}
+
+export interface VersusFinalizedPlayerSummary {
+  characterId: string;
+  name: string;
+  isShadow: boolean;
+  won: boolean;
+  draw: boolean;
+  totalDamage: number;
+  correctCount: number;
+  wrongCount: number;
+  expGained: number;
+  coinsGained: number;
+  honorTokensGained: number;
+  friendlyLimitReached: boolean;
+  leveledUp: boolean;
+  newLevel: number;
+  mmrBefore: number;
+  mmrDelta: number;
+  newMmr: number;
+  rankBeforeName: string;
+  rankAfterName: string;
+  promoted: boolean;
+  mistakes: VerifiedMistakeItem[];
+}
+
+export type VersusWinReason =
+  "ko" | "hp_lead" | "sudden_death" | "walkover_dc" | "walkover_afk" | "draw";
+
+export interface VersusMatchSummaryPayload {
+  matchId: string;
+  mode: VersusMode;
+  jlptLevel: JlptLevel;
+  roundsPlayed: number;
+  isShadowMatch: boolean;
+  winnerCharacterId: string | null;
+  draw: boolean;
+  winReason: VersusWinReason;
+  players: VersusFinalizedPlayerSummary[];
+}
+
+export type VersusClientToServerMessage =
+  | { type: "PING"; ts: number }
+  | { type: "SET_READY"; ready: boolean }
+  | { type: "UPDATE_FRIENDLY_CONFIG"; config: VersusFriendlyConfig }
+  | { type: "START_MATCH" }
+  | { type: "SUBMIT_ANSWER"; roundId: string; selectedIndex: number }
+  | { type: "SEND_EMOTE"; emoteId: string }
+  | { type: "REQUEST_REMATCH" }
+  | { type: "LEAVE_ROOM" };
+
+export type VersusServerToClientMessage =
+  | { type: "PONG"; ts: number }
+  | {
+      type: "VERSUS_ROOM_STATE";
+      code: string;
+      mode: VersusMode;
+      phase: VersusRoomPhase;
+      jlptLevel: JlptLevel;
+      friendlyConfig: VersusFriendlyConfig | null;
+      hostCharacterId: string;
+      isShadowMatch: boolean;
+      players: VersusPlayerView[];
+      countdownSec: number;
+      activeRound: VersusActiveRoundView | null;
+      roundReveal: VersusRoundRevealView | null;
+      rematchRequestedBy: string[];
+      matchSummary: VersusMatchSummaryPayload | null;
+    }
+  | { type: "COUNTDOWN"; sec: number }
+  | { type: "ROUND_START"; round: VersusActiveRoundView }
+  | { type: "PLAYER_ANSWERED"; characterId: string }
+  | {
+      type: "VERSUS_ROUND_REVEAL";
+      reveal: VersusRoundRevealView;
+      players: VersusPlayerView[];
+    }
+  | {
+      type: "EMOTE";
+      characterId: string;
+      name: string;
+      emoteId: string;
+      sentAt: number;
+    }
+  | { type: "REMATCH_STATE"; rematchRequestedBy: string[] }
+  | { type: "VERSUS_MATCH_SUMMARY"; summary: VersusMatchSummaryPayload }
+  | { type: "ERROR"; message: string };
+
+export type QueueServerMessage =
+  | {
+      type: "QUEUE_STATUS";
+      jlptLevel: JlptLevel;
+      waitedSec: number;
+      shadowInSec: number;
+    }
+  | {
+      type: "MATCH_FOUND";
+      code: string;
+      jlptLevel: JlptLevel;
+      isShadow: boolean;
+      opponentName: string;
+    }
   | { type: "ERROR"; message: string };

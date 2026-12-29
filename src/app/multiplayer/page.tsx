@@ -5,9 +5,16 @@ import { getCharacterMultiplayerSummary } from "@/lib/mp-service";
 
 export const dynamic = "force-dynamic";
 
-export default async function MultiplayerPage() {
+interface MultiplayerPageProps {
+  searchParams: Promise<{ tab?: string }>;
+}
+
+export default async function MultiplayerPage({
+  searchParams,
+}: MultiplayerPageProps) {
   const { character } = await requireCharacterPage();
-  const [summary, weeklyBoss] = await Promise.all([
+  const [{ tab }, summary, weeklyBoss] = await Promise.all([
+    searchParams,
     getCharacterMultiplayerSummary(character.id),
     Promise.resolve(getWeeklyRaidBoss()),
   ]);
@@ -24,6 +31,7 @@ export default async function MultiplayerPage() {
       summary={summary}
       weeklyBoss={weeklyBoss}
       wsUrl={wsUrl}
+      initialTab={tab === "versus" ? "versus" : "coop"}
     />
   );
 }

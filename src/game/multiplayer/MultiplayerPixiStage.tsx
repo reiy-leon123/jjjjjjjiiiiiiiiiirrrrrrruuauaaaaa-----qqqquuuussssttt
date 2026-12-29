@@ -11,6 +11,7 @@ import {
 import {
   type MpPlayerView,
   type MpRaidBossView,
+  type MpVersusPlayerView,
   useMultiplayerStore,
 } from "@/stores/useMultiplayerStore";
 import { type LoadedPlayerFrames, loadGameAssets } from "../AssetLoader";
@@ -22,9 +23,11 @@ import {
 import { ParallaxController } from "../ParallaxController";
 
 interface MultiplayerPixiStageProps {
+  mode?: "coop" | "versus";
   jlptLevel: JlptLevel;
-  bossSpritePath: string;
-  initialPlayers: MpPlayerView[];
+  bossSpritePath?: string;
+  initialPlayers?: MpPlayerView[];
+  myCharacterId?: string;
 }
 
 interface PartySlotVisual {
@@ -35,8 +38,10 @@ interface PartySlotVisual {
 }
 
 export function MultiplayerPixiStage({
+  mode = "coop",
   jlptLevel,
   bossSpritePath,
+  myCharacterId,
 }: MultiplayerPixiStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const boss = useMultiplayerStore((s) => s.boss);
@@ -78,6 +83,8 @@ export function MultiplayerPixiStage({
       container.replaceChildren(app.canvas);
 
       const levelSlug = jlptLevel.toLowerCase();
+      const effectiveBossPath =
+        mode === "versus" ? null : (bossSpritePath ?? null);
       const [maleAssets, femaleAssets] = await Promise.all([
         loadGameAssets(app, "male", jlptLevel, {
           character: {
@@ -89,7 +96,7 @@ export function MultiplayerPixiStage({
             jump: [...KENJI_SPRITE_FRAMES.jump],
           },
           monsters: [],
-          boss: bossSpritePath,
+          boss: effectiveBossPath,
           backgrounds: {
             far: `/backgrounds/${levelSlug}/far.webp`,
             mid: `/backgrounds/${levelSlug}/mid.webp`,
@@ -106,7 +113,7 @@ export function MultiplayerPixiStage({
             jump: [...YUKI_SPRITE_FRAMES.jump],
           },
           monsters: [],
-          boss: bossSpritePath,
+          boss: effectiveBossPath,
           backgrounds: {},
         }),
       ]);
@@ -136,6 +143,213 @@ export function MultiplayerPixiStage({
         stageW,
         stageH,
       );
+      const floatingText = new FloatingTextManager();
+      const partySlots = new Map<string, PartySlotVisual>();
+
+      // --- Jalur Render 1v1 Versus Mirror ---
+      if (mode === "versus") {
+        app.stage.addChild(parallax.container, floatingText.container);
+        let groundY = parallax.getGroundTopY(stageH);
+
+        const syncVersusLayout = (players: MpVersusPlayerView[]) => {
+          const w = Math.max(320, app.screen.width);
+          const h = Math.max(180, app.screen.height);
+          parallax.resize(w, h);
+          groundY = parallax.getGroundTopY(h);
+
+          const ordered = [...players].sort((a, b) => {
+            if (a.characterId === myCharacterId) return -1;
+            if (b.characterId === myCharacterId) return 1;
+            return 0;
+          });
+          const activeIds = new Set(ordered.map((p) => p.characterId));
+          for (const [id, slot] of partySlots.entries()) {
+            if (!activeIds.has(id)) {
+              app.stage.removeChild(slot.entity.container, slot.nameLabel);
+              slot.nameLabel.destroy();
+              partySlots.delete(id);
+            }
+          }
+
+          const charH = Math.max(92, Math.min(132, h * 0.6));
+          ordered.slice(0, 2).forEach((p, idx) => {
+            let slot = partySlots.get(p.characterId);
+            if (!slot || slot.gender !== p.gender) {
+              if (slot) {
+                app.stage.removeChild(slot.entity.container, slot.nameLabel);
+                slot.nameLabel.destroy();
+              }
+              const entity = new PlayerEntity(
+                framesByGender[p.gender],
+                p.gender,
+              );
+              const nameLabel = new Text({
+                text: p.isShadow ? `影 · ${p.name}` : p.name,
+                style: {
+                  fontFamily: "Segoe UI, system-ui, sans-serif",
+                  fontSize: 12,
+                  fontWeight: "700",
+                  fill: p.isShadow ? 0xc084fc : 0xf8fafc,
+                  stroke: { color: 0x070914, width: 3 },
+                },
+              });
+              nameLabel.anchor.set(0.5, 1);
+              app.stage.addChild(entity.container, nameLabel);
+              slot = {
+                characterId: p.characterId,
+                gender: p.gender,
+                entity,
+                nameLabel,
+              };
+              partySlots.set(p.characterId, slot);
+            }
+
+            const isRight = idx === 1;
+            const x = isRight
+              ? Math.min(w - 76, w * 0.74)
+              : Math.max(76, w * 0.26);
+            slot.entity.setFacing(isRight ? -1 : 1);
+            slot.entity.setOverdrive(p.overdrive);
+            slot.entity.setSlashAuraColor(p.cosmetics.auraColorHex);
+            slot.entity.setBasePosition(x, groundY, charH);
+            slot.entity.container.alpha =
+              p.hp <= 0 ? 0.35 : p.isShadow ? 0.88 : 1;
+            slot.nameLabel.text = p.isShadow ? `影 · ${p.name}` : p.name;
+            slot.nameLabel.x = x;
+            slot.nameLabel.y = groundY - charH - 8;
+          });
+
+          app.stage.setChildIndex(
+            floatingText.container,
+            app.stage.children.length - 1,
+          );
+        };
+
+        syncVersusLayout(useMultiplayerStore.getState().versusPlayers);
+        resizeObserver = new ResizeObserver(() =>
+          syncVersusLayout(useMultiplayerStore.getState().versusPlayers),
+        );
+        resizeObserver.observe(container);
+
+        let lastCueSeq = useMultiplayerStore.getState().cueSeq;
+        let shakeTimer = 0;
+
+        const handleVersusStore = (
+          state: ReturnType<typeof useMultiplayerStore.getState>,
+        ) => {
+          syncVersusLayout(state.versusPlayers);
+          parallax.setBossAtmosphere(false);
+          parallax.setRageAtmosphere(
+            Boolean(state.versusActiveRound?.isSuddenDeath),
+          );
+
+          if (state.versusCue && state.versusCue.seq !== lastCueSeq) {
+            lastCueSeq = state.versusCue.seq;
+            const cue = state.versusCue;
+            const centerX = Math.max(160, app.screen.width * 0.5);
+
+            if (cue.clashType === "speed_clash") {
+              shakeTimer = 0.36;
+              floatingText.spawn(
+                "SPEED CLASH!",
+                centerX,
+                groundY - 134,
+                0xfbbf24,
+                22,
+              );
+            } else if (cue.clashType === "simultaneous_clash") {
+              shakeTimer = 0.32;
+              floatingText.spawn(
+                "BENTURAN SAMA!",
+                centerX,
+                groundY - 134,
+                0x38bdf8,
+                20,
+              );
+            } else if (cue.clashType === "sudden_death") {
+              shakeTimer = 0.45;
+              floatingText.spawn(
+                "SUDDEN DEATH!",
+                centerX,
+                groundY - 136,
+                0xf43f5e,
+                24,
+              );
+            } else if (cue.suddenPressureApplied) {
+              shakeTimer = 0.38;
+              floatingText.spawn(
+                "SUDDEN PRESSURE -10!",
+                centerX,
+                groundY - 132,
+                0xf43f5e,
+                19,
+              );
+            } else if (cue.clashType === "double_miss") {
+              floatingText.spawn(
+                "DOUBLE MISS",
+                centerX,
+                groundY - 122,
+                0x94a3b8,
+                18,
+              );
+            }
+
+            for (const out of cue.outcomes) {
+              const slot = partySlots.get(out.characterId);
+              if (!slot) continue;
+              if (out.damageDealt > 0) {
+                slot.entity.playAttack(out.isCritical);
+              }
+              if (out.damageTaken > 0) {
+                slot.entity.playHurt();
+                floatingText.spawn(
+                  out.overdriveApplied
+                    ? `-${out.damageTaken} OD!`
+                    : `-${out.damageTaken}`,
+                  slot.entity.container.x,
+                  groundY - 102,
+                  out.isCritical ? 0xfbbf24 : 0xf43f5e,
+                  20,
+                );
+              }
+              if (out.role === "parry") {
+                floatingText.spawn(
+                  "PARRY!",
+                  slot.entity.container.x,
+                  groundY - 124,
+                  0x38bdf8,
+                  16,
+                );
+              }
+            }
+          }
+        };
+
+        unsubscribe = useMultiplayerStore.subscribe(handleVersusStore);
+        handleVersusStore(useMultiplayerStore.getState());
+
+        app.ticker.add((ticker) => {
+          const deltaSec = Math.min(0.05, ticker.deltaMS / 1000);
+          parallax.update(ticker.deltaTime, false);
+          for (const slot of partySlots.values()) {
+            slot.entity.update(deltaSec, "idle");
+          }
+          floatingText.update(deltaSec);
+
+          if (shakeTimer > 0) {
+            shakeTimer -= deltaSec;
+            const intensity = Math.min(10, shakeTimer * 18);
+            app.stage.x = (Math.random() - 0.5) * intensity * 2;
+            app.stage.y = (Math.random() - 0.5) * intensity * 1.4;
+          } else {
+            app.stage.x = 0;
+            app.stage.y = 0;
+          }
+        });
+        return;
+      }
+
+      // --- Jalur Render Co-op Boss Raid ---
       const bossEntity = new MonsterEntity(
         maleAssets.monsterFrames,
         maleAssets.bossFrames,
@@ -148,9 +362,6 @@ export function MultiplayerPixiStage({
         alpha: 0.72,
       });
       shieldDome.visible = false;
-
-      const floatingText = new FloatingTextManager();
-      const partySlots = new Map<string, PartySlotVisual>();
 
       app.stage.addChild(
         parallax.container,
@@ -415,7 +626,7 @@ export function MultiplayerPixiStage({
         app.destroy(true, { children: true, texture: false });
       }
     };
-  }, [jlptLevel, bossSpritePath]);
+  }, [mode, jlptLevel, bossSpritePath, myCharacterId]);
 
   const bossHpPct =
     boss && boss.maxHp > 0
@@ -428,10 +639,14 @@ export function MultiplayerPixiStage({
         ref={containerRef}
         role="img"
         className="h-[195px] w-full sm:h-[235px]"
-        aria-label={`Arena Co-op Boss Raid zona JLPT ${jlptLevel}`}
+        aria-label={
+          mode === "versus"
+            ? `Arena Duel 1v1 zona JLPT ${jlptLevel}`
+            : `Arena Co-op Boss Raid zona JLPT ${jlptLevel}`
+        }
       />
 
-      {boss ? (
+      {mode === "coop" && boss ? (
         <div
           className={`pointer-events-none absolute top-3 right-3 w-52 rounded-xl border bg-night-950/88 p-2.5 backdrop-blur-sm sm:w-64 ${
             boss.enraged

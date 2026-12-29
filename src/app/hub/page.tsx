@@ -4,6 +4,7 @@ import {
   requireCharacterPage,
 } from "@/lib/character-service";
 import { getWeeklyRaidBoss } from "@/lib/mp-raid-rotation";
+import { getRankByMmr } from "@/lib/mp-ranking";
 import { getCharacterMultiplayerSummary } from "@/lib/mp-service";
 import { getEquippedBonuses } from "@/lib/shop-service";
 
@@ -12,9 +13,16 @@ export default async function HubPage() {
   const [bundle, bonuses, mpSummary] = await Promise.all([
     getHubProgressBundle(character.id),
     getEquippedBonuses(character.id),
-    getCharacterMultiplayerSummary(character.id),
+    getCharacterMultiplayerSummary(character.id).catch((err) => {
+      console.error(
+        "[HubPage] Gagal memuat ringkasan multiplayer (pastikan bun run db:push sudah dijalankan di Turso):",
+        err,
+      );
+      return null;
+    }),
   ]);
   const weeklyRaidBoss = getWeeklyRaidBoss();
+  const fallbackRank = getRankByMmr(0);
 
   return (
     <HubClient
@@ -26,10 +34,11 @@ export default async function HubPage() {
       adventureLogCount={bundle.adventureLogCount}
       bonuses={bonuses}
       mpSummary={{
-        honorTokens: mpSummary.honorTokens,
-        rankName: mpSummary.highestRank.name,
-        rankKanji: mpSummary.highestRank.kanji,
-        rankBadgeClass: mpSummary.highestRank.badgeClass,
+        honorTokens: mpSummary?.honorTokens ?? 0,
+        rankName: mpSummary?.highestRank.name ?? fallbackRank.name,
+        rankKanji: mpSummary?.highestRank.kanji ?? fallbackRank.kanji,
+        rankBadgeClass:
+          mpSummary?.highestRank.badgeClass ?? fallbackRank.badgeClass,
         weeklyBossName: weeklyRaidBoss.name,
         weeklyBossTitle: weeklyRaidBoss.title,
       }}

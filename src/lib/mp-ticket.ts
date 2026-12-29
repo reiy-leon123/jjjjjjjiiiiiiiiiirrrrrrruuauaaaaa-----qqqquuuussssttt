@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { CharacterGender } from "@/db/schema";
+import type { CharacterGender, JlptLevel } from "@/db/schema";
 import type { EquippedCosmeticsSnapshot } from "./mp-cosmetics";
 import { resolveMultiplayerSecret } from "./mp-internal-guard";
 
@@ -19,6 +19,7 @@ export interface MultiplayerTicketInput {
   weaponBonus: number;
   cosmetics: EquippedCosmeticsSnapshot;
   consumables: MultiplayerConsumableSnapshot;
+  mmrByJlpt?: Record<JlptLevel, number>;
 }
 
 export interface MultiplayerTicketPayload extends MultiplayerTicketInput {

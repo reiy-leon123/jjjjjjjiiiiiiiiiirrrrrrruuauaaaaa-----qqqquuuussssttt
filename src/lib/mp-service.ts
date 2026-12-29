@@ -40,10 +40,20 @@ export const COOP_ONIGIRI_ITEM_ID = "item-consumable-onigiri";
 export const COOP_TIME_SCROLL_ITEM_ID = "item-consumable-time-scroll";
 const SHADOW_MAX_PER_JLPT = 200;
 
+export interface JlptRankSummary {
+  mmr: number;
+  wins: number;
+  losses: number;
+  winStreak: number;
+  rank: MpRankTier;
+}
+
 export interface CharacterMultiplayerSummary {
   honorTokens: number;
   highestRank: MpRankTier;
   highestMmr: number;
+  mmrByJlpt: Record<JlptLevel, number>;
+  ranksByJlpt: Record<JlptLevel, JlptRankSummary>;
   dailyFirstClearDone: boolean;
   cosmetics: EquippedCosmeticsSnapshot;
   consumables: MultiplayerConsumableSnapshot;
@@ -102,8 +112,31 @@ export async function getCharacterMultiplayerSummary(
   const todayWib = getWibDateKey(nowMs);
 
   let highestMmr = 0;
+  const mmrByJlpt: Record<JlptLevel, number> = {
+    N5: 0,
+    N4: 0,
+    N3: 0,
+    N2: 0,
+    N1: 0,
+  };
+  const baseRankTier = getRankByMmr(0);
+  const ranksByJlpt: Record<JlptLevel, JlptRankSummary> = {
+    N5: { mmr: 0, wins: 0, losses: 0, winStreak: 0, rank: baseRankTier },
+    N4: { mmr: 0, wins: 0, losses: 0, winStreak: 0, rank: baseRankTier },
+    N3: { mmr: 0, wins: 0, losses: 0, winStreak: 0, rank: baseRankTier },
+    N2: { mmr: 0, wins: 0, losses: 0, winStreak: 0, rank: baseRankTier },
+    N1: { mmr: 0, wins: 0, losses: 0, winStreak: 0, rank: baseRankTier },
+  };
   for (const row of rankRows) {
     const effective = applyLazyPeriodReset(row, nowMs);
+    mmrByJlpt[row.jlptLevel] = effective.mmr;
+    ranksByJlpt[row.jlptLevel] = {
+      mmr: effective.mmr,
+      wins: row.wins,
+      losses: row.losses,
+      winStreak: row.winStreak,
+      rank: getRankByMmr(effective.mmr),
+    };
     if (effective.mmr > highestMmr) highestMmr = effective.mmr;
   }
 
@@ -141,6 +174,8 @@ export async function getCharacterMultiplayerSummary(
     honorTokens: meta?.honorTokens ?? 0,
     highestRank: getRankByMmr(highestMmr),
     highestMmr,
+    mmrByJlpt,
+    ranksByJlpt,
     dailyFirstClearDone: meta?.dailyRaidFirstClearDate === todayWib,
     cosmetics,
     consumables: {

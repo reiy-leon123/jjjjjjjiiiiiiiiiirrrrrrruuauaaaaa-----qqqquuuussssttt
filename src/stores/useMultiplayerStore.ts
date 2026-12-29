@@ -145,6 +145,126 @@ export interface MpVisualCue {
   outcomes?: MpRoundRevealOutcome[];
 }
 
+// --- State Versus 1v1 Arena (Tahap 6B — ZERO correctIndex) ---
+
+export type MpVersusMode = "versus_ranked" | "versus_friendly";
+export type MpVersusModifier =
+  "normal" | "sudden_death" | "blitz_5s" | "kanji_only";
+export type MpVersusPhase =
+  | "LOBBY"
+  | "WAITING_OPPONENT"
+  | "COUNTDOWN"
+  | "ROUND_ACTIVE"
+  | "ROUND_REVEAL"
+  | "MATCH_ENDED";
+
+export interface MpVersusFriendlyConfig {
+  jlptLevel: JlptLevel;
+  totalRounds: 5 | 8 | 10;
+  timeLimitSec: 5 | 10 | 12;
+  modifier: MpVersusModifier;
+}
+
+export interface MpVersusPlayerView {
+  characterId: string;
+  name: string;
+  gender: CharacterGender;
+  level: number;
+  mmr: number;
+  isShadow: boolean;
+  hp: number;
+  maxHp: number;
+  ready: boolean;
+  connected: boolean;
+  dropped: boolean;
+  hasAnswered: boolean;
+  correctStreak: number;
+  overdrive: boolean;
+  consecutiveTimeouts: number;
+  totalDamage: number;
+  correctCount: number;
+  wrongCount: number;
+  critCount: number;
+  cosmetics: EquippedCosmeticsSnapshot;
+}
+
+export interface MpVersusActiveRoundView extends MpActiveRoundView {
+  isSuddenDeath: boolean;
+}
+
+export interface MpVersusRoundRevealOutcome {
+  characterId: string;
+  isCorrect: boolean;
+  isCritical: boolean;
+  answerMs: number | null;
+  damageDealt: number;
+  damageTaken: number;
+  role: "attacker" | "parry" | "simultaneous" | "stunned" | "miss";
+  overdriveApplied: boolean;
+}
+
+export interface MpVersusRoundRevealView {
+  roundId: string;
+  isSuddenDeath: boolean;
+  revealedAnswerIndex: 0 | 1 | 2 | 3;
+  revealedAnswerText: string;
+  explanation: string;
+  clashType:
+    | "clean_hit"
+    | "speed_clash"
+    | "simultaneous_clash"
+    | "double_miss"
+    | "sudden_death";
+  suddenPressureApplied: boolean;
+  outcomes: MpVersusRoundRevealOutcome[];
+}
+
+export interface MpVersusFinalizedPlayer {
+  characterId: string;
+  name: string;
+  isShadow: boolean;
+  won: boolean;
+  draw: boolean;
+  totalDamage: number;
+  correctCount: number;
+  wrongCount: number;
+  expGained: number;
+  coinsGained: number;
+  honorTokensGained: number;
+  friendlyLimitReached: boolean;
+  leveledUp: boolean;
+  newLevel: number;
+  mmrBefore: number;
+  mmrDelta: number;
+  newMmr: number;
+  rankBeforeName: string;
+  rankAfterName: string;
+  promoted: boolean;
+  mistakes: MpVerifiedMistake[];
+}
+
+export type MpVersusWinReason =
+  "ko" | "hp_lead" | "sudden_death" | "walkover_dc" | "walkover_afk" | "draw";
+
+export interface MpVersusMatchSummary {
+  matchId: string;
+  mode: MpVersusMode;
+  jlptLevel: JlptLevel;
+  roundsPlayed: number;
+  isShadowMatch: boolean;
+  winnerCharacterId: string | null;
+  draw: boolean;
+  winReason: MpVersusWinReason;
+  players: MpVersusFinalizedPlayer[];
+}
+
+export interface MpVersusVisualCue {
+  seq: number;
+  clashType: MpVersusRoundRevealView["clashType"];
+  suddenPressureApplied: boolean;
+  outcomes: MpVersusRoundRevealOutcome[];
+}
+
 interface MultiplayerStoreState {
   connectionStatus: MpConnectionStatus;
   pingMs: number | null;
@@ -166,7 +286,19 @@ interface MultiplayerStoreState {
   matchSummary: MpMatchSummary | null;
   errorMessage: string | null;
 
+  versusMode: MpVersusMode;
+  versusPhase: MpVersusPhase;
+  versusFriendlyConfig: MpVersusFriendlyConfig | null;
+  isShadowMatch: boolean;
+  versusPlayers: MpVersusPlayerView[];
+  versusActiveRound: MpVersusActiveRoundView | null;
+  versusReveal: MpVersusRoundRevealView | null;
+  versusSummary: MpVersusMatchSummary | null;
+  rematchRequestedBy: string[];
+  versusCue: MpVersusVisualCue | null;
+
   reset: () => void;
+  resetVersus: () => void;
   setConnectionStatus: (status: MpConnectionStatus) => void;
   setPingMs: (pingMs: number | null) => void;
   setErrorMessage: (message: string | null) => void;
@@ -205,6 +337,30 @@ interface MultiplayerStoreState {
   pushEmote: (emote: MpEmoteEvent) => void;
   pruneOldEmotes: (nowMs: number) => void;
   applyMatchSummary: (summary: MpMatchSummary) => void;
+
+  applyVersusRoomState: (payload: {
+    code: string;
+    mode: MpVersusMode;
+    phase: MpVersusPhase;
+    jlptLevel: JlptLevel;
+    friendlyConfig: MpVersusFriendlyConfig | null;
+    hostCharacterId: string;
+    isShadowMatch: boolean;
+    players: MpVersusPlayerView[];
+    countdownSec: number;
+    activeRound: MpVersusActiveRoundView | null;
+    roundReveal: MpVersusRoundRevealView | null;
+    rematchRequestedBy: string[];
+    matchSummary: MpVersusMatchSummary | null;
+  }) => void;
+  applyVersusRoundStart: (round: MpVersusActiveRoundView) => void;
+  markVersusAnswered: (characterId: string) => void;
+  applyVersusRoundReveal: (
+    reveal: MpVersusRoundRevealView,
+    players: MpVersusPlayerView[],
+  ) => void;
+  applyVersusRematchState: (rematchRequestedBy: string[]) => void;
+  applyVersusSummary: (summary: MpVersusMatchSummary) => void;
 }
 
 const INITIAL_STATE = {
@@ -227,17 +383,34 @@ const INITIAL_STATE = {
   cueSeq: 0,
   matchSummary: null as MpMatchSummary | null,
   errorMessage: null as string | null,
+
+  versusMode: "versus_ranked" as MpVersusMode,
+  versusPhase: "WAITING_OPPONENT" as MpVersusPhase,
+  versusFriendlyConfig: null as MpVersusFriendlyConfig | null,
+  isShadowMatch: false,
+  versusPlayers: [] as MpVersusPlayerView[],
+  versusActiveRound: null as MpVersusActiveRoundView | null,
+  versusReveal: null as MpVersusRoundRevealView | null,
+  versusSummary: null as MpVersusMatchSummary | null,
+  rematchRequestedBy: [] as string[],
+  versusCue: null as MpVersusVisualCue | null,
 };
 
 export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
   ...INITIAL_STATE,
 
   reset: () => set({ ...INITIAL_STATE }),
+  resetVersus: () => set({ ...INITIAL_STATE }),
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
   setPingMs: (pingMs) => set({ pingMs }),
   setErrorMessage: (errorMessage) => set({ errorMessage }),
   setSelectedIndex: (selectedIndex) => set({ selectedIndex }),
-  setCountdown: (countdownSec) => set({ roomPhase: "COUNTDOWN", countdownSec }),
+  setCountdown: (countdownSec) =>
+    set({
+      roomPhase: "COUNTDOWN",
+      versusPhase: "COUNTDOWN",
+      countdownSec,
+    }),
 
   applyRoomState: (payload) =>
     set((state) => ({
@@ -350,5 +523,68 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
       roomPhase: "MATCH_ENDED",
       matchSummary,
       activeRound: null,
+    }),
+
+  applyVersusRoomState: (payload) =>
+    set((state) => ({
+      roomCode: payload.code,
+      versusMode: payload.mode,
+      versusPhase: payload.phase,
+      jlptLevel: payload.jlptLevel,
+      versusFriendlyConfig: payload.friendlyConfig,
+      hostCharacterId: payload.hostCharacterId,
+      isShadowMatch: payload.isShadowMatch,
+      versusPlayers: payload.players,
+      countdownSec: payload.countdownSec,
+      versusActiveRound: payload.activeRound,
+      versusReveal: payload.roundReveal,
+      rematchRequestedBy: payload.rematchRequestedBy,
+      versusSummary: payload.matchSummary,
+      selectedIndex:
+        payload.activeRound?.roundId === state.versusActiveRound?.roundId
+          ? state.selectedIndex
+          : null,
+    })),
+
+  applyVersusRoundStart: (round) =>
+    set({
+      versusPhase: "ROUND_ACTIVE",
+      versusActiveRound: round,
+      selectedIndex: null,
+      versusReveal: null,
+      countdownSec: 0,
+    }),
+
+  markVersusAnswered: (characterId) =>
+    set((state) => ({
+      versusPlayers: state.versusPlayers.map((p) =>
+        p.characterId === characterId ? { ...p, hasAnswered: true } : p,
+      ),
+    })),
+
+  applyVersusRoundReveal: (reveal, players) =>
+    set((state) => {
+      const nextSeq = state.cueSeq + 1;
+      return {
+        versusPhase: "ROUND_REVEAL",
+        versusReveal: reveal,
+        versusPlayers: players,
+        cueSeq: nextSeq,
+        versusCue: {
+          seq: nextSeq,
+          clashType: reveal.clashType,
+          suddenPressureApplied: reveal.suddenPressureApplied,
+          outcomes: reveal.outcomes,
+        },
+      };
+    }),
+
+  applyVersusRematchState: (rematchRequestedBy) => set({ rematchRequestedBy }),
+
+  applyVersusSummary: (versusSummary) =>
+    set({
+      versusPhase: "MATCH_ENDED",
+      versusSummary,
+      versusActiveRound: null,
     }),
 }));

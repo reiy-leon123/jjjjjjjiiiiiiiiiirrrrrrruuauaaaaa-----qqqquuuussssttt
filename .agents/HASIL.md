@@ -1,26 +1,8 @@
-# HASIL.md — hasil `bun run check`
+# Hasil Verifikasi Tahap 6B + Fallback HubPage
 
-- Waktu: 2026-12-28 17:00 WIB
-- Commit: 7b62f8e (+ 41 berkas berubah)
-- Perintah: `bun run check`
-- Exit code: 0
-- Status: **LULUS**
-- Log penuh: `.agents/logs/check.log`
-
-## Ringkasan Gate
-| Gate | Status |
-|---|---|
-| lint (Biome) | LULUS |
-| typecheck (`tsc --noEmit`) | LULUS |
-| test (`bun test`) | LULUS |
-| audit (`audit:all`) | LULUS |
-| build (`next build`) | LULUS |
-
-## Galat (maks 10, urutan kemunculan)
-(Tidak ada galat.)
-
-## Catatan
-- Biome memeriksa 97 berkas tanpa perubahan atau galat.
-- `bun test`: 48 pass, 0 fail (1241 `expect()`) pada 8 berkas tes.
-- `audit:all`: 6/6 lulus (13 route file / 17 handler: 16 terjaga sesi, 1 publik auth; 10/10 mutasi terjaga origin; 72 berkas anti-cheat bersih; 8/8 `isSubmittingRef`; 0 overlay dialog tanpa semantik; 10/10 kontrol formulir berlabel).
-- `next build` (Next.js 16.5.3 Turbopack) selesai tanpa galat (19/19 halaman statis/rute baru `/shop`, `/api/shop/*`, `/api/adventure/use-item`).
+- **Biome (`bun run lint`)**: 221 berkas diperiksa, 0 error, 0 warning.
+- **TypeScript (`bun run typecheck` & `mp-server typecheck`)**: 0 error di kedua proyek.
+- **Unit Test (`bun test`)**: 124 pass, 0 fail, 17.507 expect() calls (23 berkas) pada putaran `check:quick`; catatan: `src/lib/mp-questions.test.ts` sempat terkena timeout default 5000 ms saat CPU sibuk (lulus 535 ms saat run awal).
+- **Worker Test (`bun test mp-server/src`)**: 17 pass, 0 fail (4 berkas).
+- **Audit Gate (`bun run audit:all`)**: 6/6 lulus (30/30 route handler terjaga, 22/22 mutasi origin/HMAC terjaga, 0 pelanggaran anti-cheat/XSS/secret, 15/15 `isSubmittingRef`, 0 dialog ilegal, 43/43 label formulir).
+- **Production Build (`bun run build`)**: exit code 0 (Turbopack) — rute `/api/internal/multiplayer/ghost` dan `/multiplayer/versus/[code]` terbangun bersih.

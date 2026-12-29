@@ -5,6 +5,7 @@ import {
   calcCoopBossHp,
   calcCoopPlayerStats,
   resolveCoopRound,
+  resolveVersusRound,
 } from "./combat";
 
 describe("mp-server Co-op combat engine", () => {
@@ -185,5 +186,246 @@ describe("mp-server Co-op combat engine", () => {
     expect(awards.size).toBe(2);
     expect(awards.get("a")).toBe("Top Damage");
     expect(awards.get("b")).toBe("Tangan Kilat");
+  });
+});
+
+describe("mp-server Versus 1v1 combat engine", () => {
+  test("clean hit memberi 20 normal / 30 critical + 5 overdrive saat streak >= 3", () => {
+    const res = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 100,
+          correctStreak: 2,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 1,
+          answerMs: 2000,
+        },
+        {
+          characterId: "b",
+          hp: 100,
+          correctStreak: 1,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 4000,
+        },
+      ],
+      correctIndex: 1,
+      timeLimitMs: 10_000,
+      roundNumber: 3,
+      isSuddenDeath: false,
+    });
+
+    expect(res.clashType).toBe("clean_hit");
+    expect(res.outcomes[0]?.damageDealt).toBe(35); // 30 crit + 5 overdrive
+    expect(res.updatedPlayers[1]?.hp).toBe(65);
+    expect(res.updatedPlayers[0]?.overdrive).toBe(true);
+    expect(res.updatedPlayers[1]?.correctStreak).toBe(0);
+  });
+
+  test("speed clash: pemenang lebih cepat menyerang penuh, lebih lambat Parry Counter 10", () => {
+    const res = resolveVersusRound({
+      players: [
+        {
+          characterId: "fast",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 2,
+          answerMs: 2500,
+        },
+        {
+          characterId: "slow",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 2,
+          answerMs: 5500,
+        },
+      ],
+      correctIndex: 2,
+      timeLimitMs: 10_000,
+      roundNumber: 1,
+      isSuddenDeath: false,
+    });
+
+    expect(res.clashType).toBe("speed_clash");
+    expect(res.outcomes[0]?.role).toBe("attacker");
+    expect(res.outcomes[0]?.damageDealt).toBe(30);
+    expect(res.outcomes[1]?.role).toBe("parry");
+    expect(res.outcomes[1]?.damageDealt).toBe(10);
+    expect(res.updatedPlayers[0]?.hp).toBe(90);
+    expect(res.updatedPlayers[1]?.hp).toBe(70);
+  });
+
+  test("double miss ronde 8+ memicu Sudden Pressure -10 HP untuk kedua pemain", () => {
+    const r7 = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 50,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: null,
+          answerMs: null,
+        },
+        {
+          characterId: "b",
+          hp: 50,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 4000,
+        },
+      ],
+      correctIndex: 3,
+      timeLimitMs: 10_000,
+      roundNumber: 7,
+      isSuddenDeath: false,
+    });
+    expect(r7.suddenPressureApplied).toBe(false);
+    expect(r7.updatedPlayers[0]?.hp).toBe(50);
+
+    const r8 = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 50,
+          correctStreak: 0,
+          consecutiveTimeouts: 1,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: null,
+          answerMs: null,
+        },
+        {
+          characterId: "b",
+          hp: 50,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 4000,
+        },
+      ],
+      correctIndex: 3,
+      timeLimitMs: 10_000,
+      roundNumber: 8,
+      isSuddenDeath: false,
+    });
+    expect(r8.suddenPressureApplied).toBe(true);
+    expect(r8.updatedPlayers[0]?.hp).toBe(40);
+    expect(r8.updatedPlayers[1]?.hp).toBe(40);
+    expect(r8.updatedPlayers[0]?.consecutiveTimeouts).toBe(2);
+  });
+
+  test("Sudden Death dimenangkan pemain yang lebih cepat atau Draw bila seri", () => {
+    const winRes = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 40,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 1,
+          answerMs: 3100,
+        },
+        {
+          characterId: "b",
+          hp: 40,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 1,
+          answerMs: 3900,
+        },
+      ],
+      correctIndex: 1,
+      timeLimitMs: 10_000,
+      roundNumber: 11,
+      isSuddenDeath: true,
+    });
+    expect(winRes.clashType).toBe("sudden_death");
+    expect(winRes.suddenDeathWinnerId).toBe("a");
+
+    const drawRes = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 40,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 3000,
+        },
+        {
+          characterId: "b",
+          hp: 40,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 4000,
+        },
+      ],
+      correctIndex: 1,
+      timeLimitMs: 10_000,
+      roundNumber: 11,
+      isSuddenDeath: true,
+    });
+    expect(drawRes.suddenDeathWinnerId).toBeNull();
+  });
+
+  test("anti-bot Versus mencabut Critical pada 3 jawaban benar < 300ms beruntun", () => {
+    const res = resolveVersusRound({
+      players: [
+        {
+          characterId: "bot",
+          hp: 100,
+          correctStreak: 2,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 2,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 180,
+        },
+        {
+          characterId: "fair",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 1,
+          answerMs: 4000,
+        },
+      ],
+      correctIndex: 0,
+      timeLimitMs: 10_000,
+      roundNumber: 3,
+      isSuddenDeath: false,
+    });
+    expect(res.updatedPlayers[0]?.suspiciousSpeedFlag).toBe(true);
+    expect(res.outcomes[0]?.isCritical).toBe(false);
+    expect(res.outcomes[0]?.damageDealt).toBe(25); // 20 normal + 5 overdrive (no crit)
   });
 });
