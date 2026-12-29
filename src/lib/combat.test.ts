@@ -309,4 +309,22 @@ describe("Animated Monster Sheet (3x4 & 9x6) & Manifest", () => {
       }
     }
   });
+
+  test("resolveAdventureAssetManifest memuat far, mid, ground WebP di setiap zona N5-N1", () => {
+    const publicDir = path.join(process.cwd(), "public");
+    for (const jlpt of JLPT_LEVELS) {
+      const slug = jlpt.toLowerCase();
+      const manifest = resolveAdventureAssetManifest("male", jlpt);
+      expect(manifest.backgrounds.far).toBe(`/backgrounds/${slug}/far.webp`);
+      expect(manifest.backgrounds.mid).toBe(`/backgrounds/${slug}/mid.webp`);
+      expect(manifest.backgrounds.ground).toBe(
+        `/backgrounds/${slug}/ground.webp`,
+      );
+
+      for (const layer of ["far", "mid", "ground"] as const) {
+        const rel = manifest.backgrounds[layer] ?? "";
+        expect(fs.existsSync(path.join(publicDir, rel))).toBe(true);
+      }
+    }
+  });
 });

@@ -23,12 +23,14 @@ export class ParallaxController {
   private bossAtmosphere = false;
   private bossLerp = 0;
   private readonly groundHeight = 72;
+  private readonly isArenaMode: boolean;
 
   constructor(
     textures: { far: Texture; mid: Texture; ground: Texture },
     width: number,
     height: number,
   ) {
+    this.isArenaMode = textures.ground.height >= 256;
     this.farLayer = new TilingSprite({ texture: textures.far, width, height });
     this.midLayer = new TilingSprite({
       texture: textures.mid,
@@ -46,12 +48,28 @@ export class ParallaxController {
   }
 
   public getGroundTopY(height: number): number {
+    if (this.isArenaMode) {
+      return Math.round(height * 0.8);
+    }
     return height - this.groundHeight + 12;
   }
 
   public resize(width: number, height: number): void {
     const safeW = Math.max(1, width);
     const safeH = Math.max(1, height);
+
+    if (this.isArenaMode) {
+      const layers = [this.farLayer, this.midLayer, this.groundLayer];
+      for (const layer of layers) {
+        layer.x = 0;
+        layer.y = 0;
+        layer.width = safeW;
+        layer.height = safeH;
+        const scale = safeH / Math.max(1, layer.texture.height);
+        layer.tileScale.set(scale, scale);
+      }
+      return;
+    }
 
     this.farLayer.width = safeW;
     this.farLayer.height = safeH;
@@ -94,6 +112,12 @@ export class ParallaxController {
     }
 
     const dt = deltaTime * this.speedFactor;
+    if (this.isArenaMode) {
+      this.farLayer.tilePosition.x -= 0.16 * dt;
+      this.midLayer.tilePosition.x -= 0.72 * dt;
+      this.groundLayer.tilePosition.x -= 2.55 * dt;
+      return;
+    }
     this.farLayer.tilePosition.x -= 0.35 * dt;
     this.midLayer.tilePosition.x -= 1.15 * dt;
     this.groundLayer.tilePosition.x -= 2.85 * dt;

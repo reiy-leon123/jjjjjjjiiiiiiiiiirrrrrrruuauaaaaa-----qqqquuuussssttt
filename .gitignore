@@ -54,3 +54,22 @@ public/monsters/*.crdownload
 public/monsters/aekashics/
 public/monsters/aekashics-animated/
 public/monsters/pipoya/
+
+# Raw background asset packs (keep only optimized public/backgrounds/n5..n1/*.webp)
+public/backgrounds/__MACOSX/
+public/backgrounds/PNG/
+public/backgrounds/PSD/
+public/backgrounds/1/
+public/backgrounds/2/
+public/backgrounds/3/
+public/backgrounds/4/
+public/backgrounds/5/
+public/backgrounds/6/
+public/backgrounds/7/
+public/backgrounds/8/
+public/backgrounds/*.psd
+public/backgrounds/*.pdf
+public/backgrounds/*.url
+public/backgrounds/COUPON.png
+public/backgrounds/license.txt
+public/backgrounds/readme.txt
