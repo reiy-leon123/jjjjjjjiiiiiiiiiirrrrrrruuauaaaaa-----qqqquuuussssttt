@@ -57,5 +57,14 @@ public/items/weapon/
 public/items/weapon-armor-dark-fantasy/
 public/items/generated/
 
+# Aset produksi yang sudah dimigrasi ke Cloudflare R2 (https://assets.aruji-quest.web.id)
+# Manifest statis di src/lib/asset-manifest.generated.json menggantikan scan fs lokal di Vercel.
+# Tetap dipertahankan di Git/lokal untuk dev lokal dan paket standalone Windows/Linux.
+public/assets/audio/
+public/backgrounds/
+public/character/
+public/items/
+public/monsters/
+
 # Cloudflare Workers multiplayer server (deploy terpisah)
 mp-server/
