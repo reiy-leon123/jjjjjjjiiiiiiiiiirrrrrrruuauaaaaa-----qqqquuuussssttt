@@ -20,7 +20,7 @@ export const N2_EXTRA_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "影響 (えいきょう / eikyou) berarti pengaruh atau dampak terhadap sesuatu.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-ei-shadow",
     audioUrl: null,
   },
   {
@@ -39,7 +39,7 @@ export const N2_EXTRA_QUESTIONS: SeedQuestion[] = [
     correctIndex: 1,
     explanation:
       "確認 (kakunin) berarti memastikan atau mengonfirmasi kebenaran suatu hal.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n3-kaku",
     audioUrl: null,
   },
   {
@@ -53,7 +53,7 @@ export const N2_EXTRA_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "効率 (こうりつ / kouritsu) berarti efisiensi dalam kerja atau proses.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kou-effect",
     audioUrl: null,
   },
   {
@@ -67,7 +67,7 @@ export const N2_EXTRA_QUESTIONS: SeedQuestion[] = [
     correctIndex: 2,
     explanation:
       "批判 (hihan) berarti kritik atau penilaian tajam terhadap suatu pendapat/tindakan.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-hi-critique",
     audioUrl: null,
   },
   {
@@ -81,7 +81,7 @@ export const N2_EXTRA_QUESTIONS: SeedQuestion[] = [
     correctIndex: 3,
     explanation:
       "現象 (げんしょう / genshou) berarti fenomena atau gejala yang tampak.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-shou-elephant",
     audioUrl: null,
   },
 

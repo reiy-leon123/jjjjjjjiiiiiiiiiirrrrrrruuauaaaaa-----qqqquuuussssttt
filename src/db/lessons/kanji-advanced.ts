@@ -1,31 +1,7 @@
 import type { SeedLesson } from "./types";
 
 export const KANJI_ADVANCED_LESSONS: SeedLesson[] = [
-  // --- 4 Kanji Starter N2–N1 (orderIndex anti-tabrakan: N2 2001+, N1 3001+) ---
-  {
-    id: "lesson-kanji-n2-ha",
-    category: "kanji",
-    jlptLevel: "N2",
-    symbol: "把",
-    reading: "ha",
-    meaning: "Menggenggam / Memahami (dalam 把握)",
-    mnemonicTrick:
-      "Tangan (扌) menggenggam erat gulungan besar (巴) — melambangkan pemahaman menyeluruh.",
-    visualHint: "Radikal tangan 扌 di kiri + bentuk gulungan 巴 di kanan.",
-    orderIndex: 2001,
-  },
-  {
-    id: "lesson-kanji-n2-i",
-    category: "kanji",
-    jlptLevel: "N2",
-    symbol: "維",
-    reading: "i",
-    meaning: "Menjaga / Mempertahankan (dalam 維持)",
-    mnemonicTrick:
-      "Benang kuat (糸) mengikat burung (隹) tetap aman di tempatnya agar terus terjaga.",
-    visualHint: "Radikal benang 糸 di kiri + radikal burung 隹 di kanan.",
-    orderIndex: 2002,
-  },
+  // --- 2 Kanji Starter N1 (orderIndex anti-tabrakan: N1 3001+) ---
   {
     id: "lesson-kanji-n1-mou",
     category: "kanji",

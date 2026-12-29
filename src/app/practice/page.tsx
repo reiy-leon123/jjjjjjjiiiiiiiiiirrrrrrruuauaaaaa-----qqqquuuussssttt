@@ -68,7 +68,7 @@ export default async function PracticePage({
       })
       .from(srsCards)
       .where(eq(srsCards.characterId, character.id))
-      .limit(2000),
+      .limit(3000),
   ]);
 
   const initialDecks: PracticeDeckDTO[] = deckRows.map((row) => ({

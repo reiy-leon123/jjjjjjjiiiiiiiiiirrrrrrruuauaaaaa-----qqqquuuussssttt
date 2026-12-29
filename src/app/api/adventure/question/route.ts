@@ -163,7 +163,7 @@ export async function GET(request: Request) {
       })
       .from(srsCards)
       .where(eq(srsCards.characterId, auth.character.id))
-      .limit(2000),
+      .limit(3000),
     db
       .select({ lessonId: lessonProgress.lessonId })
       .from(lessonProgress)
@@ -173,7 +173,7 @@ export async function GET(request: Request) {
           eq(lessonProgress.status, "learning"),
         ),
       )
-      .limit(1000),
+      .limit(2000),
   ]);
 
   const srsMap = new Map<string, FsrsCardWithCounts>(

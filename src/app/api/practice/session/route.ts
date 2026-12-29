@@ -74,7 +74,7 @@ export async function POST(request: Request) {
       })
       .from(srsCards)
       .where(eq(srsCards.characterId, auth.character.id))
-      .limit(2000),
+      .limit(3000),
   ]);
 
   const levelSet = new Set(data.jlptLevels);

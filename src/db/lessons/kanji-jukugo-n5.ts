@@ -422,15 +422,7 @@ export const KANJI_JUKUGO_N5_AND_ADV: Record<
     { word: "会社", reading: "かいしゃ", meaning: "Perusahaan" },
   ],
 
-  // --- 4 Kanji Starter N2–N1 ---
-  "lesson-kanji-n2-ha": [
-    { word: "把握", reading: "はあく", meaning: "Memahami secara menyeluruh" },
-    { word: "把握する", reading: "はあくする", meaning: "Menguasai situasi" },
-  ],
-  "lesson-kanji-n2-i": [
-    { word: "維持", reading: "いじ", meaning: "Pemeliharaan / Menjaga" },
-    { word: "維持費", reading: "いじひ", meaning: "Biaya pemeliharaan" },
-  ],
+  // --- 2 Kanji Starter N1 ---
   "lesson-kanji-n1-mou": [
     { word: "網羅", reading: "もうら", meaning: "Mencakup seluruhnya" },
     { word: "網羅的", reading: "もうらてき", meaning: "Komprehensif" },

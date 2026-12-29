@@ -20,10 +20,10 @@ describe("dojo-audio", () => {
     expect(romajiToHiragana("n")).toBe("ん");
   });
 
-  test("seluruh 759 SEED_LESSONS menghasilkan speechText aksara Jepang murni dan 713 file audio unik", () => {
+  test("seluruh 1117 SEED_LESSONS menghasilkan speechText aksara Jepang murni dan 1071 file audio unik", () => {
     const audioPaths = new Set<string>();
 
-    expect(SEED_LESSONS.length).toBe(759);
+    expect(SEED_LESSONS.length).toBe(1117);
     for (const lesson of SEED_LESSONS) {
       const speechText = buildLessonSpeechText(lesson);
       expect(speechText.length).toBeGreaterThanOrEqual(1);
@@ -35,7 +35,7 @@ describe("dojo-audio", () => {
       audioPaths.add(audioPath);
     }
 
-    expect(audioPaths.size).toBe(713);
+    expect(audioPaths.size).toBe(1071);
   });
 
   test("getLessonAudioPath berbagi file untuk pasangan Hiragana & Katakana yang sama", () => {

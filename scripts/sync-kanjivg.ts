@@ -13,6 +13,12 @@ import os from "node:os";
 import path from "node:path";
 import { HIRAGANA_LESSONS } from "../src/db/lessons/hiragana";
 import { KANJI_ADVANCED_LESSONS } from "../src/db/lessons/kanji-advanced";
+import { KANJI_N2_LESSONS_A } from "../src/db/lessons/kanji-n2-a";
+import { KANJI_N2_LESSONS_B } from "../src/db/lessons/kanji-n2-b";
+import { KANJI_N2_LESSONS_C } from "../src/db/lessons/kanji-n2-c";
+import { KANJI_N2_LESSONS_D } from "../src/db/lessons/kanji-n2-d";
+import { KANJI_N2_LESSONS_E } from "../src/db/lessons/kanji-n2-e";
+import { KANJI_N2_LESSONS_F } from "../src/db/lessons/kanji-n2-f";
 import { KANJI_N3_LESSONS_A } from "../src/db/lessons/kanji-n3-a";
 import { KANJI_N3_LESSONS_B } from "../src/db/lessons/kanji-n3-b";
 import { KANJI_N3_LESSONS_C } from "../src/db/lessons/kanji-n3-c";
@@ -110,6 +116,36 @@ const GROUPS: readonly StrokeGroup[] = [
     file: "kanji-n3-f.ts",
     exportName: "KANJI_N3_STROKE_DATA_F",
     lessons: KANJI_N3_LESSONS_F,
+  },
+  {
+    file: "kanji-n2-a.ts",
+    exportName: "KANJI_N2_STROKE_DATA_A",
+    lessons: KANJI_N2_LESSONS_A,
+  },
+  {
+    file: "kanji-n2-b.ts",
+    exportName: "KANJI_N2_STROKE_DATA_B",
+    lessons: KANJI_N2_LESSONS_B,
+  },
+  {
+    file: "kanji-n2-c.ts",
+    exportName: "KANJI_N2_STROKE_DATA_C",
+    lessons: KANJI_N2_LESSONS_C,
+  },
+  {
+    file: "kanji-n2-d.ts",
+    exportName: "KANJI_N2_STROKE_DATA_D",
+    lessons: KANJI_N2_LESSONS_D,
+  },
+  {
+    file: "kanji-n2-e.ts",
+    exportName: "KANJI_N2_STROKE_DATA_E",
+    lessons: KANJI_N2_LESSONS_E,
+  },
+  {
+    file: "kanji-n2-f.ts",
+    exportName: "KANJI_N2_STROKE_DATA_F",
+    lessons: KANJI_N2_LESSONS_F,
   },
   {
     file: "kanji-advanced.ts",

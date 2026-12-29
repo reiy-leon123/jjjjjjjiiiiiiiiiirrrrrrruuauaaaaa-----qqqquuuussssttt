@@ -34,8 +34,6 @@ export const KANJI_THEME_LABELS: Record<KanjiThemeId, string> = {
 };
 
 const ADVANCED_THEME_BY_ID: Record<string, KanjiThemeId> = {
-  "lesson-kanji-n2-ha": "belajar_ilmu",
-  "lesson-kanji-n2-i": "kerja_aktivitas",
   "lesson-kanji-n1-mou": "kerja_aktivitas",
   "lesson-kanji-n1-sui": "kerja_aktivitas",
 };
@@ -96,6 +94,16 @@ export function getKanjiTheme(lesson: {
   if (idx >= 1226 && idx <= 1270) return "sifat_angka";
   if (idx >= 1271 && idx <= 1315) return "kerja_aktivitas";
   if (idx >= 1316 && idx <= 1360) return "gerak_perubahan";
+
+  // N2 (orderIndex 2001..2360 -> 360 Kanji, 45 per tema)
+  if (idx >= 2001 && idx <= 2045) return "belajar_ilmu";
+  if (idx >= 2046 && idx <= 2090) return "orang_tubuh";
+  if (idx >= 2091 && idx <= 2135) return "alam_waktu";
+  if (idx >= 2136 && idx <= 2180) return "tempat_arah";
+  if (idx >= 2181 && idx <= 2225) return "benda_budaya";
+  if (idx >= 2226 && idx <= 2270) return "sifat_angka";
+  if (idx >= 2271 && idx <= 2315) return "kerja_aktivitas";
+  if (idx >= 2316 && idx <= 2360) return "gerak_perubahan";
 
   return null;
 }

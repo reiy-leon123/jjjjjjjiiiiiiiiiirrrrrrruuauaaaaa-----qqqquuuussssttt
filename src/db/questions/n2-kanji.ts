@@ -15,7 +15,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["keikou", "keiken", "keizoku", "keikai"],
     correctIndex: 0,
     explanation: "傾向 (けいこう / keikou) berarti kecenderungan atau tren.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n3-katamuku",
     audioUrl: null,
   },
   {
@@ -29,7 +29,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 1,
     explanation:
       "対象 (taishou) berarti target, sasaran, atau subjek pembahasan.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-tai-pair",
     audioUrl: null,
   },
   {
@@ -43,7 +43,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 2,
     explanation:
       "実施 (じっし / jisshi) berarti pelaksanaan atau implementasi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-shi-implement",
     audioUrl: null,
   },
   {
@@ -56,7 +56,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Penundaan", "Pengurangan", "Pembatalan", "Pencapaian"],
     correctIndex: 3,
     explanation: "達成 (tassei) berarti berhasil mencapai target atau tujuan.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n3-tassuru",
     audioUrl: null,
   },
   {
@@ -70,7 +70,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "獲得 (かくとく / kakutoku) berarti memperoleh atau meraih sesuatu.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kaku-acquire",
     audioUrl: null,
   },
   {
@@ -89,7 +89,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 1,
     explanation:
       "促進 (sokushin) berarti memacu atau mempercepat suatu proses.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-soku-urge",
     audioUrl: null,
   },
   {
@@ -103,7 +103,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 2,
     explanation:
       "削減 (さくげん / sakugen) berarti pemangkasan atau pengurangan biaya/jumlah.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-saku-cut",
     audioUrl: null,
   },
   {
@@ -122,7 +122,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 3,
     explanation:
       "廃棄 (haiki) berarti membuang atau memusnahkan barang tak terpakai/limbah.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-hai-discard",
     audioUrl: null,
   },
   {
@@ -136,7 +136,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "確保 (かくほ / kakuho) berarti mengamankan atau memastikan ketersediaan.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-ho-protect",
     audioUrl: null,
   },
   {
@@ -154,7 +154,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     ],
     correctIndex: 1,
     explanation: "拡大 (kakudai) berarti memperluas atau memperbesar skala.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kaku-expand",
     audioUrl: null,
   },
   {
@@ -168,7 +168,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 2,
     explanation:
       "縮小 (しゅくしょう / shukushou) berarti penyusutan atau pengecilan skala.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n3-chijimu",
     audioUrl: null,
   },
   {
@@ -182,7 +182,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 3,
     explanation:
       "提供 (teikyou) berarti menyediakan layanan, data, atau barang.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-tei-offer",
     audioUrl: null,
   },
   {
@@ -196,7 +196,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "要求 (ようきゅう / youkyuu) berarti tuntutan atau permintaan tegas.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-you-require",
     audioUrl: null,
   },
   {
@@ -214,7 +214,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     ],
     correctIndex: 1,
     explanation: "主張 (shuchou) berarti menegaskan pendapat atau klaim.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-chou-stretch",
     audioUrl: null,
   },
   {
@@ -227,7 +227,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["teishi", "teiki", "teian", "teiji"],
     correctIndex: 2,
     explanation: "提案 (ていあん / teian) berarti usulan atau proposal.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-tei-offer",
     audioUrl: null,
   },
   {
@@ -240,7 +240,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Penolakan", "Penundaan", "Pengaduan", "Persetujuan resmi"],
     correctIndex: 3,
     explanation: "承認 (shounin) berarti menyetujui secara resmi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-shou-accept",
     audioUrl: null,
   },
   {
@@ -253,7 +253,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["kyohi", "kyoka", "kyouyu", "kyoumi"],
     correctIndex: 0,
     explanation: "拒否 (きょひ / kyohi) berarti penolakan tegas.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kyo-refuse",
     audioUrl: null,
   },
   {
@@ -266,7 +266,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Larangan", "Izin / lisensi", "Denda", "Saran"],
     correctIndex: 1,
     explanation: "許可 (kyoka) berarti izin resmi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-ka-possible",
     audioUrl: null,
   },
   {
@@ -279,7 +279,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["seikaku", "seikatsu", "seigen", "seishin"],
     correctIndex: 2,
     explanation: "制限 (せいげん / seigen) berarti batasan atau restriksi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-sei-system",
     audioUrl: null,
   },
   {
@@ -292,7 +292,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Kepatuhan", "Penghargaan", "Perjanjian", "Pelanggaran"],
     correctIndex: 3,
     explanation: "違反 (ihan) berarti melanggar aturan atau hukum.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-i-differ",
     audioUrl: null,
   },
   {
@@ -305,7 +305,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["boushi", "boueki", "bouken", "bousai"],
     correctIndex: 0,
     explanation: "防止 (ぼうし / boushi) berarti pencegahan.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-bou-prevent",
     audioUrl: null,
   },
   {
@@ -324,7 +324,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 1,
     explanation:
       "発生 (hassei) berarti timbul atau terjadi (mis. bencana, masalah).",
-    lessonId: null,
+    lessonId: "lesson-kanji-n4-hatsu",
     audioUrl: null,
   },
   {
@@ -338,7 +338,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 2,
     explanation:
       "対応 (たいおう / taiou) berarti menangani, merespons, atau sesuai dengan.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-ou-respond",
     audioUrl: null,
   },
   {
@@ -352,7 +352,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 3,
     explanation:
       "状況 (joukyou) berarti situasi atau keadaan yang sedang berlangsung.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-jou-condition",
     audioUrl: null,
   },
   {
@@ -365,7 +365,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["kijun", "kigou", "kikan", "kigen"],
     correctIndex: 0,
     explanation: "基準 (きじゅん / kijun) berarti standar atau tolok ukur.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-ki-base",
     audioUrl: null,
   },
   {
@@ -378,7 +378,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Penyatuan", "Perbandingan", "Pengurangan", "Penggantian"],
     correctIndex: 1,
     explanation: "比較 (hikaku) berarti membandingkan dua hal atau lebih.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kaku-compare",
     audioUrl: null,
   },
   {
@@ -391,7 +391,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["bunkatsu", "bunrui", "bunseki", "bunshou"],
     correctIndex: 2,
     explanation: "分析 (ぶんせき / bunseki) berarti analisis.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-seki-analyze",
     audioUrl: null,
   },
   {
@@ -410,7 +410,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 3,
     explanation:
       "分類 (bunrui) berarti mengelompokkan atau mengklasifikasikan.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-rui-type",
     audioUrl: null,
   },
   {
@@ -424,7 +424,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "検討 (けんとう / kentou) berarti meninjau atau mempertimbangkan secara mendalam.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-ken-examine",
     audioUrl: null,
   },
   {
@@ -437,7 +437,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Melemahkan", "Menekankan", "Mengabaikan", "Membatalkan"],
     correctIndex: 1,
     explanation: "強調 (kyouchou) berarti memberi penekanan khusus.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-chou-investigate",
     audioUrl: null,
   },
   {
@@ -450,7 +450,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["kyousou", "kyoumei", "kyouryoku", "kyouiku"],
     correctIndex: 2,
     explanation: "協力 (きょうりょく / kyouryoku) berarti kerja sama.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kyou-cooperate",
     audioUrl: null,
   },
   {
@@ -468,7 +468,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     ],
     correctIndex: 3,
     explanation: "競争 (kyousou) berarti kompetisi atau persaingan.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kyou-compete",
     audioUrl: null,
   },
   {
@@ -481,7 +481,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["kouken", "kouzou", "kouka", "koushou"],
     correctIndex: 0,
     explanation: "貢献 (こうけん / kouken) berarti kontribusi atau sumbangsih.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kou-tribute",
     audioUrl: null,
   },
   {
@@ -494,7 +494,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Permukaan", "Struktur / konstruksi", "Biaya", "Lokasi"],
     correctIndex: 1,
     explanation: "構造 (kouzou) berarti struktur atau susunan bangunan/sistem.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kou-structure",
     audioUrl: null,
   },
   {
@@ -507,7 +507,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["seikatsu", "seikou", "seido", "seiji"],
     correctIndex: 2,
     explanation: "制度 (せいど / seido) berarti sistem atau regulasi resmi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-sei-system",
     audioUrl: null,
   },
   {
@@ -521,7 +521,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 3,
     explanation:
       "政策 (seisaku) berarti kebijakan publik atau strategi pemerintah.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-sei-policy",
     audioUrl: null,
   },
   {
@@ -534,7 +534,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["sangyou", "sanpo", "sanso", "sanka"],
     correctIndex: 0,
     explanation: "産業 (さんぎょう / sangyou) berarti sektor industri.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-san-produce",
     audioUrl: null,
   },
   {
@@ -547,7 +547,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Pengalaman", "Sumber daya", "Produk jadi", "Hutang"],
     correctIndex: 1,
     explanation: "資源 (shigen) berarti sumber daya alam maupun manusia.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-shi-resource",
     audioUrl: null,
   },
   {
@@ -560,7 +560,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["shoukaku", "shourai", "shouhi", "shoumei"],
     correctIndex: 2,
     explanation: "消費 (しょうひ / shouhi) berarti konsumsi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n3-kieru",
     audioUrl: null,
   },
   {
@@ -573,7 +573,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["kyoumi", "kyouiku", "kyouryoku", "kyoukyuu"],
     correctIndex: 3,
     explanation: "供給 (きょうきゅう / kyoukyuu) berarti pasokan atau suplai.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kyuu-supply",
     audioUrl: null,
   },
   {
@@ -587,7 +587,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "需要 (juyou) berarti permintaan dalam ekonomi (lawan dari 供給).",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-ju-demand",
     audioUrl: null,
   },
   {
@@ -600,7 +600,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["yotei", "yosan", "yosou", "yobou"],
     correctIndex: 1,
     explanation: "予算 (よさん / yosan) berarti anggaran biaya.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-san-calc",
     audioUrl: null,
   },
   {
@@ -613,7 +613,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Pinjaman", "Pajak", "Investasi", "Gaji"],
     correctIndex: 2,
     explanation: "投資 (toushi) berarti investasi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-tou-throw",
     audioUrl: null,
   },
   {
@@ -626,7 +626,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["riyou", "rikai", "riyuu", "rieki"],
     correctIndex: 3,
     explanation: "利益 (りえき / rieki) berarti keuntungan atau laba.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-eki-profit",
     audioUrl: null,
   },
   {
@@ -640,7 +640,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "損失 (sonshitsu) berarti kerugian finansial atau kehilangan nilai.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-son-loss",
     audioUrl: null,
   },
   {
@@ -654,7 +654,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 1,
     explanation:
       "継続 (けいぞく / keizoku) berarti keberlanjutan atau terus berlanjut.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kei-inherit",
     audioUrl: null,
   },
   {
@@ -667,7 +667,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["Izin", "Diskon", "Kontrak / perjanjian", "Rekomendasi"],
     correctIndex: 2,
     explanation: "契約 (keiyaku) berarti kontrak atau perjanjian resmi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kei-contract",
     audioUrl: null,
   },
   {
@@ -680,7 +680,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     options: ["hoken", "houhou", "hoshin", "hoshou"],
     correctIndex: 3,
     explanation: "補償 (ほしょう / hoshou) berarti kompensasi atau ganti rugi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-ho-supplement",
     audioUrl: null,
   },
   {
@@ -699,7 +699,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "証明 (shoumei) berarti pembuktian resmi (mis. 証明書 = sertifikat).",
-    lessonId: null,
+    lessonId: "lesson-kanji-n3-shou-proof",
     audioUrl: null,
   },
   {
@@ -713,7 +713,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 1,
     explanation:
       "登録 (とうろく / touroku) berarti pendaftaran atau registrasi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-roku-record",
     audioUrl: null,
   },
   {
@@ -760,7 +760,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "刷新 (さっしん / sasshin) berarti pembaruan menyeluruh atau reformasi.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-satsu-print",
     audioUrl: null,
   },
   {
@@ -792,7 +792,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 2,
     explanation:
       "撤退 (てったい / tettai) berarti penarikan mundur atau keluar dari proyek/pasar.",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-tetsu-withdraw",
     audioUrl: null,
   },
   {
@@ -825,7 +825,7 @@ export const N2_KANJI_QUESTIONS: SeedQuestion[] = [
     correctIndex: 0,
     explanation:
       "緩和 (かんわ / kanwa) berarti pelonggaran atau peredaan (mis. aturan/kemacetan).",
-    lessonId: null,
+    lessonId: "lesson-kanji-n2-kan-loose",
     audioUrl: null,
   },
 ];

@@ -60,7 +60,7 @@ export async function GET(request: Request) {
       })
       .from(srsCards)
       .where(eq(srsCards.characterId, characterId))
-      .limit(2000),
+      .limit(3000),
     db
       .select({
         id: practiceDecks.id,

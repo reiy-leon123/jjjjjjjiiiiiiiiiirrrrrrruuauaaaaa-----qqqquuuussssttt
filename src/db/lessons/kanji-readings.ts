@@ -1,4 +1,10 @@
 import { KANJI_READING_GUIDES_ADVANCED } from "./kanji-readings-advanced";
+import { KANJI_READING_GUIDES_N2_A } from "./kanji-readings-n2-a";
+import { KANJI_READING_GUIDES_N2_B } from "./kanji-readings-n2-b";
+import { KANJI_READING_GUIDES_N2_C } from "./kanji-readings-n2-c";
+import { KANJI_READING_GUIDES_N2_D } from "./kanji-readings-n2-d";
+import { KANJI_READING_GUIDES_N2_E } from "./kanji-readings-n2-e";
+import { KANJI_READING_GUIDES_N2_F } from "./kanji-readings-n2-f";
 import { KANJI_READING_GUIDES_N3_A } from "./kanji-readings-n3-a";
 import { KANJI_READING_GUIDES_N3_B } from "./kanji-readings-n3-b";
 import { KANJI_READING_GUIDES_N3_C } from "./kanji-readings-n3-c";
@@ -38,6 +44,12 @@ export const KANJI_READING_GUIDES_BY_ID: Record<string, KanjiReadingGuide> = {
   ...KANJI_READING_GUIDES_N3_D,
   ...KANJI_READING_GUIDES_N3_E,
   ...KANJI_READING_GUIDES_N3_F,
+  ...KANJI_READING_GUIDES_N2_A,
+  ...KANJI_READING_GUIDES_N2_B,
+  ...KANJI_READING_GUIDES_N2_C,
+  ...KANJI_READING_GUIDES_N2_D,
+  ...KANJI_READING_GUIDES_N2_E,
+  ...KANJI_READING_GUIDES_N2_F,
   ...KANJI_READING_GUIDES_ADVANCED,
 };
 

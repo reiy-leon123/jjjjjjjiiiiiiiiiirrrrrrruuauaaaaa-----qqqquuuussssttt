@@ -1,6 +1,12 @@
 import type { ShopItemEffect } from "@/lib/validators";
 import { HIRAGANA_LESSONS } from "./lessons/hiragana";
 import { KANJI_ADVANCED_LESSONS } from "./lessons/kanji-advanced";
+import { KANJI_N2_LESSONS_A } from "./lessons/kanji-n2-a";
+import { KANJI_N2_LESSONS_B } from "./lessons/kanji-n2-b";
+import { KANJI_N2_LESSONS_C } from "./lessons/kanji-n2-c";
+import { KANJI_N2_LESSONS_D } from "./lessons/kanji-n2-d";
+import { KANJI_N2_LESSONS_E } from "./lessons/kanji-n2-e";
+import { KANJI_N2_LESSONS_F } from "./lessons/kanji-n2-f";
 import { KANJI_N3_LESSONS_A } from "./lessons/kanji-n3-a";
 import { KANJI_N3_LESSONS_B } from "./lessons/kanji-n3-b";
 import { KANJI_N3_LESSONS_C } from "./lessons/kanji-n3-c";
@@ -69,6 +75,12 @@ export const SEED_LESSONS: SeedLesson[] = [
   ...KANJI_N3_LESSONS_D,
   ...KANJI_N3_LESSONS_E,
   ...KANJI_N3_LESSONS_F,
+  ...KANJI_N2_LESSONS_A,
+  ...KANJI_N2_LESSONS_B,
+  ...KANJI_N2_LESSONS_C,
+  ...KANJI_N2_LESSONS_D,
+  ...KANJI_N2_LESSONS_E,
+  ...KANJI_N2_LESSONS_F,
   ...KANJI_ADVANCED_LESSONS,
 ];
 

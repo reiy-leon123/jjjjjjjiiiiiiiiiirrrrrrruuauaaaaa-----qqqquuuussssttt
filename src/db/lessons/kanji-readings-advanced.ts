@@ -2,60 +2,6 @@ import type { KanjiReadingGuide } from "./kanji-readings-types";
 
 export const KANJI_READING_GUIDES_ADVANCED: Record<string, KanjiReadingGuide> =
   {
-    "lesson-kanji-n2-ha": {
-      kunyomi: [],
-      onyomi: [
-        {
-          kana: "ハ",
-          romaji: "ha",
-          examples: [
-            {
-              word: "把握",
-              reading: "はあく",
-              meaning: "Memahami / menguasai situasi secara utuh",
-            },
-            {
-              word: "把持",
-              reading: "はじ",
-              meaning: "Memegang erat",
-            },
-          ],
-          sentence: {
-            jp: "まず全体の状況を正確に把握することが大切です。",
-            reading:
-              "まずぜんたいのじょうきょうをせいかくにはあくすることがたいせつです。",
-            meaning:
-              "Pertama-tama, penting untuk memahami situasi keseluruhan secara akurat.",
-          },
-        },
-      ],
-    },
-    "lesson-kanji-n2-i": {
-      kunyomi: [],
-      onyomi: [
-        {
-          kana: "イ",
-          romaji: "i",
-          examples: [
-            {
-              word: "維持",
-              reading: "いじ",
-              meaning: "Mempertahankan / memelihara",
-            },
-            {
-              word: "繊維",
-              reading: "せんい",
-              meaning: "Serat",
-            },
-          ],
-          sentence: {
-            jp: "健康を維持するために毎朝ジョギングをしています。",
-            reading: "けんこうをいじするためにまいあさじょぎんぐをしています。",
-            meaning: "Saya jogging setiap pagi untuk menjaga kesehatan tubuh.",
-          },
-        },
-      ],
-    },
     "lesson-kanji-n1-mou": {
       kunyomi: [
         {
