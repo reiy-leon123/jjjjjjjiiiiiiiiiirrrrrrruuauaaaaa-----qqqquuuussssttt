@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import {
+  type CharacterGender,
   characterCosmetics,
   characterInventory,
   characterMpMeta,
   characters,
   db,
+  type HonorItemType,
   honorShopItems,
   type JlptLevel,
   learningHistory,
@@ -21,6 +23,8 @@ import { scheduleFsrsCard } from "./fsrs";
 import {
   EMPTY_EQUIPPED_COSMETICS,
   type EquippedCosmeticsSnapshot,
+  type HonorFrameMeta,
+  type ParsedHonorAssetMeta,
   parseHonorAssetMeta,
 } from "./mp-cosmetics";
 import {
@@ -224,6 +228,7 @@ export interface FinalizeMatchPayload {
   mode: MultiplayerMode;
   jlptLevel: JlptLevel;
   roundsPlayed: number;
+  isPracticeSubset?: boolean;
   participants: FinalizeParticipantInput[];
 }
 
@@ -341,8 +346,11 @@ export async function finalizeMultiplayerMatch(
         existingMeta?.dailyResetDate === wibDate
           ? existingMeta.dailyFriendlyRewardCount
           : 0;
+      const isPracticeSubset =
+        payload.mode === "coop_raid" && Boolean(payload.isPracticeSubset);
       const isDailyFirstClear =
         payload.mode === "coop_raid" &&
+        !isPracticeSubset &&
         p.won &&
         existingMeta?.dailyRaidFirstClearDate !== wibDate;
 
@@ -356,6 +364,7 @@ export async function finalizeMultiplayerMatch(
         isShadowOpponent: Boolean(p.isShadowOpponent),
         isWalkover: Boolean(p.isWalkover),
         dailyFriendlyRewardCount: dailyFriendlyCount,
+        isPracticeSubset,
       });
 
       const expResult = calculateExpAndLevelUp(
@@ -705,4 +714,538 @@ export async function saveMatchMistakesToFsrs(
   });
 
   return { ok: true, savedCount, matchId };
+}
+
+// --- Leaderboard Mingguan (WIB) & All-Time (Tahap 6C.1) ---
+
+export type LeaderboardScope = "weekly" | "alltime";
+
+export interface LeaderboardEntryDTO {
+  rankPosition: number | null;
+  characterId: string;
+  name: string;
+  gender: CharacterGender;
+  level: number;
+  mmr: number;
+  peakMmr: number;
+  weeklyMmrGain: number;
+  wins: number;
+  losses: number;
+  winStreak: number;
+  rank: MpRankTier;
+  titleLabel: string | null;
+  titleBadgeClass: string | null;
+  frameMeta: HonorFrameMeta | null;
+}
+
+export interface LeaderboardResultDTO {
+  jlptLevel: JlptLevel;
+  scope: LeaderboardScope;
+  weekKey: string;
+  monthKey: string;
+  entries: LeaderboardEntryDTO[];
+  selfEntry: LeaderboardEntryDTO | null;
+}
+
+function hydrateTitleAndFrame(
+  equippedTitleId: string | null | undefined,
+  equippedFrameId: string | null | undefined,
+  itemMap: Map<string, { type: HonorItemType; meta: ParsedHonorAssetMeta }>,
+): {
+  titleLabel: string | null;
+  titleBadgeClass: string | null;
+  frameMeta: HonorFrameMeta | null;
+} {
+  let titleLabel: string | null = null;
+  let titleBadgeClass: string | null = null;
+  let frameMeta: HonorFrameMeta | null = null;
+
+  if (equippedTitleId) {
+    const t = itemMap.get(equippedTitleId);
+    if (t && t.type === "title") {
+      titleLabel = t.meta.label ?? equippedTitleId;
+      titleBadgeClass =
+        t.meta.badgeClass ??
+        "border-slate-600/70 bg-slate-800/80 text-slate-100";
+    }
+  }
+  if (equippedFrameId) {
+    const f = itemMap.get(equippedFrameId);
+    if (f && f.type === "frame") {
+      frameMeta = {
+        borderClass: f.meta.borderClass ?? "border-gold-400/70",
+        ringClass: f.meta.ringClass ?? "ring-2 ring-gold-400/40",
+        glowHex: f.meta.glowHex ?? "#fbbf24",
+      };
+    }
+  }
+
+  return { titleLabel, titleBadgeClass, frameMeta };
+}
+
+export async function getMultiplayerLeaderboard(params: {
+  jlptLevel: JlptLevel;
+  scope: LeaderboardScope;
+  characterId: string;
+  nowMs?: number;
+}): Promise<LeaderboardResultDTO> {
+  const nowMs = params.nowMs ?? Date.now();
+  const weekKey = getWibWeeklyPeriodKey(nowMs);
+  const monthKey = getWibMonthlyPeriodKey(nowMs);
+
+  const [shopRows, rawRankRows, selfCharRows, selfMetaRows, selfRankRows] =
+    await Promise.all([
+      db
+        .select({
+          id: honorShopItems.id,
+          type: honorShopItems.type,
+          assetMetaJson: honorShopItems.assetMetaJson,
+        })
+        .from(honorShopItems)
+        .limit(100),
+      params.scope === "weekly"
+        ? db
+            .select({
+              characterId: multiplayerRanks.characterId,
+              name: characters.name,
+              gender: characters.gender,
+              level: characters.level,
+              mmr: multiplayerRanks.mmr,
+              peakMmr: multiplayerRanks.peakMmr,
+              weeklyMmrGain: multiplayerRanks.weeklyMmrGain,
+              weeklyPeriodKey: multiplayerRanks.weeklyPeriodKey,
+              monthlyPeriodKey: multiplayerRanks.monthlyPeriodKey,
+              wins: multiplayerRanks.wins,
+              losses: multiplayerRanks.losses,
+              winStreak: multiplayerRanks.winStreak,
+              equippedTitleId: characterMpMeta.equippedTitleId,
+              equippedFrameId: characterMpMeta.equippedFrameId,
+            })
+            .from(multiplayerRanks)
+            .innerJoin(
+              characters,
+              eq(multiplayerRanks.characterId, characters.id),
+            )
+            .leftJoin(
+              characterMpMeta,
+              eq(multiplayerRanks.characterId, characterMpMeta.characterId),
+            )
+            .where(
+              and(
+                eq(multiplayerRanks.jlptLevel, params.jlptLevel),
+                eq(multiplayerRanks.weeklyPeriodKey, weekKey),
+                gt(multiplayerRanks.weeklyMmrGain, 0),
+              ),
+            )
+            .orderBy(
+              desc(multiplayerRanks.weeklyMmrGain),
+              desc(multiplayerRanks.mmr),
+            )
+            .limit(50)
+        : db
+            .select({
+              characterId: multiplayerRanks.characterId,
+              name: characters.name,
+              gender: characters.gender,
+              level: characters.level,
+              mmr: multiplayerRanks.mmr,
+              peakMmr: multiplayerRanks.peakMmr,
+              weeklyMmrGain: multiplayerRanks.weeklyMmrGain,
+              weeklyPeriodKey: multiplayerRanks.weeklyPeriodKey,
+              monthlyPeriodKey: multiplayerRanks.monthlyPeriodKey,
+              wins: multiplayerRanks.wins,
+              losses: multiplayerRanks.losses,
+              winStreak: multiplayerRanks.winStreak,
+              equippedTitleId: characterMpMeta.equippedTitleId,
+              equippedFrameId: characterMpMeta.equippedFrameId,
+            })
+            .from(multiplayerRanks)
+            .innerJoin(
+              characters,
+              eq(multiplayerRanks.characterId, characters.id),
+            )
+            .leftJoin(
+              characterMpMeta,
+              eq(multiplayerRanks.characterId, characterMpMeta.characterId),
+            )
+            .where(eq(multiplayerRanks.jlptLevel, params.jlptLevel))
+            .orderBy(desc(multiplayerRanks.mmr), desc(multiplayerRanks.wins))
+            .limit(100),
+      db
+        .select({
+          id: characters.id,
+          name: characters.name,
+          gender: characters.gender,
+          level: characters.level,
+        })
+        .from(characters)
+        .where(eq(characters.id, params.characterId))
+        .limit(1),
+      db
+        .select({
+          equippedTitleId: characterMpMeta.equippedTitleId,
+          equippedFrameId: characterMpMeta.equippedFrameId,
+        })
+        .from(characterMpMeta)
+        .where(eq(characterMpMeta.characterId, params.characterId))
+        .limit(1),
+      db
+        .select()
+        .from(multiplayerRanks)
+        .where(
+          and(
+            eq(multiplayerRanks.characterId, params.characterId),
+            eq(multiplayerRanks.jlptLevel, params.jlptLevel),
+          ),
+        )
+        .limit(1),
+    ]);
+
+  const itemMap = new Map<
+    string,
+    { type: HonorItemType; meta: ParsedHonorAssetMeta }
+  >();
+  for (const row of shopRows) {
+    itemMap.set(row.id, {
+      type: row.type,
+      meta: parseHonorAssetMeta(row.assetMetaJson),
+    });
+  }
+
+  const normalizedRows = rawRankRows.map((row) => {
+    const effective = applyLazyPeriodReset(row, nowMs);
+    const hydrated = hydrateTitleAndFrame(
+      row.equippedTitleId,
+      row.equippedFrameId,
+      itemMap,
+    );
+    return {
+      characterId: row.characterId,
+      name: row.name,
+      gender: row.gender,
+      level: row.level,
+      mmr: effective.mmr,
+      peakMmr: effective.peakMmr,
+      weeklyMmrGain: effective.weeklyMmrGain,
+      wins: row.wins,
+      losses: row.losses,
+      winStreak: row.winStreak,
+      rank: getRankByMmr(effective.mmr),
+      ...hydrated,
+    };
+  });
+
+  if (params.scope === "alltime") {
+    normalizedRows.sort((a, b) => {
+      if (b.mmr !== a.mmr) return b.mmr - a.mmr;
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      return b.peakMmr - a.peakMmr;
+    });
+  } else {
+    normalizedRows.sort((a, b) => {
+      if (b.weeklyMmrGain !== a.weeklyMmrGain) {
+        return b.weeklyMmrGain - a.weeklyMmrGain;
+      }
+      return b.mmr - a.mmr;
+    });
+  }
+
+  const entries: LeaderboardEntryDTO[] = normalizedRows
+    .slice(0, 50)
+    .map((row, idx) => ({
+      rankPosition: idx + 1,
+      ...row,
+    }));
+
+  const selfInTop =
+    entries.find((e) => e.characterId === params.characterId) ?? null;
+
+  let selfEntry: LeaderboardEntryDTO | null = selfInTop;
+  if (!selfEntry) {
+    const selfChar = selfCharRows[0];
+    if (selfChar) {
+      const selfMeta = selfMetaRows[0];
+      const selfRank = selfRankRows[0];
+      const effective = selfRank
+        ? applyLazyPeriodReset(selfRank, nowMs)
+        : { mmr: 0, peakMmr: 0, weeklyMmrGain: 0 };
+      const hydrated = hydrateTitleAndFrame(
+        selfMeta?.equippedTitleId,
+        selfMeta?.equippedFrameId,
+        itemMap,
+      );
+      selfEntry = {
+        rankPosition: null,
+        characterId: selfChar.id,
+        name: selfChar.name,
+        gender: selfChar.gender,
+        level: selfChar.level,
+        mmr: effective.mmr,
+        peakMmr: effective.peakMmr,
+        weeklyMmrGain: effective.weeklyMmrGain,
+        wins: selfRank?.wins ?? 0,
+        losses: selfRank?.losses ?? 0,
+        winStreak: selfRank?.winStreak ?? 0,
+        rank: getRankByMmr(effective.mmr),
+        ...hydrated,
+      };
+    }
+  }
+
+  return {
+    jlptLevel: params.jlptLevel,
+    scope: params.scope,
+    weekKey,
+    monthKey,
+    entries,
+    selfEntry,
+  };
+}
+
+// --- Honor Shop Kosmetik (Tahap 6C.2) ---
+
+export interface HonorShopCatalogItemDTO {
+  id: string;
+  name: string;
+  type: HonorItemType;
+  priceTokens: number;
+  assetMeta: ParsedHonorAssetMeta;
+  owned: boolean;
+  equipped: boolean;
+}
+
+export interface HonorShopCatalogResult {
+  honorTokens: number;
+  equipped: {
+    titleId: string | null;
+    frameId: string | null;
+    auraId: string | null;
+  };
+  items: HonorShopCatalogItemDTO[];
+}
+
+export async function getHonorShopCatalog(
+  characterId: string,
+): Promise<HonorShopCatalogResult> {
+  const [itemRows, ownedRows, metaRows] = await Promise.all([
+    db.select().from(honorShopItems).limit(100),
+    db
+      .select({ itemId: characterCosmetics.itemId })
+      .from(characterCosmetics)
+      .where(eq(characterCosmetics.characterId, characterId))
+      .limit(100),
+    db
+      .select({
+        honorTokens: characterMpMeta.honorTokens,
+        equippedTitleId: characterMpMeta.equippedTitleId,
+        equippedFrameId: characterMpMeta.equippedFrameId,
+        equippedAuraId: characterMpMeta.equippedAuraId,
+      })
+      .from(characterMpMeta)
+      .where(eq(characterMpMeta.characterId, characterId))
+      .limit(1),
+  ]);
+
+  const ownedSet = new Set(ownedRows.map((r) => r.itemId));
+  const meta = metaRows[0];
+  const equippedTitleId = meta?.equippedTitleId ?? null;
+  const equippedFrameId = meta?.equippedFrameId ?? null;
+  const equippedAuraId = meta?.equippedAuraId ?? null;
+
+  const typeOrder: Record<HonorItemType, number> = {
+    title: 0,
+    frame: 1,
+    aura: 2,
+    emote_pack: 3,
+  };
+
+  const items: HonorShopCatalogItemDTO[] = itemRows
+    .map((row) => {
+      const owned = ownedSet.has(row.id);
+      const equipped =
+        (row.type === "title" && equippedTitleId === row.id) ||
+        (row.type === "frame" && equippedFrameId === row.id) ||
+        (row.type === "aura" && equippedAuraId === row.id);
+      return {
+        id: row.id,
+        name: row.name,
+        type: row.type,
+        priceTokens: row.priceTokens,
+        assetMeta: parseHonorAssetMeta(row.assetMetaJson),
+        owned,
+        equipped,
+      };
+    })
+    .sort((a, b) => {
+      if (typeOrder[a.type] !== typeOrder[b.type]) {
+        return typeOrder[a.type] - typeOrder[b.type];
+      }
+      return a.priceTokens - b.priceTokens;
+    });
+
+  return {
+    honorTokens: meta?.honorTokens ?? 0,
+    equipped: {
+      titleId: equippedTitleId,
+      frameId: equippedFrameId,
+      auraId: equippedAuraId,
+    },
+    items,
+  };
+}
+
+export async function buyHonorShopItem(
+  characterId: string,
+  itemId: string,
+  nowMs = Date.now(),
+): Promise<
+  | { ok: true; honorTokens: number; itemId: string }
+  | {
+      ok: false;
+      status: 400 | 404 | 409;
+      code: "VALIDATION_ERROR" | "NOT_FOUND" | "CONFLICT";
+      message: string;
+    }
+> {
+  return db.transaction(async (tx) => {
+    const [item] = await tx
+      .select()
+      .from(honorShopItems)
+      .where(eq(honorShopItems.id, itemId))
+      .limit(1);
+
+    if (!item) {
+      return {
+        ok: false,
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Item kosmetik tidak ditemukan.",
+      };
+    }
+
+    const [alreadyOwned] = await tx
+      .select({ id: characterCosmetics.id })
+      .from(characterCosmetics)
+      .where(
+        and(
+          eq(characterCosmetics.characterId, characterId),
+          eq(characterCosmetics.itemId, itemId),
+        ),
+      )
+      .limit(1);
+
+    if (alreadyOwned) {
+      return {
+        ok: false,
+        status: 409,
+        code: "CONFLICT",
+        message: "Kosmetik ini sudah dimiliki.",
+      };
+    }
+
+    const debited = await tx
+      .update(characterMpMeta)
+      .set({
+        honorTokens: sql`${characterMpMeta.honorTokens} - ${item.priceTokens}`,
+        updatedAt: nowMs,
+      })
+      .where(
+        and(
+          eq(characterMpMeta.characterId, characterId),
+          gte(characterMpMeta.honorTokens, item.priceTokens),
+        ),
+      )
+      .returning({ honorTokens: characterMpMeta.honorTokens });
+
+    const updatedMeta = debited[0];
+    if (!updatedMeta) {
+      return {
+        ok: false,
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Honor Token tidak mencukupi.",
+      };
+    }
+
+    await tx.insert(characterCosmetics).values({
+      id: `cos-${randomUUID()}`,
+      characterId,
+      itemId,
+      unlockedAt: nowMs,
+    });
+
+    return {
+      ok: true,
+      honorTokens: updatedMeta.honorTokens,
+      itemId,
+    };
+  });
+}
+
+export async function equipHonorCosmetic(
+  characterId: string,
+  params: { type: "title" | "frame" | "aura"; itemId: string | null },
+  nowMs = Date.now(),
+): Promise<
+  | { ok: true; cosmetics: EquippedCosmeticsSnapshot }
+  | { ok: false; status: 400; code: "VALIDATION_ERROR"; message: string }
+> {
+  if (params.itemId !== null) {
+    const [owned] = await db
+      .select({
+        itemId: honorShopItems.id,
+        type: honorShopItems.type,
+      })
+      .from(characterCosmetics)
+      .innerJoin(
+        honorShopItems,
+        eq(characterCosmetics.itemId, honorShopItems.id),
+      )
+      .where(
+        and(
+          eq(characterCosmetics.characterId, characterId),
+          eq(characterCosmetics.itemId, params.itemId),
+        ),
+      )
+      .limit(1);
+
+    if (!owned || owned.type !== params.type) {
+      return {
+        ok: false,
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Kosmetik belum dimiliki atau tipe slot tidak sesuai.",
+      };
+    }
+  }
+
+  const wibDate = getWibDateKey(nowMs);
+  const updateFields =
+    params.type === "title"
+      ? { equippedTitleId: params.itemId, updatedAt: nowMs }
+      : params.type === "frame"
+        ? { equippedFrameId: params.itemId, updatedAt: nowMs }
+        : { equippedAuraId: params.itemId, updatedAt: nowMs };
+
+  await db
+    .insert(characterMpMeta)
+    .values({
+      characterId,
+      honorTokens: 0,
+      equippedTitleId: params.type === "title" ? params.itemId : null,
+      equippedFrameId: params.type === "frame" ? params.itemId : null,
+      equippedAuraId: params.type === "aura" ? params.itemId : null,
+      dailyRaidFirstClearAt: null,
+      dailyRaidFirstClearDate: null,
+      dailyFriendlyRewardCount: 0,
+      dailyResetDate: wibDate,
+      updatedAt: nowMs,
+    })
+    .onConflictDoUpdate({
+      target: characterMpMeta.characterId,
+      set: updateFields,
+    });
+
+  const summary = await getCharacterMultiplayerSummary(characterId, nowMs);
+  return { ok: true, cosmetics: summary.cosmetics };
 }

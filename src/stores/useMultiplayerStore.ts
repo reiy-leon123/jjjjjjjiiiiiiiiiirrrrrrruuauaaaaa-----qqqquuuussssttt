@@ -120,6 +120,8 @@ export interface MpMatchSummary {
   jlptLevel: JlptLevel;
   won: boolean;
   roundsPlayed: number;
+  customLessonCount?: number;
+  isPracticeSubset?: boolean;
   players: MpFinalizedPlayer[];
 }
 
@@ -163,6 +165,7 @@ export interface MpVersusFriendlyConfig {
   totalRounds: 5 | 8 | 10;
   timeLimitSec: 5 | 10 | 12;
   modifier: MpVersusModifier;
+  customLessonIds?: string[];
 }
 
 export interface MpVersusPlayerView {
@@ -272,6 +275,9 @@ interface MultiplayerStoreState {
   roomPhase: CoopRoomPhase;
   jlptLevel: JlptLevel;
   category: CoopQuestionCategory;
+  customLessonIds: string[];
+  customLessonCount: number;
+  isPracticeSubset: boolean;
   isPublic: boolean;
   hostCharacterId: string | null;
   players: MpPlayerView[];
@@ -309,6 +315,9 @@ interface MultiplayerStoreState {
     phase: CoopRoomPhase;
     jlptLevel: JlptLevel;
     category: CoopQuestionCategory;
+    customLessonIds?: string[];
+    customLessonCount?: number;
+    isPracticeSubset?: boolean;
     isPublic: boolean;
     hostCharacterId: string;
     players: MpPlayerView[];
@@ -370,6 +379,9 @@ const INITIAL_STATE = {
   roomPhase: "LOBBY" as CoopRoomPhase,
   jlptLevel: "N5" as JlptLevel,
   category: "mixed" as CoopQuestionCategory,
+  customLessonIds: [] as string[],
+  customLessonCount: 0,
+  isPracticeSubset: false,
   isPublic: false,
   hostCharacterId: null as string | null,
   players: [] as MpPlayerView[],
@@ -418,6 +430,10 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
       roomPhase: payload.phase,
       jlptLevel: payload.jlptLevel,
       category: payload.category,
+      customLessonIds: payload.customLessonIds ?? [],
+      customLessonCount:
+        payload.customLessonCount ?? payload.customLessonIds?.length ?? 0,
+      isPracticeSubset: Boolean(payload.isPracticeSubset),
       isPublic: payload.isPublic,
       hostCharacterId: payload.hostCharacterId,
       players: payload.players,

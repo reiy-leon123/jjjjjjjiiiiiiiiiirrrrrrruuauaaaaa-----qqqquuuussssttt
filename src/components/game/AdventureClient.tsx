@@ -46,6 +46,7 @@ interface AdventureClientProps {
   manifest: AdventureAssetManifest;
   initialBonuses: EquippedBonuses;
   initialConsumables: OwnedConsumableDTO[];
+  slashAuraColor?: string | null;
 }
 
 export function AdventureClient({
@@ -55,6 +56,7 @@ export function AdventureClient({
   manifest,
   initialBonuses,
   initialConsumables,
+  slashAuraColor = null,
 }: AdventureClientProps) {
   const isSubmittingRef = useRef(false);
   const autoCheckpointFiredRef = useRef(false);
@@ -856,6 +858,7 @@ export function AdventureClient({
         jlptLevel={jlptLevel}
         gender={character.gender}
         manifest={manifest}
+        slashAuraColor={slashAuraColor}
       />
 
       {/* Panel Kuis Tersemat di bawah kanvas agar animasi combat tetap terlihat */}

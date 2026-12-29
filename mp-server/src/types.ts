@@ -113,6 +113,8 @@ export interface PublicRoomSummary {
   hostName: string;
   jlptLevel: JlptLevel;
   category: CoopCategory;
+  customLessonCount?: number;
+  isPracticeSubset?: boolean;
   playerCount: number;
   maxPlayers: number;
   phase: CoopRoomPhase;
@@ -176,6 +178,8 @@ export interface MatchSummaryPayload {
   jlptLevel: JlptLevel;
   won: boolean;
   roundsPlayed: number;
+  customLessonCount?: number;
+  isPracticeSubset?: boolean;
   players: FinalizedPlayerSummary[];
 }
 
@@ -187,6 +191,7 @@ export type ClientToServerMessage =
       jlptLevel: JlptLevel;
       category: CoopCategory;
       isPublic: boolean;
+      customLessonIds?: string[];
     }
   | { type: "START_MATCH" }
   | { type: "SUBMIT_ANSWER"; roundId: string; selectedIndex: number }
@@ -202,6 +207,9 @@ export type ServerToClientMessage =
       phase: CoopRoomPhase;
       jlptLevel: JlptLevel;
       category: CoopCategory;
+      customLessonIds: string[];
+      customLessonCount: number;
+      isPracticeSubset: boolean;
       isPublic: boolean;
       hostCharacterId: string;
       players: CoopPlayerView[];
@@ -258,6 +266,7 @@ export interface VersusFriendlyConfig {
   totalRounds: 5 | 8 | 10;
   timeLimitSec: 5 | 10 | 12;
   modifier: VersusModifier;
+  customLessonIds?: string[];
 }
 
 export interface GhostRoundTiming {

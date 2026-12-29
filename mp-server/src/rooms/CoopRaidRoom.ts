@@ -7,8 +7,10 @@ import {
   calcCoopPlayerStats,
   getCoopTimeLimitMs,
   getWeeklyRaidBossInfo,
+  isPracticeSubsetCount,
   normalizeCoopCategory,
   resolveCoopRound,
+  sanitizeCustomLessonIds,
 } from "../lib/combat";
 import { postInternalApi } from "../lib/s2s";
 import { verifyTicketJwt } from "../lib/security";
@@ -31,6 +33,7 @@ import type {
 } from "../types";
 
 const MAX_PAYLOAD_BYTES = 2048;
+const MAX_CONFIG_PAYLOAD_BYTES = 16_384;
 const MAX_PLAYERS = 4;
 const MIN_PLAYERS = 2;
 const RECONNECT_GRACE_MS = 15_000;
@@ -93,6 +96,7 @@ interface StoredRoomState {
   phase: CoopRoomPhase;
   jlptLevel: JlptLevel;
   category: CoopCategory;
+  customLessonIds?: string[];
   isPublic: boolean;
   hostCharacterId: string;
   players: Record<string, InternalPlayerRecord>;
@@ -204,12 +208,16 @@ export class CoopRaidRoom implements DurableObject {
   }
 
   private buildRoomStateMsg(state: StoredRoomState): ServerToClientMessage {
+    const customIds = state.customLessonIds ?? [];
     return {
       type: "ROOM_STATE",
       code: state.code,
       phase: state.phase,
       jlptLevel: state.jlptLevel,
       category: state.category,
+      customLessonIds: customIds,
+      customLessonCount: customIds.length,
+      isPracticeSubset: isPracticeSubsetCount(customIds.length),
       isPublic: state.isPublic,
       hostCharacterId: state.hostCharacterId,
       players: Object.values(state.players).map((p) =>
@@ -267,6 +275,7 @@ export class CoopRaidRoom implements DurableObject {
     }
 
     const host = state.players[state.hostCharacterId] ?? activePlayers[0];
+    const customIds = state.customLessonIds ?? [];
     await mm
       .fetch("https://internal/upsert-room", {
         method: "POST",
@@ -276,6 +285,8 @@ export class CoopRaidRoom implements DurableObject {
           hostName: host?.name ?? "Host",
           jlptLevel: state.jlptLevel,
           category: state.category,
+          customLessonCount: customIds.length,
+          isPracticeSubset: isPracticeSubsetCount(customIds.length),
           playerCount: activePlayers.length,
           maxPlayers: MAX_PLAYERS,
           phase: state.phase,
@@ -329,6 +340,7 @@ export class CoopRaidRoom implements DurableObject {
         code: string;
         jlptLevel: JlptLevel;
         category: CoopCategory;
+        customLessonIds?: string[];
         isPublic: boolean;
         host: VerifiedTicketPayload;
       };
@@ -336,6 +348,9 @@ export class CoopRaidRoom implements DurableObject {
       if (existing?.initialized) {
         return Response.json({ ok: true, code: existing.code });
       }
+
+      const customSanitized = sanitizeCustomLessonIds(body.customLessonIds);
+      const customLessonIds = customSanitized.ok ? customSanitized.ids : [];
 
       const bossMeta = getWeeklyRaidBossInfo();
       const baseHp = calcCoopBossHp(2, body.jlptLevel);
@@ -348,6 +363,7 @@ export class CoopRaidRoom implements DurableObject {
         phase: "LOBBY",
         jlptLevel: body.jlptLevel,
         category: normalizeCoopCategory(body.jlptLevel, body.category),
+        customLessonIds,
         isPublic: body.isPublic,
         hostCharacterId: body.host.characterId,
         players: {
@@ -552,7 +568,7 @@ export class CoopRaidRoom implements DurableObject {
       typeof rawMessage === "string"
         ? rawMessage
         : new TextDecoder().decode(rawMessage);
-    if (rawStr.length > MAX_PAYLOAD_BYTES) {
+    if (rawStr.length > MAX_CONFIG_PAYLOAD_BYTES) {
       this.send(ws, { type: "ERROR", message: "Payload terlalu besar." });
       return;
     }
@@ -569,6 +585,11 @@ export class CoopRaidRoom implements DurableObject {
     try {
       msg = JSON.parse(rawStr) as ClientToServerMessage;
     } catch {
+      return;
+    }
+
+    if (rawStr.length > MAX_PAYLOAD_BYTES && msg.type !== "UPDATE_CONFIG") {
+      this.send(ws, { type: "ERROR", message: "Payload terlalu besar." });
       return;
     }
 
@@ -602,6 +623,17 @@ export class CoopRaidRoom implements DurableObject {
           state.hostCharacterId !== player.characterId
         ) {
           return;
+        }
+        const levelChanged = msg.jlptLevel !== state.jlptLevel;
+        if (msg.customLessonIds !== undefined) {
+          const check = sanitizeCustomLessonIds(msg.customLessonIds);
+          if (!check.ok) {
+            this.send(ws, { type: "ERROR", message: check.error });
+            return;
+          }
+          state.customLessonIds = check.ids;
+        } else if (levelChanged) {
+          state.customLessonIds = [];
         }
         state.jlptLevel = msg.jlptLevel;
         state.category = normalizeCoopCategory(msg.jlptLevel, msg.category);
@@ -648,6 +680,7 @@ export class CoopRaidRoom implements DurableObject {
         const fetched = await this.fetchQuestions(
           state.jlptLevel,
           state.category,
+          state.customLessonIds ?? [],
         );
         if (fetched.length < 4) {
           this.send(ws, {
@@ -1026,17 +1059,19 @@ export class CoopRaidRoom implements DurableObject {
         if (out.revived) p.revivesGiven += 1;
       } else {
         p.wrongCount += 1;
-        p.mistakes.push({
-          cardKey: q.cardKey,
-          sourceType: q.sourceType,
-          sourceId: q.sourceId,
-          direction: q.direction,
-          jlptLevel: q.jlptLevel,
-          prompt: q.prompt,
-          subPrompt: q.subPrompt,
-          revealedAnswerText: q.options[q.correctIndex],
-          explanation: q.explanation,
-        });
+        if (!p.mistakes.some((m) => m.cardKey === q.cardKey)) {
+          p.mistakes.push({
+            cardKey: q.cardKey,
+            sourceType: q.sourceType,
+            sourceId: q.sourceId,
+            direction: q.direction,
+            jlptLevel: q.jlptLevel,
+            prompt: q.prompt,
+            subPrompt: q.subPrompt,
+            revealedAnswerText: q.options[q.correctIndex],
+            explanation: q.explanation,
+          });
+        }
       }
     }
 
@@ -1093,11 +1128,14 @@ export class CoopRaidRoom implements DurableObject {
         })),
     );
 
+    const customIds = state.customLessonIds ?? [];
+    const isPracticeSubset = isPracticeSubsetCount(customIds.length);
     const finalizePayload = {
       matchId: state.matchId,
       mode: "coop_raid" as const,
       jlptLevel: state.jlptLevel,
       roundsPlayed,
+      isPracticeSubset,
       participants: allPlayers.map((p) => ({
         characterId: p.characterId,
         won: won && !p.dropped,
@@ -1142,6 +1180,8 @@ export class CoopRaidRoom implements DurableObject {
       jlptLevel: state.jlptLevel,
       won,
       roundsPlayed,
+      customLessonCount: customIds.length,
+      isPracticeSubset,
       players: summaryPlayers,
     };
 
@@ -1157,15 +1197,20 @@ export class CoopRaidRoom implements DurableObject {
   private async fetchQuestions(
     jlptLevel: JlptLevel,
     category: CoopCategory,
+    customLessonIds: readonly string[],
   ): Promise<InternalQuestionItem[]> {
+    const payload: Record<string, unknown> = {
+      jlptLevel,
+      category,
+      count: COOP_MAX_ROUNDS,
+    };
+    if (customLessonIds.length >= 5) {
+      payload.customLessonIds = [...customLessonIds];
+    }
     const res = await postInternalApi(
       this.env,
       "/api/internal/multiplayer/questions",
-      {
-        jlptLevel,
-        category,
-        count: COOP_MAX_ROUNDS,
-      },
+      payload,
       "CoopRaidRoom",
     );
     if (!res) return [];

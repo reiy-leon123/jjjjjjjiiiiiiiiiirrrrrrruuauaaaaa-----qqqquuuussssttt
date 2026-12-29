@@ -3,6 +3,7 @@ import {
   getHubProgressBundle,
   requireCharacterPage,
 } from "@/lib/character-service";
+import { EMPTY_EQUIPPED_COSMETICS } from "@/lib/mp-cosmetics";
 import { getWeeklyRaidBoss } from "@/lib/mp-raid-rotation";
 import { getRankByMmr } from "@/lib/mp-ranking";
 import { getCharacterMultiplayerSummary } from "@/lib/mp-service";
@@ -41,6 +42,7 @@ export default async function HubPage() {
           mpSummary?.highestRank.badgeClass ?? fallbackRank.badgeClass,
         weeklyBossName: weeklyRaidBoss.name,
         weeklyBossTitle: weeklyRaidBoss.title,
+        cosmetics: mpSummary?.cosmetics ?? EMPTY_EQUIPPED_COSMETICS,
       }}
     />
   );

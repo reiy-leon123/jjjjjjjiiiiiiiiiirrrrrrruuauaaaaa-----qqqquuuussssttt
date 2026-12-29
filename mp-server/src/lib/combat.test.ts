@@ -6,6 +6,7 @@ import {
   calcCoopPlayerStats,
   resolveCoopRound,
   resolveVersusRound,
+  sanitizeCustomLessonIds,
 } from "./combat";
 
 describe("mp-server Co-op combat engine", () => {
@@ -427,5 +428,19 @@ describe("mp-server Versus 1v1 combat engine", () => {
     expect(res.updatedPlayers[0]?.suspiciousSpeedFlag).toBe(true);
     expect(res.outcomes[0]?.isCritical).toBe(false);
     expect(res.outcomes[0]?.damageDealt).toBe(25); // 20 normal + 5 overdrive (no crit)
+  });
+
+  test("sanitizeCustomLessonIds memvalidasi batas 0 atau 5–400 serta deduplikasi", () => {
+    expect(sanitizeCustomLessonIds(undefined)).toEqual({ ok: true, ids: [] });
+    expect(sanitizeCustomLessonIds([])).toEqual({ ok: true, ids: [] });
+    expect(sanitizeCustomLessonIds(["a", "b", "c", "d"]).ok).toBe(false);
+    expect(sanitizeCustomLessonIds(["a", "a", "b", "c", "d", "e"])).toEqual({
+      ok: true,
+      ids: ["a", "b", "c", "d", "e"],
+    });
+    const many = Array.from({ length: 450 }, (_, i) => `id-${i}`);
+    const capped = sanitizeCustomLessonIds(many);
+    expect(capped.ok).toBe(true);
+    if (capped.ok) expect(capped.ids.length).toBe(400);
   });
 });

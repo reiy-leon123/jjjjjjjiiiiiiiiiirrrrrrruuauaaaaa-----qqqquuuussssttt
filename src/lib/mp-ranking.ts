@@ -270,6 +270,7 @@ export interface MultiplayerRewardInput {
   isShadowOpponent: boolean;
   isWalkover: boolean;
   dailyFriendlyRewardCount: number;
+  isPracticeSubset?: boolean;
 }
 
 export interface MultiplayerRewardResult {
@@ -279,6 +280,7 @@ export interface MultiplayerRewardResult {
   mvpBonusTokens: number;
   dailyFirstClearApplied: boolean;
   friendlyLimitReached: boolean;
+  isPracticeSubset: boolean;
 }
 
 export function calculateMultiplayerRewards(
@@ -287,10 +289,22 @@ export function calculateMultiplayerRewards(
   const idx = JLPT_INDEX[input.jlptLevel];
 
   if (input.mode === "coop_raid") {
-    const mvpBonusTokens = input.hasMvpAward ? 10 : 0;
+    const isPractice = Boolean(input.isPracticeSubset);
+    const mvpBonusTokens = isPractice ? 0 : input.hasMvpAward ? 10 : 0;
     if (input.won) {
       const baseExp = [60, 75, 90, 105, 120][idx] ?? 60;
       const baseCoins = [40, 50, 60, 70, 80][idx] ?? 40;
+      if (isPractice) {
+        return {
+          expGained: Math.round(baseExp * 0.5),
+          coinsGained: Math.round(baseCoins * 0.5),
+          honorTokensGained: 0,
+          mvpBonusTokens: 0,
+          dailyFirstClearApplied: false,
+          friendlyLimitReached: false,
+          isPracticeSubset: true,
+        };
+      }
       const baseTokens = 25;
       const mult = input.isDailyFirstClear ? 2 : 1;
       return {
@@ -300,6 +314,7 @@ export function calculateMultiplayerRewards(
         mvpBonusTokens,
         dailyFirstClearApplied: input.isDailyFirstClear,
         friendlyLimitReached: false,
+        isPracticeSubset: false,
       };
     }
 
@@ -311,16 +326,32 @@ export function calculateMultiplayerRewards(
         mvpBonusTokens,
         dailyFirstClearApplied: false,
         friendlyLimitReached: false,
+        isPracticeSubset: isPractice,
+      };
+    }
+
+    const lossExp = [20, 25, 30, 35, 40][idx] ?? 20;
+    const lossCoins = [10, 12, 15, 18, 20][idx] ?? 10;
+    if (isPractice) {
+      return {
+        expGained: Math.round(lossExp * 0.5),
+        coinsGained: Math.round(lossCoins * 0.5),
+        honorTokensGained: 0,
+        mvpBonusTokens: 0,
+        dailyFirstClearApplied: false,
+        friendlyLimitReached: false,
+        isPracticeSubset: true,
       };
     }
 
     return {
-      expGained: [20, 25, 30, 35, 40][idx] ?? 20,
-      coinsGained: [10, 12, 15, 18, 20][idx] ?? 10,
+      expGained: lossExp,
+      coinsGained: lossCoins,
       honorTokensGained: 5 + mvpBonusTokens,
       mvpBonusTokens,
       dailyFirstClearApplied: false,
       friendlyLimitReached: false,
+      isPracticeSubset: false,
     };
   }
 
@@ -334,6 +365,7 @@ export function calculateMultiplayerRewards(
         mvpBonusTokens: 0,
         dailyFirstClearApplied: false,
         friendlyLimitReached: false,
+        isPracticeSubset: false,
       };
     }
 
@@ -345,6 +377,7 @@ export function calculateMultiplayerRewards(
         mvpBonusTokens: 0,
         dailyFirstClearApplied: false,
         friendlyLimitReached: false,
+        isPracticeSubset: false,
       };
     }
 
@@ -355,6 +388,7 @@ export function calculateMultiplayerRewards(
       mvpBonusTokens: 0,
       dailyFirstClearApplied: false,
       friendlyLimitReached: false,
+      isPracticeSubset: false,
     };
   }
 
@@ -367,6 +401,7 @@ export function calculateMultiplayerRewards(
       mvpBonusTokens: 0,
       dailyFirstClearApplied: false,
       friendlyLimitReached: true,
+      isPracticeSubset: false,
     };
   }
 
@@ -377,5 +412,6 @@ export function calculateMultiplayerRewards(
     mvpBonusTokens: 0,
     dailyFirstClearApplied: false,
     friendlyLimitReached: false,
+    isPracticeSubset: false,
   };
 }

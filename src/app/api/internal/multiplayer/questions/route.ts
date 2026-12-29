@@ -13,6 +13,11 @@ const questionsRequestSchema = z
     jlptLevel: z.enum(JLPT_LEVELS),
     category: z.enum(COOP_CATEGORIES).default("mixed"),
     count: z.number().int().min(1).max(20).default(12),
+    customLessonIds: z
+      .array(z.string().min(1).max(80))
+      .min(5)
+      .max(400)
+      .optional(),
   })
   .strict();
 
@@ -41,6 +46,7 @@ export async function POST(request: Request) {
     jlptLevel: parsed.data.jlptLevel,
     category: parsed.data.category,
     count: parsed.data.count,
+    customLessonIds: parsed.data.customLessonIds,
   });
 
   return NextResponse.json({ questions: items });

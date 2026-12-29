@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { getWeeklyRaidBoss } from "./mp-raid-rotation";
 import {
   applyLazyPeriodReset,
   calculateMultiplayerRewards,
@@ -105,5 +106,52 @@ describe("mp-ranking (WIB Lazy Reset, MMR & Rewards)", () => {
     expect(friendlyCapped.friendlyLimitReached).toBe(true);
     expect(friendlyCapped.expGained).toBe(0);
     expect(friendlyCapped.coinsGained).toBe(0);
+  });
+
+  test("Mode Latihan Co-op (5–14 huruf) memberi 50% EXP & Koin, 0 Honor Token, dan tidak memakai Daily First Clear", () => {
+    const practiceWin = calculateMultiplayerRewards({
+      mode: "coop_raid",
+      jlptLevel: "N5",
+      won: true,
+      correctCount: 8,
+      isDailyFirstClear: true,
+      hasMvpAward: true,
+      isShadowOpponent: false,
+      isWalkover: false,
+      dailyFriendlyRewardCount: 0,
+      isPracticeSubset: true,
+    });
+    expect(practiceWin.isPracticeSubset).toBe(true);
+    expect(practiceWin.expGained).toBe(30);
+    expect(practiceWin.coinsGained).toBe(20);
+    expect(practiceWin.honorTokensGained).toBe(0);
+    expect(practiceWin.mvpBonusTokens).toBe(0);
+    expect(practiceWin.dailyFirstClearApplied).toBe(false);
+
+    const practiceLoss = calculateMultiplayerRewards({
+      mode: "coop_raid",
+      jlptLevel: "N5",
+      won: false,
+      correctCount: 4,
+      isDailyFirstClear: false,
+      hasMvpAward: false,
+      isShadowOpponent: false,
+      isWalkover: false,
+      dailyFriendlyRewardCount: 0,
+      isPracticeSubset: true,
+    });
+    expect(practiceLoss.expGained).toBe(10);
+    expect(practiceLoss.coinsGained).toBe(5);
+    expect(practiceLoss.honorTokensGained).toBe(0);
+  });
+
+  test("rotasi Raid Boss mingguan mencakup seluruh 5 Boss asli", () => {
+    const seen = new Set<string>();
+    const startMs = Date.UTC(2026, 0, 5, 1, 0, 0);
+    for (let w = 0; w < 5; w += 1) {
+      const boss = getWeeklyRaidBoss(startMs + w * 7 * 24 * 60 * 60 * 1000);
+      seen.add(boss.slug);
+    }
+    expect(seen.size).toBe(5);
   });
 });

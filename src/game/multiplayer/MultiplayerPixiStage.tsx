@@ -426,6 +426,7 @@ export function MultiplayerPixiStage({
               ? Math.max(100, w * 0.24)
               : startX + idx * Math.min(92, stepX);
           const staggerY = (idx % 2) * 4;
+          slot.entity.setSlashAuraColor(p.cosmetics.auraColorHex);
           slot.entity.setBasePosition(x, groundY + staggerY, charH);
           slot.entity.container.alpha = p.dropped ? 0.25 : p.hp <= 0 ? 0.5 : 1;
           slot.nameLabel.text =

@@ -137,9 +137,11 @@ export function VersusHUD({
         className={`rounded-xl border p-3 ${
           fighter.overdrive
             ? "border-gold-400/80 bg-gradient-to-br from-amber-950/35 to-night-900 shadow-lg shadow-amber-900/25"
-            : isSelf
-              ? "border-sky-500/45 bg-night-900"
-              : "border-rose-500/45 bg-night-900"
+            : fighter.cosmetics.frameMeta
+              ? `${fighter.cosmetics.frameMeta.borderClass} bg-night-900`
+              : isSelf
+                ? "border-sky-500/45 bg-night-900"
+                : "border-rose-500/45 bg-night-900"
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -148,6 +150,16 @@ export function VersusHUD({
               {fighter.name}
               {isSelf ? " (Kamu)" : ""}
             </span>
+            {fighter.cosmetics.titleLabel ? (
+              <span
+                className={`rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${
+                  fighter.cosmetics.titleBadgeClass ??
+                  "border-slate-600/70 bg-slate-800/80 text-slate-100"
+                }`}
+              >
+                {fighter.cosmetics.titleLabel}
+              </span>
+            ) : null}
             {fighter.isShadow ? (
               <span className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-300">
                 Shadow

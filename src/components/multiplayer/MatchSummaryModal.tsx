@@ -85,7 +85,12 @@ export function MatchSummaryModal({
                 <Trophy className="h-5 w-5 text-gold-400" />
                 <span className="font-bold text-slate-50">Hadiah Kamu</span>
               </div>
-              {me.dailyFirstClearApplied ? (
+              {summary.isPracticeSubset ? (
+                <span className="rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                  Mode Latihan ({summary.customLessonCount ?? 0} huruf · 50% EXP
+                  &amp; Koin)
+                </span>
+              ) : me.dailyFirstClearApplied ? (
                 <span className="rounded-full border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
                   Daily First Clear 2×!
                 </span>

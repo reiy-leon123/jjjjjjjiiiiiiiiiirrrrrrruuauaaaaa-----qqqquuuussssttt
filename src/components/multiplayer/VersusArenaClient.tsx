@@ -1,6 +1,14 @@
 "use client";
 
-import { ArrowLeft, Check, Copy, Play, Swords, Wifi } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Play,
+  SlidersHorizontal,
+  Swords,
+  Wifi,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,6 +22,7 @@ import {
   useMultiplayerStore,
 } from "@/stores/useMultiplayerStore";
 import { EmoteBar } from "./EmoteBar";
+import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
 import { VersusHUD } from "./VersusHUD";
 import { VersusMatchSummaryModal } from "./VersusMatchSummaryModal";
 
@@ -70,6 +79,7 @@ export function VersusArenaClient({
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [startingMatch, setStartingMatch] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const connectionStatus = useMultiplayerStore((s) => s.connectionStatus);
   const pingMs = useMultiplayerStore((s) => s.pingMs);
@@ -408,11 +418,23 @@ export function VersusArenaClient({
               {players.map((p) => (
                 <div
                   key={p.characterId}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-night-950 px-4 py-3"
+                  className={`flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 ${
+                    p.cosmetics.frameMeta?.borderClass ?? "border-slate-800"
+                  }`}
                 >
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bold text-slate-100">{p.name}</span>
+                      {p.cosmetics.titleLabel ? (
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                            p.cosmetics.titleBadgeClass ??
+                            "border-slate-600/70 bg-slate-800/80 text-slate-100"
+                          }`}
+                        >
+                          {p.cosmetics.titleLabel}
+                        </span>
+                      ) : null}
                       {p.characterId === hostCharacterId ? (
                         <span className="rounded bg-gold-500/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-400">
                           HOST
@@ -603,6 +625,27 @@ export function VersusArenaClient({
               </select>
             </label>
 
+            <div className="space-y-1.5 rounded-2xl border border-slate-800 bg-night-950/80 p-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-200">Pool Soal</span>
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-200">
+                  {(friendlyConfig.customLessonIds?.length ?? 0) >= 5
+                    ? `${friendlyConfig.customLessonIds?.length ?? 0} Huruf Khusus`
+                    : "Pool Standar"}
+                </span>
+              </div>
+              {isHost ? (
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-night-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-gold-400" />
+                  <span>Atur Filter Huruf Khusus</span>
+                </button>
+              ) : null}
+            </div>
+
             <Link
               href="/multiplayer?tab=versus"
               className="block rounded-xl border border-slate-800 py-2 text-center text-xs font-semibold text-slate-400 hover:text-slate-200"
@@ -687,6 +730,25 @@ export function VersusArenaClient({
         onRequestRematch={() => sendWs({ type: "REQUEST_REMATCH" })}
         onClose={() => setSummaryOpen(false)}
       />
+
+      {friendlyConfig ? (
+        <MultiplayerLessonPickerModal
+          open={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          jlptLevel={friendlyConfig.jlptLevel}
+          mode="friendly"
+          selectedIds={friendlyConfig.customLessonIds ?? []}
+          onApply={(ids) =>
+            sendWs({
+              type: "UPDATE_FRIENDLY_CONFIG",
+              config: {
+                ...friendlyConfig,
+                customLessonIds: ids,
+              },
+            })
+          }
+        />
+      ) : null}
     </div>
   );
 }

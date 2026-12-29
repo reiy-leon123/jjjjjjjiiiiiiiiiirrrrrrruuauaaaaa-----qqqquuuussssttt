@@ -1,6 +1,6 @@
 # FASE 6 (FINAL PRD): Multiplayer — Co-op Boss Raid & 1v1 Versus Arena
 
-> **Status:** Final PRD — Siap Eksekusi Bertahap (`6A -> 6B -> 6C`).
+> **Status:** Final PRD — Eksekusi Bertahap (`6A` & `6B` selesai; lanjut `6C -> 6D`).
 > **Sinkronisasi Codebase:** Terverifikasi terhadap arsitektur aktual **Aruji Quest (`aruji-quest.web.id`)** pasca-Fase 1–4, ekspansi Dojo N5–N3 (759 materi + 713 audio `.mp3`), Fase 7 (FSRS 4-level `srs_cards`, Dynamic Question Engine, Boss Rage Mode), dan fitur *Ubah Karakter*.
 > **Referensi Wajib:** Baca bersama `docs/prd_master_nihongo_quest.md`, `docs/project_progress_tracker.md`, dan `AGENTS.md` sebelum menulis kode.
 > **Prinsip Utama:** 100% *Server-Authoritative*, Rp0 (*Free-Tier Friendly*), adil (*Non-Pay-to-Win*), lulus seluruh 6 gerbang audit `bun run check` tanpa *whitelist* palsu, serta terintegrasi penuh dengan FSRS (`srs_cards`), Shop/Equipment, Hub, dan PixiJS v8.
@@ -60,8 +60,9 @@ Hosting utama berjalan di **Vercel Free Tier** (serverless, tanpa WebSocket pers
     │   ├── schema.ts                          # +6 tabel multiplayer (total 4 Better Auth + 18 domain)
     │   ├── honor-shop-data.ts                 # Katalog seed idempoten Honor Shop (kosmetik)
     │   └── questions/
-    │       ├── n2.ts                          # +15 soal MCQ N2 (lengkapi pool Multiplayer)
-    │       └── n1.ts                          # +15 soal MCQ N1 (lengkapi pool Multiplayer)
+    │       ├── n5.ts .. n1.ts                 # Bank soal modular N5–N1 (Tahap 6D: 200 MCQ non-rage/level = 1.000 soal)
+    │       ├── n2.ts                          # +15 soal MCQ N2 (6A; diperluas ke 200 di 6D)
+    │       └── n1.ts                          # +15 soal MCQ N1 (6A; diperluas ke 200 di 6D)
     ├── lib/
     │   ├── mp-internal-guard.ts               # Guard kriptografis S2S: requireInternalMultiplayerHmac()
     │   ├── mp-ticket.ts                       # Sign & verify Short-Lived JWT tiket WS
@@ -80,6 +81,7 @@ Hosting utama berjalan di **Vercel Free Tier** (serverless, tanpa WebSocket pers
     │   └── api/
     │       ├── multiplayer/
     │       │   ├── ticket/route.ts            # POST (Session + Origin): terbitkan tiket JWT 60 detik
+    │       │   ├── picker-data/route.ts       # GET (Session): materi Dojo, status hafal, leech SRS & practice_decks Host untuk Custom Picker
     │       │   ├── leaderboard/route.ts       # GET (Session): peringkat mingguan & all-time per JLPT
     │       │   ├── shop/route.ts              # GET/POST/PATCH (Session + Origin): katalog, beli & equip kosmetik
     │       │   └── save-mistakes/route.ts     # POST (Session + Origin): opt-in simpan soal salah match ke srs_cards
@@ -212,7 +214,7 @@ Endpoint `/api/internal/multiplayer/{questions,ghost,finalize}` dipanggil *serve
 5. **Proteksi Kuota Cloudflare Free Plan:**
    - **Origin Whitelist:** Tolak koneksi WebSocket dengan `Origin` di luar `APP_ORIGIN`.
    - **1 Koneksi Aktif per Akun:** Membuka tab/perangkat baru untuk `characterId` yang sama otomatis memutus koneksi WebSocket lama.
-   - **Rate Limit & Payload Cap:** Tolak payload WS `> 2 KB`, batas buat room maks `3 room/menit/akun`, cooldown emote `2 detik`, kode room 6 karakter acak via `crypto.getRandomValues` (alfabet bebas karakter ambigu `0/O/1/I/L`), dan *auto-destroy* room kosong/idle `> 3 menit`.
+   - **Rate Limit & Payload Cap:** Tolak payload WS gameplay `> 2 KB` (khusus pesan konfigurasi room Host `UPDATE_CONFIG` / `UPDATE_FRIENDLY_CONFIG` yang membawa `customLessonIds` maks `400` ID diizinkan hingga `16 KB`), batas buat room maks `3 room/menit/akun`, cooldown emote `2 detik`, kode room 6 karakter acak via `crypto.getRandomValues` (alfabet bebas karakter ambigu `0/O/1/I/L`), dan *auto-destroy* room kosong/idle `> 3 menit`.
 
 ---
 
@@ -239,6 +241,29 @@ Endpoint `/api/internal/multiplayer/{questions,ghost,finalize}` dipanggil *serve
   - Membaca daftar kesalahan milik `auth.character.id` **langsung dari `multiplayer_matches.resultSummaryJson`** (client tidak dapat menyuntikkan kartu palsu).
   - Dalam 1 `db.transaction(...)`: melakukan upsert ke **`srs_cards`** via `scheduleFsrsCard(..., 1 /* Again */, now)` (sama persis dengan Fase 7) sekaligus memperbarui **`learning_history`** untuk item bertipe `sourceType === "question"`.
   - Setelah tersimpan, menampilkan tautan cepat ke `/history` (tab Grimoire) dan `/practice`.
+
+### C. Custom Kana/Kanji Picker (Khusus Host Co-op Boss Raid & Friendly Duel)
+- **Cakupan Mode:** Aktif pada **Co-op Boss Raid** dan **Friendly Duel**. **Ranked 1v1** tetap terkunci pada pool penuh resmi per JLPT agar MMR dan Leaderboard tetap adil.
+- **Zero Perubahan Skema DB:** Memanfaatkan ulang tabel eksisting `lessons` (759 materi), `lesson_progress` (`new`/`learning`/`mastered`), `srs_cards` (kartu *leech* FSRS), dan `practice_decks` (impor deck buatan pemain dari `/practice`).
+- **Preset Bantuan Otomatis (berbasis progres Host via `GET /api/multiplayer/picker-data`):**
+  - *Pilih Semua*, *Sudah Hafal (`mastered`)*, *Belum Hafal (`new`/`learning`)*, *Sedang Dipelajari (`learning`)*, *Sering Salah / Leech (SRS)*, *Baris Gojūon (`あ行–わ行`)*, *8 Tema Kanji*, *Impor Deck `/practice`*, dan *Bersihkan* (kembali ke mode standar).
+- **Keketatan Pool Soal (`customLessonIds`):**
+  - **100% ketat** hanya dari huruf yang dipilih Host (gabungan soal statis yang bertaut `lessonId` + soal MCQ dinamis non-`listening` dengan variasi arah `jp_to_romaji`, `jp_to_meaning`, `romaji_to_jp`, `meaning_to_jp`).
+  - Bila variasi unik `< count` ronde, soal diulang rapi dengan opsi teracak tanpa membocorkan huruf di luar pilihan Host.
+  - Pada level `N2–N1` (saat ini Kanji Dojo baru memiliki 2 *starter* per level), UI Picker menampilkan catatan jelas agar memakai filter kategori sampai Dojo N2–N1 diekspansi.
+- **Batas Minimal & Keseimbangan Hadiah Co-op:**
+  - Minimal **5 huruf** agar pemula yang baru menguasai 1 baris Gojūon tetap dapat bermain bersama teman.
+  - **`5–14 huruf` (Mode Latihan Co-op):** Memberi **50% EXP & 50% Koin**, **0 Honor Token**, tanpa bonus MVP, dan **tidak mengonsumsi kuota *Daily First Clear*** (sehingga pemain tetap bisa mengklaim 2× Daily First Clear di Raid standar).
+  - **`>= 15 huruf` atau Mode Standar (tanpa filter):** Hadiah **100% penuh** (EXP, Koin, Honor Token, MVP, Daily First Clear 2×).
+  - Status filter & jumlah huruf pilihan Host ditampilkan transparan kepada seluruh anggota party/duel di Lobby sebelum menekan *Siap*.
+- **Sinkronisasi SRS Pasca-Match:** Tetap memakai tombol opt-in 1-klik *"Masukkan ke Grimoire FSRS"* pada layar hasil (`POST /api/multiplayer/save-mistakes`).
+
+### D. Target Ekspansi Bank 1.000 Soal Statis (Tahap 6D)
+- **Total Target:** **200 soal MCQ non-rage per level JLPT (`N5–N1` = `1.000` soal + `40` Boss Rage)**, dipakai bersama di **Mode Petualangan** (`normal`, `shortcut`, `boss`) maupun **Multiplayer**.
+- **Komposisi Seimbang per Level:**
+  - **N5 (200):** `40` Kana, `55` Kanji, `55` Kosakata, `50` Tata Bahasa.
+  - **N4–N1 (masing-masing 200):** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
+- **Strategi Eksekusi:** Dikerjakan bertahap **1 level per batch (`N5 -> N4 -> N3 -> N2 -> N1`)** pada berkas modular di `src/db/questions/` agar kualitas bahasa Jepang presisi, opsi pengecoh masuk akal, dan nol duplikat.
 
 ---
 
@@ -361,34 +386,34 @@ Endpoint `/api/internal/multiplayer/{questions,ghost,finalize}` dipanggil *serve
 
 ---
 
-## 9. Rencana Eksekusi Bertahap (Tahap 6A → 6B → 6C)
+## 9. Rencana Eksekusi Bertahap (Tahap 6A → 6B → 6C → 6D)
 
 ### Tahap 6A — Fondasi DB, Keamanan S2S, Bank Soal N2/N1 & Co-op Boss Raid
-- [ ] **Task 6A.1 — Skema DB, Seed N2/N1 & Honor Shop, Isolasi Monorepo:**
+- [x] **Task 6A.1 — Skema DB, Seed N2/N1 & Honor Shop, Isolasi Monorepo:**
   - Tambahkan 6 tabel multiplayer ke `src/db/schema.ts`, jalankan `bun run db:push`.
   - Tambahkan `src/db/questions/n2.ts` (+15 soal MCQ N2), `src/db/questions/n1.ts` (+15 soal MCQ N1), dan `src/db/honor-shop-data.ts` ke `src/db/seed-data.ts` + `src/db/seed.ts`; verifikasi `bun run db:seed` idempoten 2×.
   - Perbarui `tsconfig.json` (exclude `mp-server`), `.vercelignore`, `.gitignore`, dan `biome.json`.
-- [ ] **Task 6A.2 — Guard HMAC S2S, Penyelarasan Audit Gate & API Fondasi Next.js:**
+- [x] **Task 6A.2 — Guard HMAC S2S, Penyelarasan Audit Gate & API Fondasi Next.js:**
   - Buat `src/lib/mp-internal-guard.ts`, `src/lib/mp-ticket.ts`, `src/lib/mp-questions.ts`, `src/lib/mp-raid-rotation.ts`, `src/lib/mp-ranking.ts`, dan `src/lib/mp-service.ts` beserta unit test `bun:test`.
   - Perbarui `scripts/audit-route-auth.ts`, `scripts/audit-route-guard.ts`, dan `scripts/audit-anti-cheat.ts` untuk mengenali `requireInternalMultiplayerHmac` khusus rute `/api/internal/multiplayer/*` serta memperketat pengecekan secret & store.
   - Buat API: `POST /api/multiplayer/ticket`, `POST /api/internal/multiplayer/questions`, `POST /api/internal/multiplayer/finalize`, dan `POST /api/multiplayer/save-mistakes` (integrasi FSRS `srs_cards`).
-- [ ] **Task 6A.3 — Cloudflare Worker `mp-server/` & `CoopRaidRoom`:**
+- [x] **Task 6A.3 — Cloudflare Worker `mp-server/` & `CoopRaidRoom`:**
   - Inisialisasi `mp-server/` (`wrangler.toml`, `tsconfig.json`, `package.json`, `src/index.ts`, `src/lib/{combat,security,room-code}.ts`, `src/types.ts`) dengan Origin whitelist, JWT verify, single-session kick, payload cap 2 KB, rate limit, dan WebSocket Hibernation.
   - Implementasi `CoopRaidRoom` DO (lobby 2–4 pemain, scaling HP/ATK & HP Boss, All-Out Slash, Enrage Shield, Cheer & Revive, Onigiri/Time Scroll tim, reconnect 15d, anti-DC `-25%` HP Boss, finalize HMAC) + unit test combat/room.
-- [ ] **Task 6A.4 — UI Lobby Co-op, PixiJS Multi-Player Raid Stage & Match Summary:**
+- [x] **Task 6A.4 — UI Lobby Co-op, PixiJS Multi-Player Raid Stage & Match Summary:**
   - Tambahkan pintu masuk Arena Multiplayer di `HubClient.tsx`.
   - Bangun `/multiplayer` (Lobby Buat Party 6 karakter, Link Undang, Public Party), `/multiplayer/coop/[code]`, `useMultiplayerStore.ts`, `MultiplayerPixiStage.tsx` (2–4 karakter vs Raid Boss), `CoopHUD.tsx`, `EmoteBar.tsx`, dan `MatchSummaryModal.tsx` (tombol 1-klik *"Masukkan ke Grimoire FSRS"*).
 
 ### Tahap 6B — Versus 1v1 Arena, Ranked MMR & Shadow Opponent (Cold Start)
-- [ ] **Task 6B.1 — `Matchmaker` DO, `VersusRoom` DO & Engine Shadow Opponent:**
+- [x] **Task 6B.1 — `Matchmaker` DO, `VersusRoom` DO & Engine Shadow Opponent:**
   - Implementasi `Matchmaker` DO di `mp-server/` (antrean Ranked per JLPT `N5–N1`, anti-win-trading maks 2×/jam, daftar Public Party Co-op, pemicu Shadow setelah 15 detik).
   - Implementasi `VersusRoom` DO (Ranked equalized stats + Friendly Room modifiers, *Speed Clash*, *Parry Counter*, *Sudden Pressure* ronde 8+, *Streak Overdrive*, *Sudden Death*, WO DC/timeout 2×, *Instant Rematch*).
   - Implementasi `POST /api/internal/multiplayer/ghost` & `mp-server/src/lib/ghost.ts` (ambil `shadow_recordings` + *Cold-Start Synthetic NPC Fallback* + penyimpanan & pruning maks 200 rekaman/JLPT saat finalize) + unit test.
-- [ ] **Task 6B.2 — UI Versus 1v1 Mirror Arena & Transisi Pangkat Ranked:**
+- [x] **Task 6B.2 — UI Versus 1v1 Mirror Arena & Transisi Pangkat Ranked:**
   - Perluas `MultiplayerPixiStage.tsx` untuk mode 1v1 Mirror (`scale.x = -1`, efek *Overdrive*, clash & parry).
   - Bangun tab Versus di `/multiplayer` (Antrean Ranked per JLPT + Buat/Gabung Friendly Room), `/multiplayer/versus/[code]`, `VersusHUD.tsx`, layar transisi kenaikan pangkat (*Minarai → Aruji*), dan tombol *Tanding Ulang*.
 
-### Tahap 6C — Leaderboard WIB, Honor Shop Lintas Aplikasi & Verifikasi Penuh
+### Tahap 6C — Leaderboard WIB, Honor Shop Lintas Aplikasi & Custom Kana/Kanji Picker
 - [ ] **Task 6C.1 — Leaderboard Mingguan (WIB) & All-Time:**
   - Buat `GET /api/multiplayer/leaderboard` (join `characters` + `character_mp_meta` + *Lazy Period-Key Reset* WIB, dengan batas `.limit(50)`).
   - Bangun halaman `/multiplayer/leaderboard` (filter JLPT `N5–N1`, tab Mingguan WIB & All-Time, badge pangkat, gelar & bingkai avatar).
@@ -396,9 +421,21 @@ Endpoint `/api/internal/multiplayer/{questions,ghost,finalize}` dipanggil *serve
   - Buat `GET/POST/PATCH /api/multiplayer/shop` (transaksi atomik potong `honorTokens` + insert `character_cosmetics`, equip/unequip `title`/`frame`/`aura`).
   - Bangun halaman `/multiplayer/shop` (`HonorShopClient.tsx`, pratinjau langsung bingkai, gelar, warna aura, dan stiker emote).
   - Integrasikan *Title* & *Frame* ke `src/app/hub/page.tsx` + `HubClient.tsx` + `CharacterAvatar.tsx`, serta *Slash Aura Tint* ke `src/app/adventure/[jlptLevel]/page.tsx` + `AdventureClient.tsx` + `PixiStage.tsx` / `EntitySprite.ts`.
-- [ ] **Task 6C.3 — Verifikasi Kualitas Menyeluruh & Panduan Deploy:**
+- [ ] **Task 6C.3 — Custom Kana/Kanji Picker (Co-op Boss Raid & Friendly Duel):**
+  - Buat `GET /api/multiplayer/picker-data` (`lessons`, `lesson_progress`, leech `srs_cards`, dan `practice_decks` milik Host; zero `correctIndex`).
+  - Perluas `mp-questions.ts` & `/api/internal/multiplayer/questions` dengan `customLessonIds?: string[]` (100% ketat hanya dari huruf pilihan Host; variasi arah dinamis + soal statis tertaut `lessonId`).
+  - Perbarui `mp-server/` (`CoopRaidRoom.ts`, `VersusRoom.ts`, `types.ts`, payload cap `16 KB` khusus pesan konfigurasi Host `UPDATE_CONFIG` / `UPDATE_FRIENDLY_CONFIG`) dan aturan hadiah latihan `5–14 huruf` (`50%` EXP & Koin, `0` Honor Token, tanpa konsumsi *Daily First Clear*) di `mp-ranking.ts` & `mp-service.ts`.
+  - Buat komponen bersama `<MultiplayerLessonPickerModal>` memakai `<Modal>` (preset *Pilih Semua*, *Sudah Hafal*, *Belum Hafal*, *Sedang Dipelajari*, *Leech SRS*, *Baris Gojūon*, *8 Tema Kanji*, *Impor Deck `/practice`*, *Bersihkan*) dan tampilkan badge status filter secara transparan di Lobby Co-op & Friendly Duel.
+- [ ] **Task 6C.4 — Verifikasi Kualitas Menyeluruh Tahap 6C:**
   - Verifikasi penuh Next.js: `bun run db:push`, `bun run db:seed` (2× idempoten), `bun run check` (Biome + `tsc --noEmit` + seluruh `bun test` + `6/6 audit:all` + `next build`).
-  - Verifikasi `mp-server/`: `typecheck`, unit test combat/ghost/security, dan uji lokal `wrangler dev` + `bun run dev` (termasuk skenario reconnect 15 detik, Shadow cold-start, Co-op 2 tab, dan rate limit).
+  - Verifikasi `mp-server/`: `typecheck`, unit test combat/ghost/security, dan uji lokal `wrangler dev` + `bun run dev`.
+
+### Tahap 6D — Ekspansi Bank Soal 1.000 Soal (200 MCQ Non-Rage per JLPT N5–N1)
+- [ ] **Task 6D.1 — Ekspansi JLPT N5 ke 200 MCQ Non-Rage:** `40` Kana, `55` Kanji, `55` Kosakata, `50` Tata Bahasa.
+- [ ] **Task 6D.2 — Ekspansi JLPT N4 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
+- [ ] **Task 6D.3 — Ekspansi JLPT N3 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
+- [ ] **Task 6D.4 — Ekspansi JLPT N2 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
+- [ ] **Task 6D.5 — Ekspansi JLPT N1 ke 200 MCQ Non-Rage & Verifikasi Akhir:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa; perbarui `src/db/seed-data.test.ts` (nol duplikat & `>= 200`/level), jalankan `bun run db:seed` 2× idempoten & `bun run check`.
 
 ---
 

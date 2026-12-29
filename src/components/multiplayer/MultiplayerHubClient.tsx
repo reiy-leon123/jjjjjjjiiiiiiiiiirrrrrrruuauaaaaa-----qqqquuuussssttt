@@ -6,7 +6,10 @@ import {
   Plus,
   RefreshCw,
   Shield,
+  ShoppingBag,
+  SlidersHorizontal,
   Swords,
+  Trophy,
   Users,
 } from "lucide-react";
 import Link from "next/link";
@@ -26,15 +29,19 @@ import {
   type CoopQuestionCategory,
   getValidCoopCategories,
 } from "@/lib/mp-categories";
+import { isPracticeSubsetCount } from "@/lib/mp-picker";
 import type { WeeklyRaidBoss } from "@/lib/mp-raid-rotation";
 import type { CharacterMultiplayerSummary } from "@/lib/mp-service";
 import type { MpVersusModifier } from "@/stores/useMultiplayerStore";
+import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
 
 interface PublicRoomSummary {
   code: string;
   hostName: string;
   jlptLevel: JlptLevel;
   category: CoopQuestionCategory;
+  customLessonCount?: number;
+  isPracticeSubset?: boolean;
   playerCount: number;
   maxPlayers: number;
   phase: string;
@@ -109,6 +116,13 @@ export function MultiplayerHubClient({
     useState<MpVersusModifier>("normal");
   const [friendlyJoinCode, setFriendlyJoinCode] = useState("");
   const [creatingFriendly, setCreatingFriendly] = useState(false);
+
+  // State Custom Kana/Kanji Picker (Co-op & Friendly Duel)
+  const [coopCustomIds, setCoopCustomIds] = useState<string[]>([]);
+  const [friendlyCustomIds, setFriendlyCustomIds] = useState<string[]>([]);
+  const [pickerModalTarget, setPickerModalTarget] = useState<
+    "coop" | "friendly" | null
+  >(null);
 
   const validCategories = getValidCoopCategories(jlptLevel);
   const selectedRankInfo = summary.ranksByJlpt[rankedJlpt];
@@ -201,7 +215,14 @@ export function MultiplayerHubClient({
           "Content-Type": "application/json",
           Authorization: `Bearer ${ticketJson.ticket}`,
         },
-        body: JSON.stringify({ jlptLevel, category, isPublic }),
+        body: JSON.stringify({
+          jlptLevel,
+          category,
+          isPublic,
+          ...(coopCustomIds.length >= 5
+            ? { customLessonIds: coopCustomIds }
+            : {}),
+        }),
       });
       const roomJson = (await roomRes.json().catch(() => null)) as {
         code?: string;
@@ -349,6 +370,9 @@ export function MultiplayerHubClient({
           totalRounds: friendlyRounds,
           timeLimitSec: friendlyModifier === "blitz_5s" ? 5 : friendlyTimer,
           modifier: friendlyModifier,
+          ...(friendlyCustomIds.length >= 5
+            ? { customLessonIds: friendlyCustomIds }
+            : {}),
         }),
       });
       const roomJson = (await roomRes.json().catch(() => null)) as {
@@ -403,7 +427,23 @@ export function MultiplayerHubClient({
           </div>
         </div>
 
-        <AudioToggle />
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/multiplayer/leaderboard"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-night-900 px-3 py-2 text-xs font-bold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-400"
+          >
+            <Trophy className="h-3.5 w-3.5 text-gold-400" />
+            <span>Leaderboard</span>
+          </Link>
+          <Link
+            href="/multiplayer/shop"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-bold text-gold-300 transition hover:bg-amber-500/20"
+          >
+            <ShoppingBag className="h-3.5 w-3.5" />
+            <span>Honor Shop</span>
+          </Link>
+          <AudioToggle />
+        </div>
       </header>
 
       <main className="mt-6 space-y-6">
@@ -618,9 +658,10 @@ export function MultiplayerHubClient({
                     <select
                       id="vs-fr-jlpt"
                       value={friendlyJlpt}
-                      onChange={(e) =>
-                        setFriendlyJlpt(e.target.value as JlptLevel)
-                      }
+                      onChange={(e) => {
+                        setFriendlyJlpt(e.target.value as JlptLevel);
+                        setFriendlyCustomIds([]);
+                      }}
                       className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100"
                     >
                       {JLPT_LEVELS.map((lvl) => (
@@ -696,6 +737,19 @@ export function MultiplayerHubClient({
                     </select>
                   </label>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setPickerModalTarget("friendly")}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-gold-400" />
+                  <span>
+                    {friendlyCustomIds.length >= 5
+                      ? `Filter Huruf Khusus: ${friendlyCustomIds.length} Huruf`
+                      : "Filter Huruf Khusus (Opsional)"}
+                  </span>
+                </button>
+
                 <button
                   type="submit"
                   disabled={!wsUrl || creatingFriendly}
@@ -775,9 +829,10 @@ export function MultiplayerHubClient({
                     <select
                       id="mp-create-jlpt"
                       value={jlptLevel}
-                      onChange={(e) =>
-                        setJlptLevel(e.target.value as JlptLevel)
-                      }
+                      onChange={(e) => {
+                        setJlptLevel(e.target.value as JlptLevel);
+                        setCoopCustomIds([]);
+                      }}
                       className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 focus:border-gold-400 focus:outline-none"
                     >
                       {JLPT_LEVELS.map((lvl) => (
@@ -795,11 +850,12 @@ export function MultiplayerHubClient({
                     <span>Kategori Soal</span>
                     <select
                       id="mp-create-category"
+                      disabled={coopCustomIds.length >= 5}
                       value={category}
                       onChange={(e) =>
                         setCategory(e.target.value as CoopQuestionCategory)
                       }
-                      className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 focus:border-gold-400 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 focus:border-gold-400 focus:outline-none disabled:opacity-50"
                     >
                       {validCategories.map((cat) => (
                         <option key={cat} value={cat}>
@@ -808,6 +864,27 @@ export function MultiplayerHubClient({
                       ))}
                     </select>
                   </label>
+                </div>
+
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPickerModalTarget("coop")}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-gold-400" />
+                    <span>
+                      {coopCustomIds.length >= 5
+                        ? `Filter Huruf Khusus: ${coopCustomIds.length} Huruf`
+                        : "Filter Huruf Khusus (Opsional)"}
+                    </span>
+                  </button>
+                  {isPracticeSubsetCount(coopCustomIds.length) ? (
+                    <p className="text-[11px] font-semibold text-amber-300">
+                      Mode Latihan ({coopCustomIds.length} huruf): 50% EXP &amp;
+                      Koin, 0 Honor Token (Daily First Clear aman).
+                    </p>
+                  ) : null}
                 </div>
 
                 <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-300">
@@ -934,11 +1011,20 @@ export function MultiplayerHubClient({
                         </div>
                         <p className="mt-0.5 text-xs text-slate-300">
                           Host: {room.hostName} ·{" "}
-                          {CATEGORY_LABELS[room.category]}
+                          {(room.customLessonCount ?? 0) >= 5
+                            ? `${room.customLessonCount} Huruf Khusus`
+                            : CATEGORY_LABELS[room.category]}
                         </p>
-                        <p className="text-[11px] text-slate-400">
-                          {room.playerCount}/{room.maxPlayers} pendekar
-                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                          <span>
+                            {room.playerCount}/{room.maxPlayers} pendekar
+                          </span>
+                          {room.isPracticeSubset ? (
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                              Mode Latihan
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
                       <Link
                         href={`/multiplayer/coop/${room.code}`}
@@ -954,6 +1040,23 @@ export function MultiplayerHubClient({
           </>
         )}
       </main>
+
+      <MultiplayerLessonPickerModal
+        open={pickerModalTarget !== null}
+        onClose={() => setPickerModalTarget(null)}
+        jlptLevel={pickerModalTarget === "friendly" ? friendlyJlpt : jlptLevel}
+        mode={pickerModalTarget === "friendly" ? "friendly" : "coop"}
+        selectedIds={
+          pickerModalTarget === "friendly" ? friendlyCustomIds : coopCustomIds
+        }
+        onApply={(ids) => {
+          if (pickerModalTarget === "friendly") {
+            setFriendlyCustomIds(ids);
+          } else {
+            setCoopCustomIds(ids);
+          }
+        }}
+      />
     </div>
   );
 }

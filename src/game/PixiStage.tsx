@@ -23,10 +23,23 @@ interface PixiStageProps {
   jlptLevel: JlptLevel;
   gender: CharacterGender;
   manifest: AdventureAssetManifest;
+  slashAuraColor?: string | null;
 }
 
-export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
+export function PixiStage({
+  jlptLevel,
+  gender,
+  manifest,
+  slashAuraColor = null,
+}: PixiStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const slashAuraRef = useRef<string | null>(slashAuraColor);
+  const playerEntityRef = useRef<PlayerEntity | null>(null);
+  slashAuraRef.current = slashAuraColor;
+
+  useEffect(() => {
+    playerEntityRef.current?.setSlashAuraColor(slashAuraColor);
+  }, [slashAuraColor]);
   const phase = useGameStore((s) => s.phase);
   const isPaused = useGameStore((s) => s.isPaused);
   const currentMonster = useGameStore((s) => s.currentMonster);
@@ -94,6 +107,8 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
       shrineSprite.visible = false;
 
       const player = new PlayerEntity(assets.playerFrames, gender);
+      player.setSlashAuraColor(slashAuraRef.current);
+      playerEntityRef.current = player;
       const monster = new MonsterEntity(
         assets.monsterFrames,
         assets.bossFrames,
@@ -434,6 +449,7 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
 
     return () => {
       cancelled = true;
+      playerEntityRef.current = null;
       unsubscribe();
       resizeObserver?.disconnect();
       if (initialized) {

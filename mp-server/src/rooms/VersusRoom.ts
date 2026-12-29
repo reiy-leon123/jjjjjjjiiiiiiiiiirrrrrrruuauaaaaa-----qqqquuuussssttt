@@ -3,6 +3,7 @@ import {
   getVersusStartingHp,
   getVersusTimeLimitMs,
   resolveVersusRound,
+  sanitizeCustomLessonIds,
   VERSUS_MAX_CONSECUTIVE_TIMEOUTS,
   VERSUS_RANKED_ROUNDS,
 } from "../lib/combat";
@@ -30,6 +31,7 @@ import type {
 } from "../types";
 
 const MAX_PAYLOAD_BYTES = 2048;
+const MAX_CONFIG_PAYLOAD_BYTES = 16_384;
 const RECONNECT_GRACE_MS = 15_000;
 const OPPONENT_JOIN_TIMEOUT_MS = 25_000;
 const IDLE_DESTROY_MS = 3 * 60_000;
@@ -372,14 +374,19 @@ export class VersusRoom implements DurableObject {
       state.friendlyConfig?.modifier === "kanji_only"
         ? "kanji"
         : "mixed";
+    const payload: Record<string, unknown> = {
+      jlptLevel: state.jlptLevel,
+      category,
+      count: Math.min(20, state.totalRounds + 1),
+    };
+    const customIds = state.friendlyConfig?.customLessonIds ?? [];
+    if (state.mode === "versus_friendly" && customIds.length >= 5) {
+      payload.customLessonIds = customIds;
+    }
     const res = await postInternalApi(
       this.env,
       "/api/internal/multiplayer/questions",
-      {
-        jlptLevel: state.jlptLevel,
-        category,
-        count: Math.min(20, state.totalRounds + 1),
-      },
+      payload,
       "VersusRoom",
     );
     if (!res) return [];
@@ -722,7 +729,7 @@ export class VersusRoom implements DurableObject {
       typeof rawMessage === "string"
         ? rawMessage
         : new TextDecoder().decode(rawMessage);
-    if (rawStr.length > MAX_PAYLOAD_BYTES) {
+    if (rawStr.length > MAX_CONFIG_PAYLOAD_BYTES) {
       this.send(ws, { type: "ERROR", message: "Payload terlalu besar." });
       return;
     }
@@ -738,6 +745,14 @@ export class VersusRoom implements DurableObject {
     try {
       msg = JSON.parse(rawStr) as VersusClientToServerMessage;
     } catch {
+      return;
+    }
+
+    if (
+      rawStr.length > MAX_PAYLOAD_BYTES &&
+      msg.type !== "UPDATE_FRIENDLY_CONFIG"
+    ) {
+      this.send(ws, { type: "ERROR", message: "Payload terlalu besar." });
       return;
     }
 
@@ -774,11 +789,23 @@ export class VersusRoom implements DurableObject {
           return;
         }
         const cfg = msg.config;
+        let nextCustomIds = state.friendlyConfig?.customLessonIds ?? [];
+        if (cfg.customLessonIds !== undefined) {
+          const check = sanitizeCustomLessonIds(cfg.customLessonIds);
+          if (!check.ok) {
+            this.send(ws, { type: "ERROR", message: check.error });
+            return;
+          }
+          nextCustomIds = check.ids;
+        } else if (cfg.jlptLevel !== state.jlptLevel) {
+          nextCustomIds = [];
+        }
         state.friendlyConfig = {
           jlptLevel: cfg.jlptLevel,
           totalRounds: cfg.totalRounds,
           timeLimitSec: cfg.modifier === "blitz_5s" ? 5 : cfg.timeLimitSec,
           modifier: cfg.modifier,
+          customLessonIds: nextCustomIds,
         };
         state.jlptLevel = cfg.jlptLevel;
         state.totalRounds = cfg.totalRounds;
@@ -1258,17 +1285,19 @@ export class VersusRoom implements DurableObject {
         if (out.isCritical) target.critCount += 1;
       } else {
         target.wrongCount += 1;
-        target.mistakes.push({
-          cardKey: q.cardKey,
-          sourceType: q.sourceType,
-          sourceId: q.sourceId,
-          direction: q.direction,
-          jlptLevel: q.jlptLevel,
-          prompt: q.prompt,
-          subPrompt: q.subPrompt,
-          revealedAnswerText: q.options[q.correctIndex],
-          explanation: q.explanation,
-        });
+        if (!target.mistakes.some((m) => m.cardKey === q.cardKey)) {
+          target.mistakes.push({
+            cardKey: q.cardKey,
+            sourceType: q.sourceType,
+            sourceId: q.sourceId,
+            direction: q.direction,
+            jlptLevel: q.jlptLevel,
+            prompt: q.prompt,
+            subPrompt: q.subPrompt,
+            revealedAnswerText: q.options[q.correctIndex],
+            explanation: q.explanation,
+          });
+        }
       }
     }
 

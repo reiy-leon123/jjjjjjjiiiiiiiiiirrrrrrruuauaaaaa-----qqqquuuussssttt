@@ -1,4 +1,4 @@
-import { normalizeCoopCategory } from "./lib/combat";
+import { normalizeCoopCategory, sanitizeCustomLessonIds } from "./lib/combat";
 import { generateRoomCode, isValidRoomCode } from "./lib/room-code";
 import {
   buildCorsHeaders,
@@ -125,11 +125,17 @@ export default {
         jlptLevel?: JlptLevel;
         category?: CoopCategory;
         isPublic?: boolean;
+        customLessonIds?: string[];
       } = {};
       try {
         body = (await request.json()) as typeof body;
       } catch {
         // Default config bila body kosong
+      }
+
+      const customResult = sanitizeCustomLessonIds(body.customLessonIds);
+      if (!customResult.ok) {
+        return jsonWithCors({ error: customResult.error }, 400, corsHeaders);
       }
 
       const jlptLevel: JlptLevel =
@@ -152,13 +158,20 @@ export default {
           code,
           jlptLevel,
           category,
+          customLessonIds: customResult.ids,
           isPublic,
           host: verified.payload,
         }),
       });
 
       return jsonWithCors(
-        { code, jlptLevel, category, isPublic },
+        {
+          code,
+          jlptLevel,
+          category,
+          customLessonCount: customResult.ids.length,
+          isPublic,
+        },
         201,
         corsHeaders,
       );
@@ -268,11 +281,17 @@ export default {
             : 10
       ) as 5 | 10 | 12;
 
+      const customResult = sanitizeCustomLessonIds(body.customLessonIds);
+      if (!customResult.ok) {
+        return jsonWithCors({ error: customResult.error }, 400, corsHeaders);
+      }
+
       const config: VersusFriendlyConfig = {
         jlptLevel,
         totalRounds,
         timeLimitSec,
         modifier,
+        customLessonIds: customResult.ids,
       };
       const code = generateRoomCode();
       const roomStub = env.VERSUS_ROOM.get(env.VERSUS_ROOM.idFromName(code));

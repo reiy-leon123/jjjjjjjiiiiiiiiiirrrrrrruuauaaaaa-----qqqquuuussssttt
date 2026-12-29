@@ -90,9 +90,11 @@ export function CoopHUD({
               className={`relative rounded-xl border p-2.5 ${
                 p.dropped
                   ? "border-slate-800 bg-night-950/50 opacity-50"
-                  : isMe
-                    ? "border-gold-400/55 bg-night-900"
-                    : "border-slate-800 bg-night-900/90"
+                  : p.cosmetics.frameMeta
+                    ? `${p.cosmetics.frameMeta.borderClass} bg-night-900`
+                    : isMe
+                      ? "border-gold-400/55 bg-night-900"
+                      : "border-slate-800 bg-night-900/90"
               }`}
             >
               {latestEmote ? (
@@ -101,10 +103,22 @@ export function CoopHUD({
                 </div>
               ) : null}
               <div className="flex items-center justify-between gap-1 text-xs">
-                <span className="truncate font-bold text-slate-100">
-                  {p.name}
-                  {isMe ? " (Kamu)" : ""}
-                </span>
+                <div className="flex min-w-0 items-center gap-1">
+                  <span className="truncate font-bold text-slate-100">
+                    {p.name}
+                    {isMe ? " (Kamu)" : ""}
+                  </span>
+                  {p.cosmetics.titleLabel ? (
+                    <span
+                      className={`hidden shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-bold sm:inline-block ${
+                        p.cosmetics.titleBadgeClass ??
+                        "border-slate-600/70 bg-slate-800/80 text-slate-100"
+                      }`}
+                    >
+                      {p.cosmetics.titleLabel}
+                    </span>
+                  ) : null}
+                </div>
                 <span className="font-mono text-[10px] text-slate-400">
                   {p.hasAnswered ? "✓" : ""}
                 </span>

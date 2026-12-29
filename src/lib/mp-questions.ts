@@ -1,4 +1,4 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db, lessons, questions } from "@/db";
 import type {
   JlptLevel,
@@ -99,6 +99,7 @@ export async function selectMultiplayerQuestions(params: {
   jlptLevel: JlptLevel;
   category?: CoopQuestionCategory;
   count?: number;
+  customLessonIds?: readonly string[];
   rng?: () => number;
 }): Promise<MultiplayerInternalQuestion[]> {
   const rng = params.rng ?? Math.random;
@@ -107,6 +108,206 @@ export async function selectMultiplayerQuestions(params: {
     params.jlptLevel,
     params.category ?? "mixed",
   );
+
+  const uniqueCustomIds = params.customLessonIds
+    ? [
+        ...new Set(
+          params.customLessonIds.map((id) => id.trim()).filter(Boolean),
+        ),
+      ].slice(0, 400)
+    : [];
+
+  // Jalur 100% ketat khusus Custom Kana/Kanji Picker (Co-op & Friendly Duel)
+  if (uniqueCustomIds.length > 0) {
+    if (uniqueCustomIds.length < 5) return [];
+
+    const [allLessonRows, linkedStaticRows] = await Promise.all([
+      db
+        .select({
+          id: lessons.id,
+          category: lessons.category,
+          jlptLevel: lessons.jlptLevel,
+          symbol: lessons.symbol,
+          reading: lessons.reading,
+          meaning: lessons.meaning,
+          mnemonicTrick: lessons.mnemonicTrick,
+          visualHint: lessons.visualHint,
+          orderIndex: lessons.orderIndex,
+        })
+        .from(lessons)
+        .orderBy(asc(lessons.orderIndex))
+        .limit(2000),
+      db
+        .select({
+          id: questions.id,
+          jlptLevel: questions.jlptLevel,
+          category: questions.category,
+          difficulty: questions.difficulty,
+          prompt: questions.prompt,
+          subPrompt: questions.subPrompt,
+          optionsJson: questions.optionsJson,
+          correctIndex: questions.correctIndex,
+          explanation: questions.explanation,
+          lessonId: questions.lessonId,
+        })
+        .from(questions)
+        .where(
+          and(
+            eq(questions.questionFormat, "mcq"),
+            ne(questions.difficulty, "boss_rage"),
+            inArray(questions.lessonId, uniqueCustomIds),
+          ),
+        )
+        .limit(400),
+    ]);
+
+    const customSet = new Set(uniqueCustomIds);
+    const chosenLessons: EngineLessonRecord[] = allLessonRows.filter((l) =>
+      customSet.has(l.id),
+    );
+    if (chosenLessons.length < 5) return [];
+
+    const buildOneDynamic = (
+      lesson: EngineLessonRecord,
+      dir: Exclude<StudyMode, "mixed" | "listening">,
+    ): MultiplayerInternalQuestion | null => {
+      const built = buildDynamicLessonQuestion(
+        lesson,
+        allLessonRows,
+        dir,
+        params.jlptLevel,
+        rng,
+      );
+      if (built?.options.length !== 4) return null;
+      const unsealed = unsealAnswerData(built.sealedAnswer);
+      if (
+        unsealed?.format !== "mcq" ||
+        typeof unsealed.answerIndex !== "number"
+      ) {
+        return null;
+      }
+      const safeIdx = Math.max(0, Math.min(3, unsealed.answerIndex)) as
+        | 0
+        | 1
+        | 2
+        | 3;
+      return {
+        cardKey: built.cardKey,
+        sourceType: "lesson",
+        sourceId: lesson.id,
+        direction: built.direction,
+        jlptLevel: params.jlptLevel,
+        category: built.category,
+        prompt: built.prompt,
+        subPrompt: built.subPrompt,
+        options: [
+          built.options[0] as string,
+          built.options[1] as string,
+          built.options[2] as string,
+          built.options[3] as string,
+        ],
+        correctIndex: safeIdx,
+        explanation: unsealed.explanation,
+      };
+    };
+
+    const staticCandidates: MultiplayerInternalQuestion[] = [];
+    for (const row of linkedStaticRows) {
+      const options = parseFourOptions(row.optionsJson);
+      if (!options) continue;
+      const safeIdx = Math.max(0, Math.min(3, row.correctIndex)) as
+        | 0
+        | 1
+        | 2
+        | 3;
+      staticCandidates.push({
+        cardKey: `q:${row.id}`,
+        sourceType: "question",
+        sourceId: row.id,
+        direction: "mixed",
+        jlptLevel: row.jlptLevel,
+        category: row.category,
+        prompt: row.prompt,
+        subPrompt: row.subPrompt,
+        options,
+        correctIndex: safeIdx,
+        explanation: row.explanation,
+      });
+    }
+
+    const dynamicCandidates: MultiplayerInternalQuestion[] = [];
+    const shuffledChosen = shuffle(chosenLessons, rng);
+    for (let i = 0; i < shuffledChosen.length; i += 1) {
+      const lesson = shuffledChosen[i];
+      if (!lesson) continue;
+      const dirs: ReadonlyArray<Exclude<StudyMode, "mixed" | "listening">> =
+        lesson.category === "kanji"
+          ? NON_LISTENING_DIRECTIONS
+          : (["jp_to_romaji", "romaji_to_jp"] as const);
+      for (const dir of dirs) {
+        const built = buildOneDynamic(lesson, dir);
+        if (built) dynamicCandidates.push(built);
+      }
+    }
+
+    const selected: MultiplayerInternalQuestion[] = [];
+    const usedCards = new Set<string>();
+    const usedPrompts = new Set<string>();
+    const tryPushUnique = (item: MultiplayerInternalQuestion) => {
+      if (selected.length >= targetCount) return;
+      const pKey = dedupeKey(item);
+      if (usedCards.has(item.cardKey) || usedPrompts.has(pKey)) return;
+      usedCards.add(item.cardKey);
+      usedPrompts.add(pKey);
+      selected.push(item);
+    };
+
+    const shuffledStatic = shuffle(staticCandidates, rng);
+    const shuffledDynamic = shuffle(dynamicCandidates, rng);
+    const staticQuota = Math.min(
+      shuffledStatic.length,
+      Math.ceil(targetCount * 0.4),
+    );
+    for (const item of shuffledStatic) {
+      if (selected.length >= staticQuota) break;
+      tryPushUnique(item);
+    }
+    for (const item of shuffledDynamic) {
+      tryPushUnique(item);
+    }
+    for (const item of shuffledStatic) {
+      tryPushUnique(item);
+    }
+
+    // Putaran ulang rapi bila variasi unik < targetCount (tetap 100% dari customLessonIds)
+    let safetyCounter = 0;
+    let cursor = 0;
+    const cycleLessons = shuffle(chosenLessons, rng);
+    while (selected.length < targetCount && safetyCounter < targetCount * 6) {
+      safetyCounter += 1;
+      const lesson = cycleLessons[cursor % cycleLessons.length];
+      cursor += 1;
+      if (!lesson) break;
+      const dirs: ReadonlyArray<Exclude<StudyMode, "mixed" | "listening">> =
+        lesson.category === "kanji"
+          ? NON_LISTENING_DIRECTIONS
+          : (["jp_to_romaji", "romaji_to_jp"] as const);
+      const dir = dirs[safetyCounter % dirs.length] ?? "jp_to_romaji";
+      const fresh = buildOneDynamic(lesson, dir);
+      if (!fresh) continue;
+      const last = selected[selected.length - 1];
+      if (
+        last &&
+        dedupeKey(last) === dedupeKey(fresh) &&
+        cycleLessons.length > 1
+      ) {
+        continue;
+      }
+      selected.push(fresh);
+    }
+
+    return shuffle(selected, rng);
+  }
 
   const [staticRows, allLessonRows] = await Promise.all([
     db

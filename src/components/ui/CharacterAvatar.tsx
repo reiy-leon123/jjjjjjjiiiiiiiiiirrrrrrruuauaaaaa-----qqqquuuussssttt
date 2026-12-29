@@ -1,11 +1,14 @@
 import Image from "next/image";
 import type { CharacterGender } from "@/db/schema";
 import { CHARACTER_ASSETS } from "@/lib/assets";
+import type { HonorFrameMeta } from "@/lib/mp-cosmetics";
 
 interface CharacterAvatarProps {
   gender: CharacterGender;
   size?: "xs" | "sm" | "md" | "lg";
   className?: string;
+  frameMeta?: HonorFrameMeta | null;
+  titleLabel?: string | null;
 }
 
 const SIZE_CLASSES: Record<
@@ -22,6 +25,8 @@ export function CharacterAvatar({
   gender,
   size = "md",
   className = "",
+  frameMeta,
+  titleLabel,
 }: CharacterAvatarProps) {
   const profile = CHARACTER_ASSETS[gender];
   const isMale = gender === "male";
@@ -29,10 +34,15 @@ export function CharacterAvatar({
   return (
     <div
       className={`relative overflow-hidden rounded-2xl border ${
-        isMale
-          ? "border-crimson-500/40 bg-gradient-to-b from-crimson-500/15 via-night-850 to-night-950"
-          : "border-indigo-400/40 bg-gradient-to-b from-indigo-500/20 via-night-850 to-night-950"
+        frameMeta
+          ? `${frameMeta.borderClass} ${frameMeta.ringClass} bg-gradient-to-b from-night-850 to-night-950`
+          : isMale
+            ? "border-crimson-500/40 bg-gradient-to-b from-crimson-500/15 via-night-850 to-night-950"
+            : "border-indigo-400/40 bg-gradient-to-b from-indigo-500/20 via-night-850 to-night-950"
       } ${SIZE_CLASSES[size]} ${className}`}
+      style={
+        frameMeta ? { boxShadow: `0 0 18px ${frameMeta.glowHex}44` } : undefined
+      }
     >
       {profile.portrait ? (
         <Image
@@ -68,6 +78,11 @@ export function CharacterAvatar({
           ) : null}
         </div>
       )}
+      {titleLabel && size !== "xs" ? (
+        <span className="pointer-events-none absolute inset-x-1 bottom-1 truncate rounded-md border border-slate-700/70 bg-night-950/85 px-1.5 py-0.5 text-center text-[9px] font-bold text-gold-400 backdrop-blur-sm">
+          {titleLabel}
+        </span>
+      ) : null}
     </div>
   );
 }

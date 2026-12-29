@@ -39,6 +39,7 @@ import { CHARACTER_ASSETS, JLPT_ZONE_META } from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
 import { signOut } from "@/lib/auth-client";
 import type { DojoSummary } from "@/lib/character-service";
+import type { EquippedCosmeticsSnapshot } from "@/lib/mp-cosmetics";
 import type { EquippedBonuses } from "@/lib/shop-service";
 import { STUDY_MODE_OPTIONS } from "@/lib/study-modes";
 import { expToNextLevel } from "@/lib/validators";
@@ -50,6 +51,7 @@ interface HubMpSummary {
   rankBadgeClass: string;
   weeklyBossName: string;
   weeklyBossTitle: string;
+  cosmetics?: EquippedCosmeticsSnapshot;
 }
 
 interface HubClientProps {
@@ -301,15 +303,28 @@ export function HubClient({
               <CharacterAvatar
                 gender={currentGender}
                 size="md"
+                frameMeta={mpSummary?.cosmetics?.frameMeta}
                 className="h-28 w-28 shrink-0"
               />
 
               <div className="min-w-0 flex-1 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h1 className="text-2xl font-bold text-slate-50">
-                      {currentName}
-                    </h1>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-2xl font-bold text-slate-50">
+                        {currentName}
+                      </h1>
+                      {mpSummary?.cosmetics?.titleLabel ? (
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                            mpSummary.cosmetics.titleBadgeClass ??
+                            "border-slate-600/70 bg-slate-800/80 text-slate-100"
+                          }`}
+                        >
+                          {mpSummary.cosmetics.titleLabel}
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="text-xs font-medium text-slate-400">
                       {profile.codeName} · {profile.title} (
                       {profile.genderLabel})
@@ -651,13 +666,29 @@ export function HubClient({
               </div>
             </div>
 
-            <Link
-              href="/multiplayer"
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-crimson-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-rose-900/40 transition hover:from-rose-500 hover:to-crimson-400"
-            >
-              <span>Masuk Arena</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Link
+                href="/multiplayer/leaderboard"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-night-950/90 px-3.5 py-3 text-xs font-bold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-400"
+              >
+                <Trophy className="h-3.5 w-3.5 text-gold-400" />
+                <span>Leaderboard</span>
+              </Link>
+              <Link
+                href="/multiplayer/shop"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-3 text-xs font-bold text-gold-300 transition hover:bg-amber-500/20"
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                <span>Honor Shop</span>
+              </Link>
+              <Link
+                href="/multiplayer"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-crimson-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-rose-900/40 transition hover:from-rose-500 hover:to-crimson-400"
+              >
+                <span>Masuk Arena</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
           </div>
         </section>
 

@@ -61,6 +61,7 @@ const finalizeRequestSchema = z
     mode: z.enum(MULTIPLAYER_MODES),
     jlptLevel: z.enum(JLPT_LEVELS),
     roundsPlayed: z.number().int().min(0).max(25),
+    isPracticeSubset: z.boolean().optional(),
     participants: z.array(participantSchema).min(1).max(4),
   })
   .strict();

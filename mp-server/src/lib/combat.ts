@@ -28,6 +28,42 @@ export const COOP_MAX_ROUNDS = 12;
 export const COOP_MAX_ITEMS_PER_PLAYER = 2;
 export const ANTI_BOT_FAST_MS = 300;
 export const ANTI_BOT_STREAK_LIMIT = 3;
+export const CUSTOM_MIN_LESSONS = 5;
+export const CUSTOM_FULL_REWARD_MIN = 15;
+export const CUSTOM_MAX_LESSONS = 400;
+
+export function sanitizeCustomLessonIds(
+  raw: unknown,
+): { ok: true; ids: string[] } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, ids: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: "Daftar huruf khusus tidak valid." };
+  }
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || trimmed.length > 80) continue;
+    if (seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    cleaned.push(trimmed);
+    if (cleaned.length >= CUSTOM_MAX_LESSONS) break;
+  }
+  if (cleaned.length > 0 && cleaned.length < CUSTOM_MIN_LESSONS) {
+    return {
+      ok: false,
+      error: `Filter huruf khusus membutuhkan minimal ${CUSTOM_MIN_LESSONS} huruf.`,
+    };
+  }
+  return { ok: true, ids: cleaned };
+}
+
+export function isPracticeSubsetCount(count: number): boolean {
+  return count >= CUSTOM_MIN_LESSONS && count < CUSTOM_FULL_REWARD_MIN;
+}
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 

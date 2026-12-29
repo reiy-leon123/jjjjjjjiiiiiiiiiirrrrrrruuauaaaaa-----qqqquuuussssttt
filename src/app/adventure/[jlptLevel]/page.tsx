@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { AdventureClient } from "@/components/game/AdventureClient";
 import { db, JLPT_LEVELS, stageProgress } from "@/db";
 import { requireCharacterPage } from "@/lib/character-service";
+import { getCharacterMultiplayerSummary } from "@/lib/mp-service";
 import { getEquippedBonuses, getOwnedConsumables } from "@/lib/shop-service";
 import { resolveAdventureAssetManifest } from "@/lib/sprite-manifest";
 import { parseJlptLevelParam } from "@/lib/validators";
@@ -55,10 +56,11 @@ export default async function AdventureZonePage({
     stage = inserted;
   }
 
-  const [manifest, bonuses, consumables] = await Promise.all([
+  const [manifest, bonuses, consumables, mpSummary] = await Promise.all([
     Promise.resolve(resolveAdventureAssetManifest(character.gender, jlptLevel)),
     getEquippedBonuses(character.id),
     getOwnedConsumables(character.id),
+    getCharacterMultiplayerSummary(character.id).catch(() => null),
   ]);
 
   return (
@@ -97,6 +99,7 @@ export default async function AdventureZonePage({
           manifest={manifest}
           initialBonuses={bonuses}
           initialConsumables={consumables}
+          slashAuraColor={mpSummary?.cosmetics.auraColorHex ?? null}
         />
       ) : null}
     </main>
