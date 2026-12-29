@@ -418,7 +418,7 @@ export async function getStaticAdventurePool(
         eq(questions.difficulty, difficulty),
       ),
     )
-    .limit(200);
+    .limit(250);
 
   if (
     rows.length === 0 &&
@@ -447,7 +447,7 @@ export async function getStaticAdventurePool(
           eq(questions.difficulty, "normal"),
         ),
       )
-      .limit(200);
+      .limit(250);
   }
 
   const availableAudio = resolveAvailableJaAudioFiles();

@@ -5,13 +5,20 @@
 *.db-info
 *.sqlite
 *.sqlite3
-.env.local
-.env.*.local
+.env
+.env.*
+.env.example
+.r2-sync-cache.json
 
-# Dokumentasi, konfigurasi agen, dan hasil tes
+# Dokumentasi, konfigurasi agen, paket standalone, dan hasil tes
 .agents/
 .claude/
 docs/
+deploy/
+rilis/
+Dockerfile
+.dockerignore
+CARA-BUILD.txt
 coverage/
 playwright-report/
 test-results/

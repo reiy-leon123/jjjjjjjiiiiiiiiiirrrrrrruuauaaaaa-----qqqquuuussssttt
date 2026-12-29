@@ -1,4 +1,5 @@
 import type { CharacterGender, JlptLevel } from "@/db/schema";
+import { resolveAssetUrl } from "./asset-url";
 
 export interface CharacterAssetProfile {
   gender: CharacterGender;
@@ -17,8 +18,8 @@ export const CHARACTER_ASSETS: Record<CharacterGender, CharacterAssetProfile> =
       codeName: "Kenji",
       title: "Pendekar Muda",
       genderLabel: "Laki-laki",
-      portrait: "/character/male/male.webp",
-      targetPortraitPath: "/character/male/male.webp",
+      portrait: resolveAssetUrl("/character/male/male.webp"),
+      targetPortraitPath: resolveAssetUrl("/character/male/male.webp"),
       description:
         "Gesit, penuh semangat, dan siap menaklukkan jalur Nihongo dengan bokken andalannya.",
     },
@@ -27,8 +28,8 @@ export const CHARACTER_ASSETS: Record<CharacterGender, CharacterAssetProfile> =
       codeName: "Yuki",
       title: "Penjelajah Senja",
       genderLabel: "Perempuan",
-      portrait: "/character/female/female.webp",
-      targetPortraitPath: "/character/female/female.webp",
+      portrait: resolveAssetUrl("/character/female/female.webp"),
+      targetPortraitPath: resolveAssetUrl("/character/female/female.webp"),
       description:
         "Tenang, cermat membaca pola huruf, dan tajam mengeksekusi serangan jawaban cepat.",
     },
@@ -360,8 +361,9 @@ export const ITEM_ICON_ASSETS: Record<string, string> = {
     "/items/item-consumable-furigana-glasses.webp",
 };
 
-export const COIN_ICON_ASSET = "/items/coin.webp";
+export const COIN_ICON_ASSET = resolveAssetUrl("/items/coin.webp");
 
 export function getShopItemIcon(itemId: string): string | null {
-  return ITEM_ICON_ASSETS[itemId] ?? null;
+  const iconPath = ITEM_ICON_ASSETS[itemId];
+  return iconPath ? resolveAssetUrl(iconPath) : null;
 }

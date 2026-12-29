@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CharacterGender, JlptLevel } from "@/db/schema";
+import staticManifest from "./asset-manifest.generated.json";
+import { getAssetBaseUrl, resolveAssetUrl } from "./asset-url";
 
 export interface CharacterSpriteManifest {
   portrait: string | null;
@@ -76,13 +78,81 @@ function matchFrames(files: CandidateFile[], pattern: RegExp): string[] {
   return files.filter((f) => pattern.test(f.baseName)).map((f) => f.publicPath);
 }
 
+function mapCharacterManifest(
+  manifest: CharacterSpriteManifest,
+  baseUrl?: string,
+): CharacterSpriteManifest {
+  const mapUrl = (p: string) => resolveAssetUrl(p, baseUrl);
+  return {
+    portrait: manifest.portrait ? mapUrl(manifest.portrait) : null,
+    idle: manifest.idle.map(mapUrl),
+    run: manifest.run.map(mapUrl),
+    attack: manifest.attack.map(mapUrl),
+    hurt: manifest.hurt.map(mapUrl),
+    jump: manifest.jump.map(mapUrl),
+  };
+}
+
+function mapAdventureManifest(
+  manifest: AdventureAssetManifest,
+  baseUrl?: string,
+): AdventureAssetManifest {
+  const mapUrl = (p: string) => resolveAssetUrl(p, baseUrl);
+  return {
+    character: mapCharacterManifest(manifest.character, baseUrl),
+    monsters: manifest.monsters.map(mapUrl),
+    boss: manifest.boss ? mapUrl(manifest.boss) : null,
+    backgrounds: {
+      ...(manifest.backgrounds.far
+        ? { far: mapUrl(manifest.backgrounds.far) }
+        : {}),
+      ...(manifest.backgrounds.mid
+        ? { mid: mapUrl(manifest.backgrounds.mid) }
+        : {}),
+      ...(manifest.backgrounds.ground
+        ? { ground: mapUrl(manifest.backgrounds.ground) }
+        : {}),
+    },
+  };
+}
+
+function resolveStaticAdventureManifest(
+  gender: CharacterGender,
+  jlptLevel: JlptLevel,
+  baseUrl?: string,
+): AdventureAssetManifest {
+  const charData = staticManifest.character[gender];
+  const zoneData = staticManifest.zones[jlptLevel];
+  return mapAdventureManifest(
+    {
+      character: charData,
+      monsters: zoneData.monsters,
+      boss: zoneData.boss,
+      backgrounds: zoneData.backgrounds,
+    },
+    baseUrl,
+  );
+}
+
 export function resolveAdventureAssetManifest(
   gender: CharacterGender,
   jlptLevel: JlptLevel,
+  baseUrlOverride?: string,
 ): AdventureAssetManifest {
+  const baseUrl = getAssetBaseUrl(baseUrlOverride);
+  // Bila memakai Cloudflare R2 atau folder public/ tidak menyertakan aset lokal (mis. di Vercel pasca-migrasi R2),
+  // gunakan manifest statis hasil `bun run assets:manifest`.
+  if (baseUrl) {
+    return resolveStaticAdventureManifest(gender, jlptLevel, baseUrl);
+  }
+
   const prefix = gender === "male" ? "male" : "female";
   const charDir = path.join(PUBLIC_ROOT, "character", gender);
   const charFiles = readDeduplicatedImages(charDir, `/character/${gender}`);
+
+  if (charFiles.length === 0) {
+    return resolveStaticAdventureManifest(gender, jlptLevel, baseUrl);
+  }
 
   const portrait =
     charFiles.find((f) => f.baseName === prefix)?.publicPath ?? null;
@@ -132,18 +202,26 @@ export function resolveAdventureAssetManifest(
     ground: bgFiles.find((f) => f.baseName === "ground")?.publicPath,
   };
 
-  return { character, monsters, boss, backgrounds };
+  return mapAdventureManifest(
+    { character, monsters, boss, backgrounds },
+    baseUrl,
+  );
 }
 
 export function resolveAvailableAudioTracks(): string[] {
   const audioDir = path.join(PUBLIC_ROOT, "assets", "audio");
-  if (!fs.existsSync(audioDir)) return [];
+  if (!fs.existsSync(audioDir)) {
+    return [...staticManifest.audioTracks];
+  }
   const tracks: string[] = [];
   for (const entry of fs.readdirSync(audioDir, { withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const ext = path.extname(entry.name).toLowerCase();
     if (!AUDIO_EXTENSIONS.has(ext)) continue;
     tracks.push(entry.name);
+  }
+  if (tracks.length === 0) {
+    return [...staticManifest.audioTracks];
   }
   return tracks.sort(naturalCompare);
 }

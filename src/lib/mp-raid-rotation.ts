@@ -1,4 +1,5 @@
 import type { JlptLevel } from "@/db/schema";
+import { resolveAssetUrl } from "./asset-url";
 import { getWibWeeklyPeriodKey } from "./mp-ranking";
 
 export interface WeeklyRaidBoss {
@@ -67,5 +68,9 @@ export function getWeeklyRaidBoss(nowMs = Date.now()): WeeklyRaidBoss {
   const week = match ? Number(match[2]) : 1;
   const index = (year * 53 + week) % RAID_BOSS_ROTATION.length;
   const boss = RAID_BOSS_ROTATION[index] ?? RAID_BOSS_ROTATION[0];
-  return { ...boss, weekKey };
+  return {
+    ...boss,
+    spritePath: resolveAssetUrl(boss.spritePath),
+    weekKey,
+  };
 }

@@ -1,4 +1,5 @@
 import { Howl, Howler } from "howler";
+import { isAllowedAssetAudioUrl, resolveAssetUrl } from "./asset-url";
 
 export type BgmTrack = "hub" | "dojo" | "explore" | "combat" | "boss";
 export type AmbienceZone = "n5" | "n4" | "n3" | "n2" | "n1";
@@ -429,7 +430,10 @@ class ArujiAudioEngine {
     for (const name of filenames) {
       const base = name.replace(/\.(mp3|ogg|wav)$/i, "").toLowerCase();
       if (!this.availableTracks.has(base)) {
-        this.availableTracks.set(base, `/assets/audio/${name}`);
+        this.availableTracks.set(
+          base,
+          resolveAssetUrl(`/assets/audio/${name}`),
+        );
       }
     }
 
@@ -1016,8 +1020,14 @@ class ArujiAudioEngine {
     this.stopActiveVoice();
     this.stopActiveSpeech();
 
-    if (audioUrl?.startsWith("/") && !this.failedUrls.has(audioUrl)) {
-      let howl = this.speechCache.get(audioUrl);
+    const resolvedAudioUrl = audioUrl ? resolveAssetUrl(audioUrl) : null;
+
+    if (
+      resolvedAudioUrl &&
+      isAllowedAssetAudioUrl(resolvedAudioUrl) &&
+      !this.failedUrls.has(resolvedAudioUrl)
+    ) {
+      let howl = this.speechCache.get(resolvedAudioUrl);
       const releaseDuck = () => {
         if (this.activeSpeechHowl === howl) {
           this.activeSpeechHowl = null;
@@ -1027,13 +1037,13 @@ class ArujiAudioEngine {
 
       if (!howl) {
         howl = new Howl({
-          src: [audioUrl],
+          src: [resolvedAudioUrl],
           volume: Math.max(0.7, this.prefs.volume),
           onend: releaseDuck,
           onstop: releaseDuck,
           onloaderror: () => {
-            this.failedUrls.add(audioUrl);
-            this.speechCache.delete(audioUrl);
+            this.failedUrls.add(resolvedAudioUrl);
+            this.speechCache.delete(resolvedAudioUrl);
             releaseDuck();
             if (cleanText) this.speakViaWebSpeech(cleanText, rate);
           },
@@ -1042,7 +1052,7 @@ class ArujiAudioEngine {
             if (cleanText) this.speakViaWebSpeech(cleanText, rate);
           },
         });
-        this.speechCache.set(audioUrl, howl);
+        this.speechCache.set(resolvedAudioUrl, howl);
       } else {
         howl.volume(Math.max(0.7, this.prefs.volume));
       }

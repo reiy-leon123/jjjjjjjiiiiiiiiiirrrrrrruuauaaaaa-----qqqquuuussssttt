@@ -8,6 +8,7 @@ import {
   Texture,
 } from "pixi.js";
 import type { CharacterGender, JlptLevel } from "@/db/schema";
+import { resolveAssetUrl } from "@/lib/asset-url";
 import {
   type FrameRect,
   getMvBattlerMotionRects,
@@ -49,7 +50,7 @@ export interface LoadedGameAssets {
 
 async function safeLoadTexture(url: string): Promise<Texture | null> {
   try {
-    return (await Assets.load(url)) as Texture;
+    return (await Assets.load(resolveAssetUrl(url))) as Texture;
   } catch {
     return null;
   }

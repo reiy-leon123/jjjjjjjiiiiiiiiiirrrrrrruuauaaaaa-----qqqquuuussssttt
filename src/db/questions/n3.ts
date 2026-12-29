@@ -1,4 +1,7 @@
 import type { SeedQuestion } from "../seed-data";
+import { N3_GRAMMAR_QUESTIONS } from "./n3-grammar";
+import { N3_KANJI_QUESTIONS } from "./n3-kanji";
+import { N3_VOCAB_QUESTIONS } from "./n3-vocab";
 
 /**
  * 52 soal tambahan JLPT N3 (digabung dengan 8 soal N3 lama -> total 60 soal N3:
@@ -858,4 +861,7 @@ export const N3_EXTRA_QUESTIONS: SeedQuestion[] = [
     lessonId: null,
     audioUrl: null,
   },
+  ...N3_KANJI_QUESTIONS,
+  ...N3_VOCAB_QUESTIONS,
+  ...N3_GRAMMAR_QUESTIONS,
 ];

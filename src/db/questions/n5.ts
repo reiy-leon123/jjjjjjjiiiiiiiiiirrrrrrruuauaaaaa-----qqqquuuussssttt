@@ -1,4 +1,8 @@
 import type { SeedQuestion } from "../seed-data";
+import { N5_GRAMMAR_QUESTIONS } from "./n5-grammar";
+import { N5_KANA_QUESTIONS } from "./n5-kana";
+import { N5_KANJI_QUESTIONS } from "./n5-kanji";
+import { N5_VOCAB_QUESTIONS } from "./n5-vocab";
 
 /**
  * 32 soal tambahan JLPT N5 (digabung dengan 28 soal N5 lama -> total 60 soal N5:
@@ -507,4 +511,8 @@ export const N5_EXTRA_QUESTIONS: SeedQuestion[] = [
     lessonId: null,
     audioUrl: null,
   },
+  ...N5_KANA_QUESTIONS,
+  ...N5_KANJI_QUESTIONS,
+  ...N5_VOCAB_QUESTIONS,
+  ...N5_GRAMMAR_QUESTIONS,
 ];

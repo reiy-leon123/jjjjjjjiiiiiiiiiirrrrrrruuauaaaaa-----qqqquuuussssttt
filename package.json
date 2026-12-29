@@ -18,6 +18,11 @@
     "assets:items": "bun scripts/build-items.ts",
     "assets:audio": "bun scripts/generate-dojo-audio.ts",
     "assets:game-audio": "bun scripts/build-game-audio.ts",
+    "assets:manifest": "bun scripts/generate-asset-manifest.ts",
+    "r2:dry-run": "bun scripts/r2-sync.ts --dry-run",
+    "r2:sync": "bun scripts/r2-sync.ts",
+    "paket:build": "bun scripts/build-paket.ts",
+    "image:build": "bun scripts/build-images.ts",
     "audit:all": "bun scripts/audit-all.ts",
     "check:quick": "bun run lint && bun run typecheck && bun run test && bun run audit:all",
     "check": "bun run check:quick && bun run build"

@@ -3,6 +3,7 @@
 import { Application, Graphics, Text } from "pixi.js";
 import { useEffect, useRef } from "react";
 import type { CharacterGender, JlptLevel } from "@/db/schema";
+import { resolveAssetUrl } from "@/lib/asset-url";
 import {
   JLPT_STAGE_PALETTES,
   KENJI_SPRITE_FRAMES,
@@ -84,7 +85,11 @@ export function MultiplayerPixiStage({
 
       const levelSlug = jlptLevel.toLowerCase();
       const effectiveBossPath =
-        mode === "versus" ? null : (bossSpritePath ?? null);
+        mode === "versus"
+          ? null
+          : bossSpritePath
+            ? resolveAssetUrl(bossSpritePath)
+            : null;
       const [maleAssets, femaleAssets] = await Promise.all([
         loadGameAssets(app, "male", jlptLevel, {
           character: {
@@ -98,9 +103,9 @@ export function MultiplayerPixiStage({
           monsters: [],
           boss: effectiveBossPath,
           backgrounds: {
-            far: `/backgrounds/${levelSlug}/far.webp`,
-            mid: `/backgrounds/${levelSlug}/mid.webp`,
-            ground: `/backgrounds/${levelSlug}/ground.webp`,
+            far: resolveAssetUrl(`/backgrounds/${levelSlug}/far.webp`),
+            mid: resolveAssetUrl(`/backgrounds/${levelSlug}/mid.webp`),
+            ground: resolveAssetUrl(`/backgrounds/${levelSlug}/ground.webp`),
           },
         }),
         loadGameAssets(app, "female", jlptLevel, {

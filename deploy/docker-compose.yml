@@ -1,0 +1,54 @@
+# ==============================================================================
+# Aruji Quest — Pemasangan Standalone Linux / WSL 2 / VPS (Docker Compose).
+#
+# Dua layanan bawaan:
+#   - `web`   : Next.js 16 standalone (SQLite lokal di `./data/db` atau Turso Cloud)
+#   - `proxy` : Caddy HTTPS + filter WAF ringan (satu-satunya port terbuka)
+#
+# Isi `.env` (salin dari `.env.example` atau jalankan `sudo bash siapkan-server.sh`),
+# lalu jalankan:
+#   docker compose up -d
+# ==============================================================================
+
+services:
+  web:
+    image: ${ARUJI_WEB_IMAGE:?Isi ARUJI_WEB_IMAGE di berkas .env}
+    container_name: aruji-quest-web
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - TURSO_DATABASE_URL=${TURSO_DATABASE_URL:-file:/var/lib/aruji/db/aruji-quest.db}
+      - TURSO_AUTH_TOKEN=${TURSO_AUTH_TOKEN:-}
+      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?Isi BETTER_AUTH_SECRET minimal 32 karakter di berkas .env}
+      - BETTER_AUTH_URL=${BETTER_AUTH_URL:-https://${ARUJI_SITE_ADDRESS:?Isi ARUJI_SITE_ADDRESS di berkas .env}}
+      - BETTER_AUTH_TRUSTED_ORIGINS=${BETTER_AUTH_TRUSTED_ORIGINS:-}
+      - APP_ORIGIN=${APP_ORIGIN:-https://${ARUJI_SITE_ADDRESS}}
+      - MULTIPLAYER_SECRET=${MULTIPLAYER_SECRET:-}
+      - NEXT_PUBLIC_MP_WS_URL=${NEXT_PUBLIC_MP_WS_URL:-}
+      - NEXT_PUBLIC_ASSET_BASE_URL=${NEXT_PUBLIC_ASSET_BASE_URL:-}
+    volumes:
+      - ./data/db:/var/lib/aruji/db
+
+  proxy:
+    # Versi dikunci (tanpa :latest) agar rilis offline dapat direproduksi.
+    image: caddy:2.11.9-alpine
+    container_name: aruji-quest-proxy
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - ARUJI_SITE_ADDRESS=${ARUJI_SITE_ADDRESS:?Isi ARUJI_SITE_ADDRESS di berkas .env}
+      - ARUJI_SITE_HOST=${ARUJI_SITE_HOST:-${ARUJI_SITE_ADDRESS}}
+      - ARUJI_TLS=${ARUJI_TLS:-internal}
+      - ARUJI_HSTS=${ARUJI_HSTS:-}
+      - ARUJI_WEB_UPSTREAM=web:3000
+      - ARUJI_CADDY_SNIPPET_DIR=/etc/caddy/snippets
+      - ARUJI_CADDY_ACCESS_LOG=/var/log/caddy/access.log
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./snippets:/etc/caddy/snippets:ro
+      - ./data/caddy:/data
+      - ./data/caddy/logs:/var/log/caddy

@@ -16,6 +16,8 @@
       "!dist",
       "!build",
       "!out",
+      "!rilis",
+      "!src/lib/asset-manifest.generated.json",
       "!.agents/logs",
       "!.claude",
       "!**/*.md"

@@ -1,6 +1,6 @@
 # FASE 6 (FINAL PRD): Multiplayer — Co-op Boss Raid & 1v1 Versus Arena
 
-> **Status:** Final PRD — Eksekusi Bertahap (`6A` & `6B` selesai; lanjut `6C -> 6D`).
+> **Status:** Final PRD — Selesai Penuh (`6A`, `6B`, `6C`, dan `6D` selesai & terverifikasi).
 > **Sinkronisasi Codebase:** Terverifikasi terhadap arsitektur aktual **Aruji Quest (`aruji-quest.web.id`)** pasca-Fase 1–4, ekspansi Dojo N5–N3 (759 materi + 713 audio `.mp3`), Fase 7 (FSRS 4-level `srs_cards`, Dynamic Question Engine, Boss Rage Mode), dan fitur *Ubah Karakter*.
 > **Referensi Wajib:** Baca bersama `docs/prd_master_nihongo_quest.md`, `docs/project_progress_tracker.md`, dan `AGENTS.md` sebelum menulis kode.
 > **Prinsip Utama:** 100% *Server-Authoritative*, Rp0 (*Free-Tier Friendly*), adil (*Non-Pay-to-Win*), lulus seluruh 6 gerbang audit `bun run check` tanpa *whitelist* palsu, serta terintegrasi penuh dengan FSRS (`srs_cards`), Shop/Equipment, Hub, dan PixiJS v8.
@@ -426,16 +426,16 @@ Endpoint `/api/internal/multiplayer/{questions,ghost,finalize}` dipanggil *serve
   - Perluas `mp-questions.ts` & `/api/internal/multiplayer/questions` dengan `customLessonIds?: string[]` (100% ketat hanya dari huruf pilihan Host; variasi arah dinamis + soal statis tertaut `lessonId`).
   - Perbarui `mp-server/` (`CoopRaidRoom.ts`, `VersusRoom.ts`, `types.ts`, payload cap `16 KB` khusus pesan konfigurasi Host `UPDATE_CONFIG` / `UPDATE_FRIENDLY_CONFIG`) dan aturan hadiah latihan `5–14 huruf` (`50%` EXP & Koin, `0` Honor Token, tanpa konsumsi *Daily First Clear*) di `mp-ranking.ts` & `mp-service.ts`.
   - Buat komponen bersama `<MultiplayerLessonPickerModal>` memakai `<Modal>` (preset *Pilih Semua*, *Sudah Hafal*, *Belum Hafal*, *Sedang Dipelajari*, *Leech SRS*, *Baris Gojūon*, *8 Tema Kanji*, *Impor Deck `/practice`*, *Bersihkan*) dan tampilkan badge status filter secara transparan di Lobby Co-op & Friendly Duel.
-- [ ] **Task 6C.4 — Verifikasi Kualitas Menyeluruh Tahap 6C:**
+- [x] **Task 6C.4 — Verifikasi Kualitas Menyeluruh Tahap 6C:**
   - Verifikasi penuh Next.js: `bun run db:push`, `bun run db:seed` (2× idempoten), `bun run check` (Biome + `tsc --noEmit` + seluruh `bun test` + `6/6 audit:all` + `next build`).
   - Verifikasi `mp-server/`: `typecheck`, unit test combat/ghost/security, dan uji lokal `wrangler dev` + `bun run dev`.
 
 ### Tahap 6D — Ekspansi Bank Soal 1.000 Soal (200 MCQ Non-Rage per JLPT N5–N1)
-- [ ] **Task 6D.1 — Ekspansi JLPT N5 ke 200 MCQ Non-Rage:** `40` Kana, `55` Kanji, `55` Kosakata, `50` Tata Bahasa.
-- [ ] **Task 6D.2 — Ekspansi JLPT N4 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
-- [ ] **Task 6D.3 — Ekspansi JLPT N3 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
-- [ ] **Task 6D.4 — Ekspansi JLPT N2 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
-- [ ] **Task 6D.5 — Ekspansi JLPT N1 ke 200 MCQ Non-Rage & Verifikasi Akhir:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa; perbarui `src/db/seed-data.test.ts` (nol duplikat & `>= 200`/level), jalankan `bun run db:seed` 2× idempoten & `bun run check`.
+- [x] **Task 6D.1 — Ekspansi JLPT N5 ke 200 MCQ Non-Rage:** `40` Kana, `55` Kanji, `55` Kosakata, `50` Tata Bahasa.
+- [x] **Task 6D.2 — Ekspansi JLPT N4 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
+- [x] **Task 6D.3 — Ekspansi JLPT N3 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
+- [x] **Task 6D.4 — Ekspansi JLPT N2 ke 200 MCQ Non-Rage:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa.
+- [x] **Task 6D.5 — Ekspansi JLPT N1 ke 200 MCQ Non-Rage & Verifikasi Akhir:** `65` Kanji dalam konteks, `70` Kosakata, `65` Tata Bahasa; perbarui `src/db/seed-data.test.ts` (nol duplikat & `>= 200`/level), jalankan `bun run db:seed` 2× idempoten & `bun run check`.
 
 ---
 

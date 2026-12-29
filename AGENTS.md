@@ -84,7 +84,7 @@ bun run check                               # check:quick + next build
 7. **DILARANG melonggarkan atau menambahkan whitelist palsu di `scripts/audit-*.ts`** agar audit lulus. Perbaiki kode yang melanggar.
 8. **DILARANG membuat modal `fixed inset-0` buatan tangan** melewati `<Modal>` / `<dialog>`, atau mendeklarasikan React hook (`useRef`, `useState`, `useEffect`) setelah early return.
 9. **DILARANG menimpa atau menghapus aset visual buatan user di `public/`** tanpa izin eksplisit.
-10. **DILARANG memuat aset game inti (sprite, audio, font wajib) dari CDN eksternal**; seluruh aset game wajib lokal di `public/`.
+10. **DILARANG memuat aset game inti (sprite, audio, font wajib) dari CDN pihak ketiga acak**; seluruh aset game wajib disimpan lokal di `public/` (dan bila dimigrasikan ke bucket Cloudflare R2 milik proyek sendiri via `NEXT_PUBLIC_ASSET_BASE_URL`, wajib melalui helper terpusat `src/lib/asset-url.ts` + manifest `src/lib/asset-manifest.generated.json`).
 11. **DILARANG menuliskan tautan path absolut lokal** (`E:\...`, `C:\...`, `file:///...`) ke dalam berkas Markdown repositori — gunakan tautan relatif.
 12. **DILARANG membiarkan query tabel bertumbuh (`adventure_logs`, `learning_history`, `questions`) tanpa batas `limit`** pada endpoint daftar.
 

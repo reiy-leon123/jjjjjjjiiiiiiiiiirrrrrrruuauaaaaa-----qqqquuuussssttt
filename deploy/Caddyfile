@@ -1,0 +1,46 @@
+# Dipakai paket Docker Linux (`docker-compose.yml`) dan paket Windows (`mulai.mjs`).
+# Variabel environment:
+#   ARUJI_SITE_ADDRESS     alamat akses aplikasi tanpa https:// (mis. localhost, 192.168.1.10, aruji.domain.id)
+#   ARUJI_SITE_HOST        host tanpa port untuk default_sni
+#   ARUJI_TLS              `internal` (LAN / Cloudflare Tunnel) atau email (Let's Encrypt domain publik)
+#   ARUJI_HSTS             kosong, atau baris header HSTS untuk sertifikat publik
+#   ARUJI_WEB_UPSTREAM     tujuan Next.js standalone (bawaan Docker: web:3000)
+#   ARUJI_AUTO_HTTPS       kosong, atau `auto_https disable_redirects` bila port 80 sibuk di Windows
+#   ARUJI_CADDY_SNIPPET_DIR folder snippet WAF ringan (opsional)
+#   ARUJI_CADDY_ACCESS_LOG lokasi JSON access log
+{
+	default_sni {$ARUJI_SITE_HOST}
+	skip_install_trust
+	admin off
+	{$ARUJI_AUTO_HTTPS}
+	servers {
+		listener_wrappers {
+			http_redirect
+			tls
+		}
+	}
+}
+
+{$ARUJI_SITE_ADDRESS} {
+	tls {$ARUJI_TLS}
+	{$ARUJI_HSTS}
+	log {
+		output file {$ARUJI_CADDY_ACCESS_LOG:/var/log/caddy/access.log} {
+			roll_size 10mb
+			roll_keep 5
+			roll_keep_for 168h
+		}
+		format json
+	}
+	@decoy_paths {
+		path /.env /.env* /.git /.git/* /phpmyadmin /phpmyadmin/* /pma /pma/* /wp-login.php /wp-admin /wp-admin/* /xmlrpc.php /backup.sql /backup.sql* /dump.sql /dump.sql* /database.sql /database.sql* /actuator /actuator/* /vendor/phpunit /vendor/phpunit/* /cgi-bin/*
+	}
+	route {
+		handle @decoy_paths {
+			respond "" 404
+		}
+		import {$ARUJI_CADDY_SNIPPET_DIR:/etc/caddy/snippets}/site-*.caddy
+		encode gzip
+		reverse_proxy {$ARUJI_WEB_UPSTREAM:web:3000}
+	}
+}

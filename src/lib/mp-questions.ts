@@ -330,7 +330,7 @@ export async function selectMultiplayerQuestions(params: {
           ne(questions.difficulty, "boss_rage"),
         ),
       )
-      .limit(200),
+      .limit(300),
     db
       .select({
         id: lessons.id,

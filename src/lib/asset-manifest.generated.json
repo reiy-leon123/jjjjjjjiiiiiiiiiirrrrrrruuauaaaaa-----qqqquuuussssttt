@@ -1,0 +1,208 @@
+{
+  "character": {
+    "male": {
+      "portrait": "/character/male/male.webp",
+      "idle": [
+        "/character/male/male_idle1.webp",
+        "/character/male/male_idle2.webp",
+        "/character/male/male_idle3.webp",
+        "/character/male/male_idle4.webp"
+      ],
+      "run": [
+        "/character/male/male_run1.webp",
+        "/character/male/male_run2.webp",
+        "/character/male/male_run3.webp",
+        "/character/male/male_run4.webp"
+      ],
+      "attack": [
+        "/character/male/male_att1.webp",
+        "/character/male/male_att2.webp",
+        "/character/male/male_att3.webp",
+        "/character/male/male_att4.webp"
+      ],
+      "hurt": [
+        "/character/male/male_hurt1.webp",
+        "/character/male/male_hurt2.webp"
+      ],
+      "jump": [
+        "/character/male/male_jump.webp"
+      ]
+    },
+    "female": {
+      "portrait": "/character/female/female.webp",
+      "idle": [
+        "/character/female/female_idle1.webp",
+        "/character/female/female_idle2.webp",
+        "/character/female/female_idle3.webp",
+        "/character/female/female_idle4.webp"
+      ],
+      "run": [
+        "/character/female/female_run1.webp",
+        "/character/female/female_run2.webp",
+        "/character/female/female_run3.webp",
+        "/character/female/female_run4.webp"
+      ],
+      "attack": [
+        "/character/female/female_att1.webp",
+        "/character/female/female_att2.webp",
+        "/character/female/female_att3.webp",
+        "/character/female/female_att4.webp"
+      ],
+      "hurt": [
+        "/character/female/female_hurt1.webp",
+        "/character/female/female_hurt2.webp"
+      ],
+      "jump": [
+        "/character/female/female_jump1.webp",
+        "/character/female/female_jump2.webp"
+      ]
+    }
+  },
+  "zones": {
+    "N5": {
+      "monsters": [
+        "/monsters/n5/01-slime-biru.webp",
+        "/monsters/n5/02-kelinci-tanduk.webp",
+        "/monsters/n5/03-roh-wispia.webp"
+      ],
+      "boss": "/monsters/n5/boss-minotaur.webp",
+      "backgrounds": {
+        "far": "/backgrounds/n5/far.webp",
+        "mid": "/backgrounds/n5/mid.webp",
+        "ground": "/backgrounds/n5/ground.webp"
+      }
+    },
+    "N4": {
+      "monsters": [
+        "/monsters/n4/01-roh-daun.webp",
+        "/monsters/n4/02-tanaman-pemangsa.webp",
+        "/monsters/n4/03-burung-hantu-agung.webp"
+      ],
+      "boss": "/monsters/n4/boss-garuda-es.webp",
+      "backgrounds": {
+        "far": "/backgrounds/n4/far.webp",
+        "mid": "/backgrounds/n4/mid.webp",
+        "ground": "/backgrounds/n4/ground.webp"
+      }
+    },
+    "N3": {
+      "monsters": [
+        "/monsters/n3/01-serigala-putih.webp",
+        "/monsters/n3/02-golem-kuil.webp",
+        "/monsters/n3/03-peti-mimic.webp"
+      ],
+      "boss": "/monsters/n3/boss-phoenix.webp",
+      "backgrounds": {
+        "far": "/backgrounds/n3/far.webp",
+        "mid": "/backgrounds/n3/mid.webp",
+        "ground": "/backgrounds/n3/ground.webp"
+      }
+    },
+    "N2": {
+      "monsters": [
+        "/monsters/n2/01-kesatria-tengkorak.webp",
+        "/monsters/n2/02-siluman-merah.webp",
+        "/monsters/n2/03-iblis-bangsawan.webp"
+      ],
+      "boss": "/monsters/n2/boss-panglima-bertaring.webp",
+      "backgrounds": {
+        "far": "/backgrounds/n2/far.webp",
+        "mid": "/backgrounds/n2/mid.webp",
+        "ground": "/backgrounds/n2/ground.webp"
+      }
+    },
+    "N1": {
+      "monsters": [
+        "/monsters/n1/01-penjaga-anubis.webp",
+        "/monsters/n1/02-naga-demios.webp",
+        "/monsters/n1/03-titan-angin.webp"
+      ],
+      "boss": "/monsters/n1/boss-tiamat.webp",
+      "backgrounds": {
+        "far": "/backgrounds/n1/far.webp",
+        "mid": "/backgrounds/n1/mid.webp",
+        "ground": "/backgrounds/n1/ground.webp"
+      }
+    }
+  },
+  "audioTracks": [
+    "amb-n1.mp3",
+    "amb-n2.mp3",
+    "amb-n3.mp3",
+    "amb-n4.mp3",
+    "amb-n5.mp3",
+    "announcer-levelup.mp3",
+    "announcer-load-done.mp3",
+    "announcer-quiz-last.mp3",
+    "announcer-quiz-next.mp3",
+    "announcer-quiz-perfect.mp3",
+    "announcer-quiz-start.mp3",
+    "announcer-save-done.mp3",
+    "announcer-save-prompt.mp3",
+    "bgm-boss.mp3",
+    "bgm-combat.mp3",
+    "bgm-dojo.mp3",
+    "bgm-explore.mp3",
+    "bgm-hub.mp3",
+    "sfx-attack1.mp3",
+    "sfx-attack2.mp3",
+    "sfx-attack3.mp3",
+    "sfx-block.mp3",
+    "sfx-boss-atk.mp3",
+    "sfx-boss-intro.mp3",
+    "sfx-buff.mp3",
+    "sfx-cancel.mp3",
+    "sfx-click.mp3",
+    "sfx-coin.mp3",
+    "sfx-correct.mp3",
+    "sfx-crit.mp3",
+    "sfx-defeat.mp3",
+    "sfx-encounter.mp3",
+    "sfx-heal.mp3",
+    "sfx-hurt1.mp3",
+    "sfx-hurt2.mp3",
+    "sfx-jump.mp3",
+    "sfx-levelup.mp3",
+    "sfx-monster-atk.mp3",
+    "sfx-sheath.mp3",
+    "sfx-stage-clear.mp3",
+    "sfx-time-warning.mp3",
+    "sfx-victory.mp3",
+    "sfx-warp.mp3",
+    "sfx-wrong.mp3",
+    "voice-female-attack1.mp3",
+    "voice-female-attack2.mp3",
+    "voice-female-attack3.mp3",
+    "voice-female-attack4.mp3",
+    "voice-female-block.mp3",
+    "voice-female-boss.mp3",
+    "voice-female-crit1.mp3",
+    "voice-female-crit2.mp3",
+    "voice-female-danger.mp3",
+    "voice-female-defeat.mp3",
+    "voice-female-greeting.mp3",
+    "voice-female-hurt1.mp3",
+    "voice-female-hurt2.mp3",
+    "voice-female-start.mp3",
+    "voice-female-victory1.mp3",
+    "voice-female-victory2.mp3",
+    "voice-male-attack1.mp3",
+    "voice-male-attack2.mp3",
+    "voice-male-attack3.mp3",
+    "voice-male-block.mp3",
+    "voice-male-boss.mp3",
+    "voice-male-crit1.mp3",
+    "voice-male-crit2.mp3",
+    "voice-male-defeat.mp3",
+    "voice-male-greeting.mp3",
+    "voice-male-hurt1.mp3",
+    "voice-male-hurt2.mp3",
+    "voice-male-start.mp3",
+    "voice-male-victory1.mp3",
+    "voice-male-victory2.mp3"
+  ],
+  "productionSummary": {
+    "fileCount": 867,
+    "totalBytes": 21704935
+  }
+}

@@ -3,7 +3,7 @@
 > **Instruksi untuk AI Agent (Antigravity):** Perbarui status `[ ]` menjadi `[x]` segera setelah setiap task selesai dan terverifikasi (`bun run check` / skill `jalankan-check`). Catat juga keputusan teknis penting di bagian *Notes* agar sesi berikutnya tidak mengulang pekerjaan.
 
 ## Status Global
-- **Fase Aktif:** Fase 6 — Multiplayer (Co-op Boss Raid & 1v1 Versus Arena) *(Tahap 6A, 6B & 6C selesai & terverifikasi; siap lanjut Tahap 6D Ekspansi Bank 1.000 Soal)*
+- **Fase Aktif:** Fase 6 — Multiplayer (Co-op Boss Raid & 1v1 Versus Arena) *(Selesai penuh: Tahap 6A, 6B, 6C & 6D terverifikasi — 1.000 MCQ non-rage + 40 Boss Rage)*
 - **Terakhir Diperbarui:** 2026-12-29
 
 ---
@@ -59,11 +59,11 @@
 - [x] Task 6C.2: API & Halaman Honor Shop kosmetik (`/multiplayer/shop`) + integrasi lintas aplikasi (*Title* & *Frame* di Hub/`CharacterAvatar`, *Slash Aura Tint* di PixiJS Multiplayer & Adventure)
 - [x] Task 6C.3: Custom Kana/Kanji Picker untuk Host Co-op Boss Raid & Friendly Duel (`GET /api/multiplayer/picker-data`, preset otomatis Hafal/Belum/Leech SRS/Gojūon/Tema/Deck `/practice`, filter `customLessonIds` 100% ketat, & hadiah latihan `5–14` huruf `50%` EXP/Koin tanpa Honor Token)
 - [x] Task 6C.4: Rotasi Raid Boss Mingguan (5 Boss asli), *Daily First Clear*, uji lokal `wrangler dev` + `bun run dev`, serta verifikasi penuh (`bun run check` + test `mp-server/`)
-- [ ] Task 6D.1: Ekspansi bank soal JLPT N5 ke 200 MCQ non-rage (`40` Kana, `55` Kanji, `55` Kosakata, `50` Tata Bahasa)
-- [ ] Task 6D.2: Ekspansi bank soal JLPT N4 ke 200 MCQ non-rage (`65` Kanji, `70` Kosakata, `65` Tata Bahasa)
-- [ ] Task 6D.3: Ekspansi bank soal JLPT N3 ke 200 MCQ non-rage (`65` Kanji, `70` Kosakata, `65` Tata Bahasa)
-- [ ] Task 6D.4: Ekspansi bank soal JLPT N2 ke 200 MCQ non-rage (`65` Kanji, `70` Kosakata, `65` Tata Bahasa)
-- [ ] Task 6D.5: Ekspansi bank soal JLPT N1 ke 200 MCQ non-rage (`65` Kanji, `70` Kosakata, `65` Tata Bahasa), uji `seed-data.test.ts` (nol duplikat & `>= 200`/level), `bun run db:seed` 2× & `bun run check`
+- [x] Task 6D.1: Ekspansi bank soal JLPT N5 ke 200 MCQ non-rage (`40` Kana, `55` Kanji, `55` Kosakata, `50` Tata Bahasa)
+- [x] Task 6D.2: Ekspansi bank soal JLPT N4 ke 200 MCQ non-rage (`65` Kanji, `70` Kosakata, `65` Tata Bahasa)
+- [x] Task 6D.3: Ekspansi bank soal JLPT N3 ke 200 MCQ non-rage (`65` Kanji, `70` Kosakata, `65` Tata Bahasa)
+- [x] Task 6D.4: Ekspansi bank soal JLPT N2 ke 200 MCQ non-rage (`65` Kanji, `70` Kosakata, `65` Tata Bahasa)
+- [x] Task 6D.5: Ekspansi bank soal JLPT N1 ke 200 MCQ non-rage (`65` Kanji, `70` Kosakata, `65` Tata Bahasa), uji `seed-data.test.ts` (nol duplikat & `>= 200`/level), `bun run db:seed` 2× & `bun run check`
 
 ## Fase 7: Practice Arena, SRS 4 Level (FSRS), Multi-Arah Soal & Boss Rage Mode (`docs/phase_7_practice_fsrs_modes_boss_rage.md`)
 - [x] Task 7A.1: Instalasi `ts-fsrs`, Skema DB (`srs_cards`, `practice_decks`, `preferredStudyMode`, `questionFormat`, `boss_rage`) & `bun run db:push` (plus fondasi `validators.ts`, AES-GCM `challenge-token.ts`, & rumus Boss Rage di `combat.ts`)
@@ -173,3 +173,12 @@
   - **Task 6C.2 (Honor Shop & Integrasi Lintas Aplikasi):** Menambahkan `getHonorShopCatalog`, `buyHonorShopItem` (transaksi atomik `honor_tokens >= priceTokens`), dan `equipHonorCosmetic` (verifikasi kepemilikan & tipe slot) di `src/lib/mp-service.ts`, endpoint `GET/POST/PATCH /api/multiplayer/shop`, halaman `/multiplayer/shop`, dan `HonorShopClient.tsx` (`isSubmittingRef`, `<Modal>` konfirmasi, pratinjau langsung). Mengintegrasikan *Title* & *Frame* ke `CharacterAvatar.tsx`, `src/app/hub/page.tsx`, `HubClient.tsx`, `CoopArenaClient.tsx`, `CoopHUD.tsx`, `VersusArenaClient.tsx`, dan `VersusHUD.tsx`, serta *Slash Aura Tint* ke `src/app/adventure/[jlptLevel]/page.tsx`, `AdventureClient.tsx`, `PixiStage.tsx`, dan jalur Co-op `MultiplayerPixiStage.tsx`.
   - **Task 6C.3 (Custom Kana/Kanji Picker Co-op & Friendly Duel):** Menambahkan `src/lib/mp-picker.ts` (client-safe), `GET /api/multiplayer/picker-data` (`lessons` ringan, `lesson_progress`, leech `srs_cards`, `practice_decks`), jalur ketat `customLessonIds` (`5..400` + cycling rapi tanpa kebocoran huruf luar) di `src/lib/mp-questions.ts` & `/api/internal/multiplayer/questions`, aturan hadiah Mode Latihan `5–14` huruf (`50%` EXP & Koin, `0` Honor Token, tanpa bonus MVP, tanpa konsumsi `dailyRaidFirstClearDate`) di `src/lib/mp-ranking.ts` & `src/lib/mp-service.ts`, pembaruan `mp-server/` (`sanitizeCustomLessonIds`, payload cap bertingkat `2 KB` gameplay / `16 KB` khusus `UPDATE_CONFIG` & `UPDATE_FRIENDLY_CONFIG`, dedup `mistakes` per `cardKey`), serta `<MultiplayerLessonPickerModal>` yang terpasang di `MultiplayerHubClient.tsx`, `CoopArenaClient.tsx`, `VersusArenaClient.tsx`, dan badge Mode Latihan di `MatchSummaryModal.tsx`.
   - **Task 6C.4 (Unit Test & Verifikasi):** Menambahkan unit test `src/lib/mp-picker.test.ts`, memperluas `mp-questions.test.ts` (timeout `15s` + strict `customLessonIds` 5 & 15 huruf), `mp-ranking.test.ts` (Mode Latihan & rotasi 5 Boss mingguan WIB), dan `mp-server/src/lib/combat.test.ts` (`sanitizeCustomLessonIds`). `bun run db:seed` 2× idempoten (`759 materi Dojo, 276 soal JLPT (N5–N1), 11 item Toko, 14 item Honor Shop`), `bun run --cwd mp-server typecheck` 0 error, `bun run check:quick` lulus (`231` file Biome bersih, `131/131 bun test`, `17.571` assertion, `6/6 audit:all`).
+- **2026-12-29 (Fase 6 — Tahap 6D: Selesai & Terverifikasi):**
+  - **Ekspansi Bank 1.000 Soal MCQ Non-Rage (+774 Soal Baru):** Dipecah modular per level & kategori di `src/db/questions/` tanpa mengubah skema DB maupun ID soal lama (`n5-{kana,kanji,vocab,grammar}.ts`, `n4-{kanji,vocab,grammar}.ts`, `n3-{kanji,vocab,grammar}.ts`, `n2-{kanji,vocab,grammar}.ts`, `n1-{kanji,vocab,grammar}.ts`) dan digabungkan lewat `n5.ts..n1.ts`.
+  - **Komposisi Akhir Tepat Target PRD (`1.040` Total = `1.000` Non-Rage MCQ + `40` Boss Rage):**
+    - `N5`: `200` (`20` Hiragana, `20` Katakana, `55` Kanji, `55` Kosakata, `50` Tata Bahasa)
+    - `N4–N1`: masing-masing `200` (`65` Kanji, `70` Kosakata, `65` Tata Bahasa)
+    - Distribusi `correctIndex` seimbang di indeks `0..3` per level, nol duplikat `(jlptLevel, prompt, subPrompt)` maupun `(jlptLevel, category, subPrompt)`, dan seluruh soal bacaan baru lolos `isReadingQuestionPrompt`.
+  - **Optimasi Query & Seed Turso:** Menaikkan batas `.limit()` di `src/lib/mp-questions.ts` (`200` -> `300`) dan `src/lib/question-engine.ts` (`200` -> `250`), serta mengubah upsert `src/db/seed.ts` menjadi batch chunk `50` baris/query di dalam `db.transaction(...)` agar aman dan cepat untuk Turso produksi.
+  - **Penguatan Uji:** Menambahkan tes integritas Tahap 6D di `src/db/seed-data.test.ts` (nol duplikat, target kategori/level, distribusi `correctIndex`, dan anti-spoiler).
+  - **Catatan deploy:** Tidak perlu reset database Turso. Jalankan `bun run db:seed` sekali terhadap Turso produksi agar seluruh 1.040 soal aktif di situs live.

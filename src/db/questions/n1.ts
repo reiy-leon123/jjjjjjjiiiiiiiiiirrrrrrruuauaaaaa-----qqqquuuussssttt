@@ -1,4 +1,7 @@
 import type { SeedQuestion } from "../seed-data";
+import { N1_GRAMMAR_QUESTIONS } from "./n1-grammar";
+import { N1_KANJI_QUESTIONS } from "./n1-kanji";
+import { N1_VOCAB_QUESTIONS } from "./n1-vocab";
 
 /**
  * 15 soal MCQ tambahan JLPT N1 (q-n1-006..q-n1-020) untuk memastikan pool
@@ -259,4 +262,7 @@ export const N1_EXTRA_QUESTIONS: SeedQuestion[] = [
     lessonId: null,
     audioUrl: null,
   },
+  ...N1_KANJI_QUESTIONS,
+  ...N1_VOCAB_QUESTIONS,
+  ...N1_GRAMMAR_QUESTIONS,
 ];

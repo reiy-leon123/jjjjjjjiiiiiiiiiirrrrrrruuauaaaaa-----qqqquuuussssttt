@@ -1,4 +1,7 @@
 import type { SeedQuestion } from "../seed-data";
+import { N4_GRAMMAR_QUESTIONS } from "./n4-grammar";
+import { N4_KANJI_QUESTIONS } from "./n4-kanji";
+import { N4_VOCAB_QUESTIONS } from "./n4-vocab";
 
 /**
  * 52 soal tambahan JLPT N4 (digabung dengan 8 soal N4 lama -> total 60 soal N4:
@@ -833,4 +836,7 @@ export const N4_EXTRA_QUESTIONS: SeedQuestion[] = [
     lessonId: "lesson-kanji-n4-tateru",
     audioUrl: null,
   },
+  ...N4_KANJI_QUESTIONS,
+  ...N4_VOCAB_QUESTIONS,
+  ...N4_GRAMMAR_QUESTIONS,
 ];

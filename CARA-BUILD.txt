@@ -1,0 +1,61 @@
+CARA BUILD ARUJI QUEST
+======================
+Semua perintah dijalankan dari folder root repo, kecuali disebut lain.
+
+
+0. PERSIAPAN & GERBANG KUALITAS
+-------------------------------
+  bun install               pasang dependensi proyek
+  bun run assets:manifest   perbarui src/lib/asset-manifest.generated.json
+  bun run check:quick       lint + typecheck + unit test + seluruh audit gate
+  bun run check             check:quick + next build penuh
+
+
+1. STANDALONE WINDOWS (TANPA DOCKER)
+------------------------------------
+Menghasilkan satu folder dan satu arsip `.zip` siap pakai di `rilis/`
+(berisi Next.js standalone, aset produksi ~20,7 MB, template SQLite bersih,
+node.exe, caddy.exe, serta wizard Siapkan.cmd / Mulai.cmd):
+
+  bun run paket:build --versi 0.1.0
+
+Hasil : rilis/aruji-quest-0.1.0-windows.zip
+Syarat: dibuild di Windows 64-bit dengan koneksi internet (untuk mengunduh
+        & memverifikasi checksum Node.js dan Caddy pertama kali).
+Pemakai: ekstrak ke lokasi tetap (mis. C:\ArujiQuest), jalankan Siapkan.cmd
+         (Run as administrator), lalu jalankan Mulai.cmd.
+Panduan lengkap: deploy/windows/README.md
+
+
+2. STANDALONE LINUX / WSL 2 / VPS (DOCKER)
+------------------------------------------
+Menghasilkan folder rilis berisi arsip `.tar` offline (image web + caddy),
+docker-compose.yml, Caddyfile, wizard siapkan-server.sh, dan cadangkan.sh:
+
+  bun run image:build --versi 0.1.0
+
+Hasil : rilis/aruji-quest-0.1.0/
+Syarat: Docker Desktop atau Docker Engine menyala.
+Pemakai: salin ke /opt/aruji-quest, jalankan `sudo bash siapkan-server.sh`
+         (otomatis memuat `.tar`, membuat `.env`, dan menjalankan compose).
+Panduan lengkap: deploy/README.md
+
+
+3. MIGRASI ASET KE CLOUDFLARE R2 (OPSIONAL UNTUK VERCEL GRATIS)
+---------------------------------------------------------------
+Uji daftar aset produksi tanpa mengunggah apa pun:
+  bun run r2:dry-run
+
+Unggah seluruh aset produksi (~20,7 MB) secara inkremental + pasang CORS:
+  bun run r2:sync -- --bucket aruji-quest-assets --apply-cors
+
+Lalu set variabel environment di Vercel:
+  NEXT_PUBLIC_ASSET_BASE_URL=https://<subdomain-r2-atau-r2.dev>
+
+Panduan langkah demi langkah: docs/panduan_migrasi_r2.md
+
+
+4. DEPLOY VERCEL + TURSO + MULTIPLAYER WORKER
+---------------------------------------------
+- Next.js (root repo): build standar (`bun run build`, TANPA ARUJI_BUILD_STANDALONE).
+- Multiplayer Worker (`mp-server/`): deploy terpisah via `cd mp-server && bun run deploy`.

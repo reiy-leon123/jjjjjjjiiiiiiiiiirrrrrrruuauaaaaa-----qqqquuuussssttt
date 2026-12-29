@@ -1,0 +1,12 @@
+# Proteksi WAF ringan bawaan Caddy (100% offline, bebas false positive
+# Windows Defender, dipakai paket Windows dan paket Docker Linux).
+request_body {
+	max_size 12MB
+}
+
+@aruji_waf_attack {
+	expression {http.request.uri}.matches("(?i)(\\.\\.(/|\\\\|%2f|%5c)|%2e%2e|%252e%252e|<\\s*script|%3c\\s*script|javascript:|on(error|load|click|mouseover)\\s*(=|%3d)|union(\\s|%20|\\+)+select|(\\x27|%27)(\\s|%20|\\+)*(or|and)(\\s|%20|\\+)*[0-9a-z_]+(\\s|%20|\\+)*(=|%3d)|sleep\\s*\\(|waitfor(\\s|%20|\\+)+delay)")
+}
+handle @aruji_waf_attack {
+	respond "" 403
+}

@@ -12,10 +12,11 @@ build/
 *.tsbuildinfo
 next-env.d.ts
 
-# Environment & secrets (never commit .env.local)
+# Environment & secrets (never commit .env, .env.local, maupun /.env.example di root)
 .env
 .env.*
-!.env.example
+!deploy/.env.example
+!deploy/windows/.env.example
 *.pem
 .agents/mcp_config.json
 .agents/plugins/*/mcp_config.json
@@ -28,8 +29,16 @@ next-env.d.ts
 *.sqlite
 *.sqlite3
 
-# Deploy
+# Deploy & rilis standalone (Windows / Linux Docker)
 .vercel/
+rilis/
+.r2-sync-cache.json
+deploy/.env
+deploy/.env.bak-*
+deploy/HASIL-*.txt
+deploy/windows/.env
+deploy/windows/.env.bak-*
+deploy/windows/HASIL-*.txt
 
 # Logs & quality-gate runtime output
 *.log

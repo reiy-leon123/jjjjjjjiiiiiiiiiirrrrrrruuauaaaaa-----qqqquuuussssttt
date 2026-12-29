@@ -1,4 +1,5 @@
 import type { LessonCategory } from "@/db/schema";
+import { resolveAssetUrl } from "./asset-url";
 
 const KANA_ID_RE = /^lesson-(?:hira|kata)-(.+)$/;
 const READING_PROMPT_RE = /cara\s+baca|membaca|bacalah/i;
@@ -139,9 +140,9 @@ const DOUBLE_CONSONANTS = new Set([
 export function getLessonAudioPath(lessonId: string): string {
   const match = lessonId.match(KANA_ID_RE);
   if (match?.[1]) {
-    return `/assets/audio/ja/kana-${match[1]}.mp3`;
+    return resolveAssetUrl(`/assets/audio/ja/kana-${match[1]}.mp3`);
   }
-  return `/assets/audio/ja/${lessonId}.mp3`;
+  return resolveAssetUrl(`/assets/audio/ja/${lessonId}.mp3`);
 }
 
 export function katakanaToHiragana(input: string): string {

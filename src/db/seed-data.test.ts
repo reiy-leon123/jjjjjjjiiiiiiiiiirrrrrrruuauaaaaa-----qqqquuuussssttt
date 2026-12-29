@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { COIN_ICON_ASSET, getShopItemIcon } from "@/lib/assets";
+import { isReadingQuestionPrompt } from "@/lib/dojo-audio";
 import { parseStrokeDataJson } from "@/lib/srs";
 import { shopItemEffectSchema } from "@/lib/validators";
 import { SEED_HONOR_SHOP_ITEMS } from "./honor-shop-data";
@@ -405,6 +406,71 @@ describe("seed-data integrity", () => {
       }
       if (item.type === "aura") {
         expect(item.assetMeta.colorHex).toMatch(/^#[0-9a-fA-F]{6}$/);
+      }
+    }
+  });
+
+  test("memenuhi target Tahap 6D: 1.000 soal MCQ non-rage (200/level), nol duplikat, distribusi merata, dan anti-spoiler", () => {
+    const nonRageMcq = SEED_QUESTIONS.filter(
+      (q) =>
+        (q.questionFormat ?? "mcq") === "mcq" && q.difficulty !== "boss_rage",
+    );
+    expect(nonRageMcq.length).toBeGreaterThanOrEqual(1000);
+    expect(SEED_QUESTIONS.length).toBeGreaterThanOrEqual(1040);
+
+    const seenPromptKey = new Set<string>();
+    const seenSubPromptKey = new Set<string>();
+
+    for (const level of JLPT_LEVELS) {
+      const levelQs = nonRageMcq.filter((q) => q.jlptLevel === level);
+      expect(levelQs.length).toBeGreaterThanOrEqual(200);
+
+      const kanjiCount = levelQs.filter((q) => q.category === "kanji").length;
+      const vocabCount = levelQs.filter((q) => q.category === "vocab").length;
+      const grammarCount = levelQs.filter(
+        (q) => q.category === "grammar",
+      ).length;
+      const kanaCount = levelQs.filter(
+        (q) => q.category === "hiragana" || q.category === "katakana",
+      ).length;
+
+      if (level === "N5") {
+        expect(kanaCount).toBeGreaterThanOrEqual(40);
+        expect(kanjiCount).toBeGreaterThanOrEqual(55);
+        expect(vocabCount).toBeGreaterThanOrEqual(55);
+        expect(grammarCount).toBeGreaterThanOrEqual(50);
+      } else {
+        expect(kanjiCount).toBeGreaterThanOrEqual(65);
+        expect(vocabCount).toBeGreaterThanOrEqual(70);
+        expect(grammarCount).toBeGreaterThanOrEqual(65);
+      }
+
+      const indexCounts = [0, 0, 0, 0];
+      for (const q of levelQs) {
+        indexCounts[q.correctIndex] = (indexCounts[q.correctIndex] ?? 0) + 1;
+        const pKey = `${q.jlptLevel}|${q.prompt.trim().toLowerCase()}|${(q.subPrompt ?? "").trim().toLowerCase()}`;
+        expect(seenPromptKey.has(pKey)).toBe(false);
+        seenPromptKey.add(pKey);
+
+        if (q.subPrompt && q.subPrompt.trim().length > 0) {
+          const sKey = `${q.jlptLevel}|${q.category}|${q.subPrompt.trim().toLowerCase()}`;
+          expect(seenSubPromptKey.has(sKey)).toBe(false);
+          seenSubPromptKey.add(sKey);
+        }
+
+        for (const opt of q.options) {
+          expect(opt.trim().length).toBeGreaterThan(0);
+        }
+
+        if (/^q-n[1-5]-1\d\d$|^q-n[1-5]-2\d\d$/.test(q.id)) {
+          if (/baca|membaca/i.test(q.prompt)) {
+            expect(isReadingQuestionPrompt(q.prompt)).toBe(true);
+          }
+        }
+      }
+
+      for (const cnt of indexCounts) {
+        expect(cnt).toBeGreaterThanOrEqual(20);
       }
     }
   });

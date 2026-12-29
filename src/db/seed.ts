@@ -4,25 +4,38 @@ import { db, honorShopItems, lessons, questions, shopItems } from "./index";
 import { SEED_LESSONS, SEED_QUESTIONS, SEED_SHOP_ITEMS } from "./seed-data";
 import { LESSON_STROKE_DATA } from "./stroke-data";
 
+const SEED_CHUNK_SIZE = 50;
+
+function chunkArray<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 async function seed() {
   await db.transaction(async (tx) => {
-    for (const lesson of SEED_LESSONS) {
-      const strokes = LESSON_STROKE_DATA[lesson.id];
-      const strokeDataJson = strokes ? JSON.stringify(strokes) : null;
+    for (const chunk of chunkArray(SEED_LESSONS, SEED_CHUNK_SIZE)) {
       await tx
         .insert(lessons)
-        .values({
-          id: lesson.id,
-          category: lesson.category,
-          jlptLevel: lesson.jlptLevel,
-          symbol: lesson.symbol,
-          reading: lesson.reading,
-          meaning: lesson.meaning,
-          mnemonicTrick: lesson.mnemonicTrick,
-          visualHint: lesson.visualHint,
-          strokeDataJson,
-          orderIndex: lesson.orderIndex,
-        })
+        .values(
+          chunk.map((lesson) => {
+            const strokes = LESSON_STROKE_DATA[lesson.id];
+            return {
+              id: lesson.id,
+              category: lesson.category,
+              jlptLevel: lesson.jlptLevel,
+              symbol: lesson.symbol,
+              reading: lesson.reading,
+              meaning: lesson.meaning,
+              mnemonicTrick: lesson.mnemonicTrick,
+              visualHint: lesson.visualHint,
+              strokeDataJson: strokes ? JSON.stringify(strokes) : null,
+              orderIndex: lesson.orderIndex,
+            };
+          }),
+        )
         .onConflictDoUpdate({
           target: lessons.id,
           set: {
@@ -39,23 +52,25 @@ async function seed() {
         });
     }
 
-    for (const q of SEED_QUESTIONS) {
+    for (const chunk of chunkArray(SEED_QUESTIONS, SEED_CHUNK_SIZE)) {
       await tx
         .insert(questions)
-        .values({
-          id: q.id,
-          jlptLevel: q.jlptLevel,
-          category: q.category,
-          difficulty: q.difficulty,
-          questionFormat: q.questionFormat ?? "mcq",
-          prompt: q.prompt,
-          subPrompt: q.subPrompt,
-          optionsJson: JSON.stringify(q.options),
-          correctIndex: q.correctIndex,
-          explanation: q.explanation,
-          lessonId: q.lessonId,
-          audioUrl: q.audioUrl,
-        })
+        .values(
+          chunk.map((q) => ({
+            id: q.id,
+            jlptLevel: q.jlptLevel,
+            category: q.category,
+            difficulty: q.difficulty,
+            questionFormat: q.questionFormat ?? "mcq",
+            prompt: q.prompt,
+            subPrompt: q.subPrompt,
+            optionsJson: JSON.stringify(q.options),
+            correctIndex: q.correctIndex,
+            explanation: q.explanation,
+            lessonId: q.lessonId,
+            audioUrl: q.audioUrl,
+          })),
+        )
         .onConflictDoUpdate({
           target: questions.id,
           set: {
