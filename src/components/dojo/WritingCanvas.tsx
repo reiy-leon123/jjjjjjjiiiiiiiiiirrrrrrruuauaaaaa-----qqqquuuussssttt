@@ -657,8 +657,32 @@ export function WritingCanvas({
       </button>
 
       {isKanjiVgMode ? (
-        <p className="text-[10px] text-slate-500">
-          Data guratan: KanjiVG (CC BY-SA 3.0)
+        <p className="text-center text-xs text-slate-400">
+          Data guratan:{" "}
+          <a
+            href="https://kanjivg.tagaini.net/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-slate-600 underline-offset-2 transition hover:text-gold-400"
+          >
+            KanjiVG (Ulrich Apel)
+          </a>{" "}
+          ·{" "}
+          <a
+            href="https://creativecommons.org/licenses/by-sa/3.0/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-slate-600 underline-offset-2 transition hover:text-gold-400"
+          >
+            CC BY-SA 3.0
+          </a>{" "}
+          ·{" "}
+          <a
+            href="/credits"
+            className="underline decoration-slate-600 underline-offset-2 transition hover:text-gold-400"
+          >
+            Lisensi Lengkap
+          </a>
         </p>
       ) : null}
     </div>

@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
+import { SiteFooter } from "@/components/ui/SiteFooter";
 import { getCurrentSession } from "@/lib/auth-guard";
 import { getCharacterByUserId } from "@/lib/character-service";
 
@@ -20,8 +21,8 @@ export default async function HomePage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col justify-center px-4 py-12 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+    <main className="mx-auto flex min-h-screen max-w-6xl flex-col justify-between gap-10 px-4 py-12 sm:px-6 lg:px-8">
+      <div className="my-auto grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
         <section className="space-y-6 lg:col-span-7">
           <div className="inline-flex items-center gap-2 rounded-full border border-crimson-500/40 bg-crimson-500/10 px-4 py-1.5 text-xs font-semibold tracking-wider text-rose-200 uppercase">
             <ScrollText className="h-4 w-4 text-gold-400" />
@@ -136,7 +137,9 @@ export default async function HomePage() {
               </div>
               <div className="rounded-xl border border-slate-800 bg-night-950/90 py-2.5">
                 <p className="text-xs text-slate-400">Materi Dojo</p>
-                <p className="text-base font-bold text-emerald-400">43 Huruf</p>
+                <p className="text-base font-bold text-emerald-400">
+                  1.117 Materi
+                </p>
               </div>
               <div className="rounded-xl border border-slate-800 bg-night-950/90 py-2.5">
                 <p className="text-xs text-slate-400">Bank Soal</p>
@@ -146,6 +149,8 @@ export default async function HomePage() {
           </div>
         </section>
       </div>
+
+      <SiteFooter />
     </main>
   );
 }

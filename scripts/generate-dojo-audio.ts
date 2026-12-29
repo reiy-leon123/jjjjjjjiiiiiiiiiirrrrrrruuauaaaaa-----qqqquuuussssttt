@@ -6,7 +6,7 @@ import {
   getLessonAudioPath,
 } from "../src/lib/dojo-audio";
 
-type TtsProvider = "azure" | "voicevox";
+type TtsProvider = "aivis" | "azure" | "voicevox";
 
 const FORCE = process.argv.includes("--force");
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -18,6 +18,9 @@ const OUTPUT_DIR = path.join(PUBLIC_ROOT, "assets", "audio", "ja");
 const DEFAULT_AZURE_VOICE = "ja-JP-NanamiNeural";
 const DEFAULT_AZURE_REGION = "japaneast";
 const DEFAULT_AZURE_RATE = "-6%";
+const DEFAULT_AIVIS_URL = "http://127.0.0.1:10101";
+const DEFAULT_AIVIS_SPEAKER = "888753760";
+const AIVIS_SPEED_SCALE = 0.94;
 const DEFAULT_VOICEVOX_URL = "http://127.0.0.1:50021";
 const DEFAULT_VOICEVOX_SPEAKER = "2";
 const VOICEVOX_SPEED_SCALE = 0.94;
@@ -32,11 +35,11 @@ interface AudioJob {
 function parseProvider(): TtsProvider {
   const arg = process.argv.find((item) => item.startsWith("--provider="));
   const raw = (arg?.split("=")[1] ?? "azure").trim().toLowerCase();
-  if (raw === "azure" || raw === "voicevox") {
+  if (raw === "aivis" || raw === "azure" || raw === "voicevox") {
     return raw;
   }
   throw new Error(
-    `Provider TTS tidak dikenal: "${raw}". Gunakan --provider=azure atau --provider=voicevox.`,
+    `Provider TTS tidak dikenal: "${raw}". Gunakan --provider=aivis, --provider=azure, atau --provider=voicevox.`,
   );
 }
 
@@ -148,30 +151,34 @@ async function synthesizeWithAzure(job: AudioJob): Promise<void> {
   }
 }
 
-async function synthesizeWithVoicevox(job: AudioJob): Promise<void> {
-  const baseUrl = (
-    process.env.VOICEVOX_URL?.trim() || DEFAULT_VOICEVOX_URL
-  ).replace(/\/+$/, "");
-  const speaker =
-    process.env.VOICEVOX_SPEAKER?.trim() || DEFAULT_VOICEVOX_SPEAKER;
+async function synthesizeWithVoicevoxCompatible(
+  job: AudioJob,
+  config: {
+    engineLabel: string;
+    baseUrl: string;
+    speaker: string;
+    speedScale: number;
+  },
+): Promise<void> {
+  const baseUrl = config.baseUrl.replace(/\/+$/, "");
   const tmpWav = `${job.outFile}.raw.wav`;
 
   try {
     const queryRes = await fetch(
-      `${baseUrl}/audio_query?text=${encodeURIComponent(job.speechText)}&speaker=${encodeURIComponent(speaker)}`,
+      `${baseUrl}/audio_query?text=${encodeURIComponent(job.speechText)}&speaker=${encodeURIComponent(config.speaker)}`,
       { method: "POST" },
     );
     if (!queryRes.ok) {
       throw new Error(
-        `VOICEVOX audio_query gagal (${queryRes.status}) untuk ${job.audioPath}. Pastikan VOICEVOX Engine aktif di ${baseUrl}.`,
+        `${config.engineLabel} audio_query gagal (${queryRes.status}) untuk ${job.audioPath}. Pastikan ${config.engineLabel} Engine aktif di ${baseUrl}.`,
       );
     }
 
     const queryJson = (await queryRes.json()) as Record<string, unknown>;
-    queryJson.speedScale = VOICEVOX_SPEED_SCALE;
+    queryJson.speedScale = config.speedScale;
 
     const synthRes = await fetch(
-      `${baseUrl}/synthesis?speaker=${encodeURIComponent(speaker)}`,
+      `${baseUrl}/synthesis?speaker=${encodeURIComponent(config.speaker)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -180,7 +187,7 @@ async function synthesizeWithVoicevox(job: AudioJob): Promise<void> {
     );
     if (!synthRes.ok) {
       throw new Error(
-        `VOICEVOX synthesis gagal (${synthRes.status}) untuk ${job.audioPath}.`,
+        `${config.engineLabel} synthesis gagal (${synthRes.status}) untuk ${job.audioPath}.`,
       );
     }
 
@@ -224,8 +231,20 @@ async function generateOne(
 
   if (provider === "azure") {
     await synthesizeWithAzure(job);
+  } else if (provider === "aivis") {
+    await synthesizeWithVoicevoxCompatible(job, {
+      engineLabel: "AivisSpeech",
+      baseUrl: process.env.AIVIS_URL?.trim() || DEFAULT_AIVIS_URL,
+      speaker: process.env.AIVIS_SPEAKER?.trim() || DEFAULT_AIVIS_SPEAKER,
+      speedScale: AIVIS_SPEED_SCALE,
+    });
   } else {
-    await synthesizeWithVoicevox(job);
+    await synthesizeWithVoicevoxCompatible(job, {
+      engineLabel: "VOICEVOX",
+      baseUrl: process.env.VOICEVOX_URL?.trim() || DEFAULT_VOICEVOX_URL,
+      speaker: process.env.VOICEVOX_SPEAKER?.trim() || DEFAULT_VOICEVOX_SPEAKER,
+      speedScale: VOICEVOX_SPEED_SCALE,
+    });
   }
 
   const stat = fs.statSync(job.outFile);
@@ -321,6 +340,10 @@ async function main() {
   if (provider === "voicevox") {
     console.log(
       "Catatan lisensi VOICEVOX: wajib cantumkan kredit 'VOICEVOX:<Nama Karakter>' pada halaman kredit aplikasi.",
+    );
+  } else if (provider === "aivis") {
+    console.log(
+      "Catatan lisensi AivisSpeech (ACML 1.0): pastikan model suara berlisensi ACML 1.0 / CC0 (bukan ACML-NC) dan perbarui halaman /credits.",
     );
   }
 }

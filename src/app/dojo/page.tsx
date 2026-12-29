@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { DojoClient } from "@/components/dojo/DojoClient";
 import { AudioToggle } from "@/components/ui/AudioToggle";
+import { SiteFooter } from "@/components/ui/SiteFooter";
 import { requireCharacterPage } from "@/lib/character-service";
 import { getDojoLessonsForCharacter } from "@/lib/dojo-service";
 
@@ -29,6 +30,8 @@ export default async function DojoPage() {
         initialLessons={data.lessons}
         initialSummary={data.summary}
       />
+
+      <SiteFooter />
     </main>
   );
 }

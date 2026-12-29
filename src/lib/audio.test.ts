@@ -58,15 +58,19 @@ describe("game-audio manifest & helpers", () => {
     expect(extractSpeakableJapanese("(___) です")).toBe("です");
   });
 
-  test("asset-manifest.generated.json memuat seluruh 713 file jaAudioFiles terpisah dari audioTracks", () => {
-    expect(staticManifest.jaAudioFiles.length).toBeGreaterThanOrEqual(713);
+  test("asset-manifest.generated.json memuat seluruh 1071 file jaAudioFiles terpisah dari audioTracks", () => {
+    expect(staticManifest.jaAudioFiles.length).toBeGreaterThanOrEqual(1071);
     expect(staticManifest.jaAudioFiles.includes("kana-a.mp3")).toBe(true);
     expect(staticManifest.jaAudioFiles.includes("lesson-kanji-hi.mp3")).toBe(
       true,
     );
+    expect(
+      staticManifest.jaAudioFiles.includes("lesson-kanji-n2-tou-unite.mp3"),
+    ).toBe(true);
     const available = resolveAvailableJaAudioFiles();
-    expect(available.size).toBeGreaterThanOrEqual(713);
+    expect(available.size).toBeGreaterThanOrEqual(1071);
     expect(available.has("kana-a.mp3")).toBe(true);
     expect(available.has("lesson-kanji-hi.mp3")).toBe(true);
+    expect(available.has("lesson-kanji-n2-tou-unite.mp3")).toBe(true);
   });
 });
