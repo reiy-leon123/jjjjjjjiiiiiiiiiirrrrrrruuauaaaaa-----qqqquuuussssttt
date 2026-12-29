@@ -30,6 +30,7 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
   const phase = useGameStore((s) => s.phase);
   const isPaused = useGameStore((s) => s.isPaused);
   const currentMonster = useGameStore((s) => s.currentMonster);
+  const bossRageActive = useGameStore((s) => s.bossRageActive);
   const distanceProgress = useGameStore((s) => s.distanceProgress);
 
   useEffect(() => {
@@ -139,10 +140,14 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
       let lastPhase = useGameStore.getState().phase;
       let lastCueSeq = useGameStore.getState().cueSeq;
       let shakeTimer = 0;
+      let hitstopTimer = 0;
 
       const handleStoreChange = (
         state: ReturnType<typeof useGameStore.getState>,
       ) => {
+        monster.setRageMode(state.bossRageActive);
+        parallax.setRageAtmosphere(state.bossRageActive);
+
         if (Math.abs(state.distanceProgress - internalDistance) > 4) {
           internalDistance = state.distanceProgress;
           lastBroadcastDistance = Math.floor(internalDistance);
@@ -274,6 +279,40 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
               0xfbbf24,
               30,
             );
+          } else if (cue.kind === "boss_rage_start") {
+            monster.setRageMode(true);
+            parallax.setRageAtmosphere(true);
+            shakeTimer = 0.55;
+            floatingText.spawn(
+              cue.label ?? "暴走モード! BOSS RAGE!",
+              stageW * 0.5,
+              groundY - 210,
+              0xf43f5e,
+              28,
+            );
+          } else if (cue.kind === "rage_break") {
+            player.playAttack(true);
+            monster.playHurt(true);
+            hitstopTimer = 0.08;
+            shakeTimer = 0.6;
+            floatingText.spawn(
+              cue.label ?? `RAGE BREAK -${cue.value ?? 0}!`,
+              monsterX,
+              groundY - 196,
+              0xfbbf24,
+              30,
+            );
+          } else if (cue.kind === "boss_siphon") {
+            monster.playAttack();
+            player.playHurt();
+            shakeTimer = 0.48;
+            floatingText.spawn(
+              cue.label ?? "BOSS SIPHON!",
+              monsterX,
+              groundY - 186,
+              0xf43f5e,
+              26,
+            );
           } else if (cue.kind === "heal") {
             floatingText.spawn(
               `+${cue.value ?? 0} HP`,
@@ -301,14 +340,18 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
         const state = useGameStore.getState();
         const isRunning = state.phase === "EXPLORING" && !state.isPaused;
 
-        parallax.update(ticker.deltaTime, isRunning);
-        player.update(deltaSec, isRunning ? "run" : "idle");
-        monster.update(deltaSec);
-        floatingText.update(deltaSec);
+        if (hitstopTimer > 0) {
+          hitstopTimer -= deltaSec;
+        } else {
+          parallax.update(ticker.deltaTime, isRunning);
+          player.update(deltaSec, isRunning ? "run" : "idle");
+          monster.update(deltaSec);
+          floatingText.update(deltaSec);
+        }
 
         if (shakeTimer > 0) {
           shakeTimer -= deltaSec;
-          const intensity = Math.min(10, (shakeTimer / 0.28) * 6);
+          const intensity = Math.min(14, (shakeTimer / 0.28) * 7);
           app.stage.x = (Math.random() - 0.5) * intensity * 2;
           app.stage.y = (Math.random() - 0.5) * intensity * 1.4;
         } else {
@@ -439,28 +482,43 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
       {currentMonster ? (
         <div
           className={`pointer-events-none absolute top-3 right-3 w-44 rounded-xl border bg-night-950/85 p-2.5 backdrop-blur-sm sm:w-56 ${
-            currentMonster.isBoss
-              ? "border-gold-400/70 shadow-lg shadow-rose-950/60"
-              : "border-rose-500/40"
+            bossRageActive
+              ? "border-rose-400 shadow-lg shadow-rose-600/50 ring-1 ring-rose-500/60"
+              : currentMonster.isBoss
+                ? "border-gold-400/70 shadow-lg shadow-rose-950/60"
+                : "border-rose-500/40"
           }`}
         >
           <div className="flex items-center justify-between gap-2 text-xs">
             <span
               className={`truncate font-bold ${
-                currentMonster.isBoss ? "text-gold-400" : "text-rose-200"
+                bossRageActive
+                  ? "text-rose-300"
+                  : currentMonster.isBoss
+                    ? "text-gold-400"
+                    : "text-rose-200"
               }`}
             >
-              {currentMonster.isBoss
-                ? `BOSS · ${currentMonster.name}`
-                : currentMonster.name}
+              {bossRageActive
+                ? `暴走 · ${currentMonster.name}`
+                : currentMonster.isBoss
+                  ? `BOSS · ${currentMonster.name}`
+                  : currentMonster.name}
             </span>
             <span className="font-mono text-[11px] text-rose-300">
               {currentMonster.hp}/{currentMonster.maxHp}
             </span>
           </div>
-          <p className="font-jp text-[10px] text-slate-400">
-            {currentMonster.titleJp} · ATK {currentMonster.atk}
-          </p>
+          <div className="flex items-center justify-between gap-1">
+            <p className="font-jp text-[10px] text-slate-400">
+              {currentMonster.titleJp} · ATK {currentMonster.atk}
+            </p>
+            {bossRageActive ? (
+              <span className="animate-pulse rounded bg-rose-600/80 px-1.5 py-0.5 text-[9px] font-black text-white uppercase">
+                RAGE
+              </span>
+            ) : null}
+          </div>
           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-900">
             <div
               className={`h-full rounded-full transition-all duration-300 ${

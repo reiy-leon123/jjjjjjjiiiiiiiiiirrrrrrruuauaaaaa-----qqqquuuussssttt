@@ -13,10 +13,16 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { JLPT_LEVELS, type JlptLevel } from "@/db/schema";
+import { JLPT_LEVELS, type LessonJlptLevel } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import type { HistorySummaryResult } from "@/lib/history-service";
 import type { GrimoireGroup } from "@/lib/srs";
+import {
+  FSRS_RATING_META,
+  type FsrsRatingValue,
+  formatNextReviewLabel,
+  STUDY_MODE_SHORT_LABELS,
+} from "@/lib/study-modes";
 import { SaveSlotsPanel } from "./SaveSlotsPanel";
 
 interface HistoryClientProps {
@@ -84,7 +90,7 @@ export function HistoryClient({
   const [grimoireFilter, setGrimoireFilter] = useState<"all" | GrimoireGroup>(
     "all",
   );
-  const [jlptFilter, setJlptFilter] = useState<"ALL" | JlptLevel>("ALL");
+  const [jlptFilter, setJlptFilter] = useState<"ALL" | LessonJlptLevel>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
@@ -363,11 +369,12 @@ export function HistoryClient({
                 aria-label="Filter tingkatan JLPT Grimoire"
                 value={jlptFilter}
                 onChange={(event) =>
-                  setJlptFilter(event.target.value as "ALL" | JlptLevel)
+                  setJlptFilter(event.target.value as "ALL" | LessonJlptLevel)
                 }
                 className="rounded-xl border border-slate-700/80 bg-night-950 px-3 py-2 text-xs font-medium text-slate-200 focus:border-gold-400/70 focus:outline-none"
               >
                 <option value="ALL">Semua JLPT</option>
+                <option value="BASIC">BASIC (Kana)</option>
                 {JLPT_LEVELS.map((level) => (
                   <option key={level} value={level}>
                     {level}
@@ -388,6 +395,12 @@ export function HistoryClient({
               {filteredGrimoire.map((item) => {
                 const style = GRIMOIRE_GROUP_STYLE[item.group];
                 const masteryPct = Math.round((item.masteryScore / 5) * 100);
+                const ratingMeta =
+                  item.lastRating &&
+                  item.lastRating >= 1 &&
+                  item.lastRating <= 4
+                    ? FSRS_RATING_META[item.lastRating as FsrsRatingValue]
+                    : null;
                 return (
                   <li
                     key={item.id}
@@ -401,8 +414,18 @@ export function HistoryClient({
                           >
                             {style.label}
                           </span>
+                          {ratingMeta ? (
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${ratingMeta.badgeClass}`}
+                            >
+                              FSRS: {ratingMeta.shortLabel}
+                            </span>
+                          ) : null}
                           <span className="rounded-md bg-night-900 px-2 py-0.5 text-[10px] font-bold text-slate-300">
                             {item.jlptLevel} · {item.category}
+                          </span>
+                          <span className="rounded-md border border-slate-700/80 bg-night-950 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                            {STUDY_MODE_SHORT_LABELS[item.direction]}
                           </span>
                           <span className="text-[11px] text-slate-400">
                             Benar:{" "}
@@ -415,6 +438,16 @@ export function HistoryClient({
                             </strong>
                           </span>
                         </div>
+                        <p className="text-[11px] text-slate-400">
+                          Jadwal ulang:{" "}
+                          <strong className="text-slate-200">
+                            {formatNextReviewLabel(item.nextReviewAt)}
+                          </strong>
+                          {item.stability !== undefined &&
+                          item.reps !== undefined
+                            ? ` · Rep ${item.reps} · Stabilitas ${item.stability.toFixed(1)}h`
+                            : ""}
+                        </p>
                         <p className="text-sm font-medium text-slate-200">
                           {item.prompt}
                         </p>

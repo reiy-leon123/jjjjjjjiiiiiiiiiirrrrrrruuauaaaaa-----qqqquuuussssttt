@@ -29,7 +29,8 @@
 | **Database** | SQLite (dev) / Turso libSQL (prod) | Driver `@libsql/client`. Lokal: `file:./aruji-quest.db`, Produksi: Turso URL + Auth Token. |
 | **ORM** | Drizzle ORM (`drizzle-kit`) | Type-safe schema, migrasi, dan seeding. |
 | **Autentikasi** | Better Auth + Drizzle Adapter (`nextCookies`) | Email + Password (`/api/auth/[...all]`), siap Google OAuth di fase akhir. |
-| **Audio (Fase 4)** | Howler.js + Web Speech API | SFX pertarungan, BGM, dan pelafalan audio bahasa Jepang (`ja-JP`). |
+| **Audio (Fase 4)** | Howler.js + Web Speech API | SFX pertarungan, BGM (termasuk tempo Boss Rage `1.12×`), dan pelafalan audio bahasa Jepang (`ja-JP`). |
+| **SRS Engine (Fase 7)** | `ts-fsrs` (FSRS) | Penjadwalan ulang 4 level ala AnkiDroid (*Again / Hard / Good / Easy*) per kombinasi materi dan arah soal. |
 
 ---
 
@@ -42,6 +43,8 @@
 │   ├── phase_2_core_game_loop_combat.md             # PixiJS v8, Combat, Shortcut, Checkpoint, Save/Load
 │   ├── phase_3_learning_dojo_smart_history.md       # Pembelajaran Kana/Kanji, Trik Hafal, Kanvas Tulis, Riwayat
 │   ├── phase_4_rpg_polish_audio_content_scaling.md  # Boss Battle, Shop/Item, Audio, Bulk Question Importer
+│   ├── phase_6_multiplayer_specification.md         # Spesifikasi Multiplayer (ditunda)
+│   ├── phase_7_practice_fsrs_modes_boss_rage.md     # Practice Arena, SRS 4 Level FSRS, Multi-Arah & Boss Rage
 │   └── project_progress_tracker.md                  # Checklist progres antar fase
 ├── public/assets/
 │   ├── avatars/             # kenji.png, yuki.png (PNG/WebP transparan untuk UI)
@@ -111,10 +114,16 @@ Semua kalkulasi wajib memiliki fungsi deterministik di `src/lib/combat.ts`:
 - **Scaling Monster per Tingkatan JLPT:**
   - N5: HP 30–45, ATK 12–16 | N4: HP 45–60, ATK 18–22 | N3: HP 60–80, ATK 24–30 | N2: HP 80–100, ATK 32–38 | N1: HP 100–130, ATK 40–50.
 
+### D. Boss Rage Mode (Fase 7)
+- **Pemicu:** Aktif saat HP Boss `<= 50%`, maksimal `2×` per pertarungan Boss dengan cooldown `2` giliran antar Rage.
+- **Timer Manusiawi:** `20–35 detik` dinamis mengikuti panjang kalimat/paragraf, level JLPT, dan format (`mcq` / `sentence_builder`).
+- **Berhasil (*Rage Break*):** Damage `2.0×` (`2.5×` bila Critical), Player pulih `+25% Max HP`, EXP `1.5×` Boss (`60 EXP`).
+- **Gagal / Timeout (*Boss Siphon*):** Boss pulih `+15% Max HP` (cap maksimal `75% Max HP`), Player menerima `1.35×` damage Boss (cap maksimal `40% Max HP`).
+
 ---
 
 ## 7. Skema Database (Drizzle ORM + SQLite/Turso)
-Skema ini dibuat sekaligus pada Fase 1 agar tidak ada perubahan struktur besar di fase berikutnya (terdiri dari **4 tabel autentikasi bawaan Better Auth** + **10 tabel domain Aruji Quest**).
+Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel domain Aruji Quest** (10 tabel inti Fase 1–4 + 2 tabel Fase 7: `srs_cards` dan `practice_decks`).
 
 0. **Tabel Better Auth (`user`, `session`, `account`, `verification`)**
    - Mengikuti skema resmi Drizzle Adapter (`provider: "sqlite"`): `user` (`id` PK, `name`, `email` UNIQUE, `emailVerified`, `image`, `createdAt`, `updatedAt`), `session` (`id`, `expiresAt`, `token` UNIQUE, `userId` FK -> `user.id`), `account` (`id`, `accountId`, `providerId`, `userId` FK -> `user.id`, `password`, token OAuth), dan `verification`.
@@ -124,6 +133,7 @@ Skema ini dibuat sekaligus pada Fase 1 agar tidak ada perubahan struktur besar d
    - `level` (INTEGER default 1), `exp` (INTEGER default 0)
    - `maxHp` (INTEGER default 100), `atk` (INTEGER default 15), `def` (INTEGER default 5)
    - `coins` (INTEGER default 0), `lastPlayedJlpt` (TEXT default `'N5'`)
+   - `preferredStudyMode` (TEXT default `'mixed'`: `'mixed' | 'jp_to_romaji' | 'jp_to_meaning' | 'romaji_to_jp' | 'meaning_to_jp' | 'listening'`)
    - `createdAt` (INTEGER), `updatedAt` (INTEGER)
 3. **`stage_progress`** (Progres & Checkpoint terpisah per level JLPT — Unique: `characterId + jlptLevel`)
    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id)
@@ -148,12 +158,13 @@ Skema ini dibuat sekaligus pada Fase 1 agar tidak ada perubahan struktur besar d
 6. **`lesson_progress`** (Pelacakan huruf yang sudah dipelajari di Dojo)
    - `id` (TEXT PK), `characterId` (TEXT FK), `lessonId` (TEXT FK)
    - `status` (TEXT: `'new' | 'learning' | 'mastered'`), `practiceCount` (INTEGER), `updatedAt` (INTEGER)
-7. **`questions`** (Bank Soal Pilihan Ganda 4 Opsi)
+7. **`questions`** (Bank Soal Pilihan Ganda 4 Opsi & Boss Rage Susun Kalimat)
    - `id` (TEXT PK), `jlptLevel` (TEXT: `'N5'..'N1'`)
    - `category` (TEXT: `'hiragana' | 'katakana' | 'kanji' | 'vocab' | 'grammar'`)
-   - `difficulty` (TEXT: `'normal' | 'shortcut' | 'boss'`)
+   - `difficulty` (TEXT: `'normal' | 'shortcut' | 'boss' | 'boss_rage'`)
+   - `questionFormat` (TEXT default `'mcq'`: `'mcq' | 'sentence_builder'`)
    - `prompt` (TEXT), `subPrompt` (TEXT nullable)
-   - `optionsJson` (TEXT — JSON array 4 string), `correctIndex` (INTEGER: 0–3)
+   - `optionsJson` (TEXT — JSON array 4 string untuk `mcq`, atau 4–6 potongan frasa urutan benar untuk `sentence_builder`), `correctIndex` (INTEGER: 0–3)
    - `explanation` (TEXT), `lessonId` (TEXT nullable FK -> lessons.id), `audioUrl` (TEXT nullable)
 8. **`learning_history`** (Riwayat Soal & SRS Ringan — Unique: `characterId + questionId`)
    - `id` (TEXT PK), `characterId` (TEXT FK), `questionId` (TEXT FK)
@@ -169,6 +180,15 @@ Skema ini dibuat sekaligus pada Fase 1 agar tidak ada perubahan struktur besar d
 10. **`shop_items` & `character_inventory`** *(Disiapkan untuk Fase 4)*
     - `shop_items`: `id`, `name`, `type` (`'weapon' | 'armor' | 'consumable'`), `price`, `effectJson`
     - `character_inventory`: `id`, `characterId`, `itemId`, `quantity`, `isEquipped`
+11. **`srs_cards`** *(Fase 7 — SRS 4 Level FSRS per Kombinasi Materi & Arah; Unique: `characterId + cardKey`)*
+    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `cardKey` (TEXT)
+    - `sourceType` (TEXT: `'question' | 'lesson'`), `sourceId` (TEXT), `direction` (TEXT), `jlptLevel` (TEXT: `'BASIC' | 'N5'..'N1'`)
+    - `srsState` (TEXT: `'new' | 'learning' | 'review' | 'relearning'`), `stability` (REAL), `difficulty` (REAL)
+    - `elapsedDays` (INTEGER), `scheduledDays` (INTEGER), `reps` (INTEGER), `lapses` (INTEGER), `lastRating` (INTEGER: `0..4`)
+    - `correctCount` (INTEGER), `wrongCount` (INTEGER), `nextReviewAt` (INTEGER), `lastAnsweredAt` (INTEGER)
+12. **`practice_decks`** *(Fase 7 — Preset Custom Deck Latihan di `/practice`)*
+    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `name` (TEXT)
+    - `jlptLevelsJson` (TEXT), `categoriesJson` (TEXT), `lessonIdsJson` (TEXT), `studyMode` (TEXT), `updatedAt` (INTEGER)
 
 ---
 
@@ -187,6 +207,8 @@ Seluruh implementasi backend dan frontend wajib mematuhi aturan keamanan berikut
 - **Fase 2 (`docs/phase_2_core_game_loop_combat.md`):** Integrasi **PixiJS v8 + Zustand**, karakter jalan lurus (*TilingSprite*), encounter monster, kuis pilihan ganda 4 opsi + timer, rumus ATK/DEF/HP & Level Up, Jalan Pintas (*Shortcut Gate*), Checkpoint, Auto-Save & Manual Save/Load.
 - **Fase 3 (`docs/phase_3_learning_dojo_smart_history.md`):** Halaman **Pembelajaran (Dojo)** lengkap untuk Hiragana, Katakana, Kanji + Trik Hafal Cepat, Kanvas Latihan Tulis (*Drawing Pad*), halaman **Riwayat Belajar & Grimoire**, serta algoritma seleksi soal prioritas (SRS ringan).
 - **Fase 4 (`docs/phase_4_rpg_polish_audio_content_scaling.md`):** Boss Battle di akhir zona (efek visual PixiJS v8), Koin & Shop (Weapon/Armor/Consumables), Audio SFX/BGM (Howler.js) + pelafalan Jepang, dan skrip *Bulk Importer* JSON/CSV untuk ribuan soal N5–N1.
+- **Fase 6 (`docs/phase_6_multiplayer_specification.md`):** Spesifikasi Multiplayer *(ditunda)*.
+- **Fase 7 (`docs/phase_7_practice_fsrs_modes_boss_rage.md`):** Halaman `/practice` (Custom Deck, Drill 4 Level Anki & Sparring Arena Boneka Kayu), SRS 4 level berbasis `ts-fsrs` per-arah & anti-pengulangan, Pilihan Mode Pengerjaan Multi-Arah (Hub & HUD Adventure), serta **Boss Rage Mode** (40 soal Baca Panjang & Susun Kalimat N5–N1 dengan mekanik High-Risk High-Reward).
 
 ---
 

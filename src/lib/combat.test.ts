@@ -11,6 +11,9 @@ import {
   YUKI_SPRITE_FRAMES,
 } from "./assets";
 import {
+  calculateBossRageFailure,
+  calculateBossRagePlayerDamage,
+  calculateBossRagePlayerHeal,
   calculateCheckpointHeal,
   calculateCoinReward,
   calculateExpAndLevelUp,
@@ -18,9 +21,11 @@ import {
   calculatePlayerDamage,
   calculateSrsNextReview,
   getBossForStage,
+  getBossRageTimeLimitSec,
   getMonsterForEncounter,
   getQuestionTimeLimitSec,
   isBossCheckpointSegment,
+  shouldTriggerBossRage,
 } from "./combat";
 import { resolveAdventureAssetManifest } from "./sprite-manifest";
 
@@ -190,6 +195,106 @@ describe("Fase 4 Boss Battle & coin rewards", () => {
     expect(calculateCoinReward("shortcut", true, false)).toBe(25);
     expect(calculateCoinReward("boss", true, false)).toBe(0);
     expect(calculateCoinReward("boss", true, true)).toBe(100);
+    expect(calculateCoinReward("boss_rage", true, false)).toBe(25);
+    expect(calculateCoinReward("boss_rage", true, true)).toBe(125);
+  });
+
+  test("Boss Rage Mode mematuhi batas trigger, timer 20-35d, dan rumus high-risk high-reward", () => {
+    expect(
+      shouldTriggerBossRage({
+        isBoss: false,
+        monsterHp: 10,
+        monsterMaxHp: 100,
+        rageCountUsed: 0,
+        turnsSinceLastRage: 5,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerBossRage({
+        isBoss: true,
+        monsterHp: 51,
+        monsterMaxHp: 100,
+        rageCountUsed: 0,
+        turnsSinceLastRage: 0,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerBossRage({
+        isBoss: true,
+        monsterHp: 50,
+        monsterMaxHp: 100,
+        rageCountUsed: 0,
+        turnsSinceLastRage: 0,
+      }),
+    ).toBe(true);
+    expect(
+      shouldTriggerBossRage({
+        isBoss: true,
+        monsterHp: 40,
+        monsterMaxHp: 100,
+        rageCountUsed: 1,
+        turnsSinceLastRage: 1,
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerBossRage({
+        isBoss: true,
+        monsterHp: 40,
+        monsterMaxHp: 100,
+        rageCountUsed: 1,
+        turnsSinceLastRage: 2,
+      }),
+    ).toBe(true);
+    expect(
+      shouldTriggerBossRage({
+        isBoss: true,
+        monsterHp: 20,
+        monsterMaxHp: 100,
+        rageCountUsed: 2,
+        turnsSinceLastRage: 5,
+      }),
+    ).toBe(false);
+
+    expect(getBossRageTimeLimitSec("N5", 20, "mcq")).toBe(20);
+    expect(getBossRageTimeLimitSec("N1", 120, "sentence_builder")).toBe(35);
+
+    expect(calculateBossRagePlayerDamage(20, 0.5)).toEqual({
+      damage: 40,
+      isCritical: false,
+    });
+    expect(calculateBossRagePlayerDamage(20, 0.75)).toEqual({
+      damage: 50,
+      isCritical: true,
+    });
+    expect(calculateBossRagePlayerHeal(60, 100)).toEqual({
+      healedAmount: 25,
+      nextHp: 85,
+    });
+    expect(calculateBossRagePlayerHeal(90, 100)).toEqual({
+      healedAmount: 10,
+      nextHp: 100,
+    });
+
+    const fail = calculateBossRageFailure({
+      monsterAtk: 40,
+      bossCurrentHp: 100,
+      bossMaxHp: 200,
+      playerDef: 10,
+      playerMaxHp: 100,
+    });
+    expect(fail.bossHealedAmount).toBe(30);
+    expect(fail.bossHpAfter).toBe(130);
+    expect(fail.damageTaken).toBeLessThanOrEqual(40);
+
+    const cappedFail = calculateBossRageFailure({
+      monsterAtk: 200,
+      bossCurrentHp: 145,
+      bossMaxHp: 200,
+      playerDef: 0,
+      playerMaxHp: 100,
+    });
+    expect(cappedFail.bossHpAfter).toBe(150);
+    expect(cappedFail.damageTaken).toBe(40);
   });
 });
 

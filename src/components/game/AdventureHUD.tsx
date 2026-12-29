@@ -14,16 +14,27 @@ import {
 } from "lucide-react";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
+import type { StudyMode } from "@/db/schema";
 import { JLPT_ZONE_META } from "@/lib/assets";
 import { isBossCheckpointSegment } from "@/lib/combat";
+import { STUDY_MODE_OPTIONS } from "@/lib/study-modes";
 import { useGameStore } from "@/stores/useGameStore";
 
 interface AdventureHUDProps {
+  studyMode: StudyMode;
+  updatingStudyMode?: boolean;
+  onChangeStudyMode: (mode: StudyMode) => void;
   onOpenSave: () => void;
   onTogglePause: () => void;
 }
 
-export function AdventureHUD({ onOpenSave, onTogglePause }: AdventureHUDProps) {
+export function AdventureHUD({
+  studyMode,
+  updatingStudyMode = false,
+  onChangeStudyMode,
+  onOpenSave,
+  onTogglePause,
+}: AdventureHUDProps) {
   const jlptLevel = useGameStore((s) => s.jlptLevel);
   const gender = useGameStore((s) => s.gender);
   const characterName = useGameStore((s) => s.characterName);
@@ -147,6 +158,22 @@ export function AdventureHUD({ onOpenSave, onTogglePause }: AdventureHUDProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Mode pengerjaan soal petualangan"
+              disabled={updatingStudyMode}
+              value={studyMode}
+              onChange={(event) =>
+                onChangeStudyMode(event.target.value as StudyMode)
+              }
+              className="min-h-[40px] rounded-xl border border-slate-700/80 bg-night-950 px-3 py-2 text-xs font-semibold text-slate-200 transition focus:border-gold-400/70 focus:outline-none disabled:opacity-50"
+            >
+              {STUDY_MODE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.shortLabel}
+                </option>
+              ))}
+            </select>
+
             <AudioToggle compact />
 
             <button

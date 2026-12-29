@@ -1,12 +1,24 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import type { SaveSlotDTO } from "@/components/game/SaveLoadModal";
-import { adventureLogs, db, learningHistory, questions, saveSlots } from "@/db";
+import {
+  adventureLogs,
+  db,
+  learningHistory,
+  lessons,
+  questions,
+  saveSlots,
+  srsCards,
+} from "@/db";
 import type {
   AdventureOutcome,
   JlptLevel,
+  LessonJlptLevel,
   QuestionCategory,
   QuestionDifficulty,
+  SrsCardState,
+  StudyMode,
 } from "@/db/schema";
+import { classifyFsrsGrimoireGroup } from "./fsrs";
 import { classifyGrimoireStatus, type GrimoireGroup } from "./srs";
 
 export interface AdventureLogDTO {
@@ -24,10 +36,12 @@ export interface AdventureLogDTO {
 
 export interface GrimoireItemDTO {
   id: string;
+  cardKey: string;
   questionId: string;
-  jlptLevel: JlptLevel;
+  jlptLevel: LessonJlptLevel;
   category: QuestionCategory;
   difficulty: QuestionDifficulty;
+  direction: StudyMode;
   prompt: string;
   subPrompt: string | null;
   correctAnswerText: string;
@@ -36,6 +50,11 @@ export interface GrimoireItemDTO {
   correctCount: number;
   wrongCount: number;
   masteryScore: number;
+  srsState?: SrsCardState;
+  lastRating?: number;
+  stability?: number;
+  reps?: number;
+  lapses?: number;
   nextReviewAt: number;
   lastAnsweredAt: number;
   group: GrimoireGroup;
@@ -69,10 +88,25 @@ function extractOptionText(optionsJson: string, index: number): string {
   }
 }
 
+function extractSentenceAnswer(optionsJson: string): string {
+  try {
+    const parsed: unknown = JSON.parse(optionsJson);
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((item) => typeof item === "string")
+    ) {
+      return parsed.join(" ");
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 export async function getHistorySummaryForCharacter(
   characterId: string,
 ): Promise<HistorySummaryResult> {
-  const [logRows, slotRows, historyRows] = await Promise.all([
+  const [logRows, slotRows, srsRows, historyRows] = await Promise.all([
     db
       .select({
         id: adventureLogs.id,
@@ -107,6 +141,28 @@ export async function getHistorySummaryForCharacter(
       .limit(10),
     db
       .select({
+        id: srsCards.id,
+        cardKey: srsCards.cardKey,
+        sourceType: srsCards.sourceType,
+        sourceId: srsCards.sourceId,
+        direction: srsCards.direction,
+        jlptLevel: srsCards.jlptLevel,
+        srsState: srsCards.srsState,
+        stability: srsCards.stability,
+        reps: srsCards.reps,
+        lapses: srsCards.lapses,
+        lastRating: srsCards.lastRating,
+        correctCount: srsCards.correctCount,
+        wrongCount: srsCards.wrongCount,
+        nextReviewAt: srsCards.nextReviewAt,
+        lastAnsweredAt: srsCards.lastAnsweredAt,
+      })
+      .from(srsCards)
+      .where(eq(srsCards.characterId, characterId))
+      .orderBy(asc(srsCards.nextReviewAt))
+      .limit(200),
+    db
+      .select({
         id: learningHistory.id,
         questionId: learningHistory.questionId,
         correctCount: learningHistory.correctCount,
@@ -117,6 +173,7 @@ export async function getHistorySummaryForCharacter(
         jlptLevel: questions.jlptLevel,
         category: questions.category,
         difficulty: questions.difficulty,
+        questionFormat: questions.questionFormat,
         prompt: questions.prompt,
         subPrompt: questions.subPrompt,
         optionsJson: questions.optionsJson,
@@ -135,6 +192,57 @@ export async function getHistorySummaryForCharacter(
       .limit(100),
   ]);
 
+  const srsLessonIds = [
+    ...new Set(
+      srsRows.filter((r) => r.sourceType === "lesson").map((r) => r.sourceId),
+    ),
+  ];
+  const srsQuestionIds = [
+    ...new Set(
+      srsRows.filter((r) => r.sourceType === "question").map((r) => r.sourceId),
+    ),
+  ];
+
+  const [lessonLookupRows, questionLookupRows] = await Promise.all([
+    srsLessonIds.length > 0
+      ? db
+          .select({
+            id: lessons.id,
+            category: lessons.category,
+            jlptLevel: lessons.jlptLevel,
+            symbol: lessons.symbol,
+            reading: lessons.reading,
+            meaning: lessons.meaning,
+            mnemonicTrick: lessons.mnemonicTrick,
+          })
+          .from(lessons)
+          .where(inArray(lessons.id, srsLessonIds))
+          .limit(200)
+      : Promise.resolve([]),
+    srsQuestionIds.length > 0
+      ? db
+          .select({
+            id: questions.id,
+            jlptLevel: questions.jlptLevel,
+            category: questions.category,
+            difficulty: questions.difficulty,
+            questionFormat: questions.questionFormat,
+            prompt: questions.prompt,
+            subPrompt: questions.subPrompt,
+            optionsJson: questions.optionsJson,
+            correctIndex: questions.correctIndex,
+            explanation: questions.explanation,
+            lessonId: questions.lessonId,
+          })
+          .from(questions)
+          .where(inArray(questions.id, srsQuestionIds))
+          .limit(200)
+      : Promise.resolve([]),
+  ]);
+
+  const lessonMap = new Map(lessonLookupRows.map((l) => [l.id, l]));
+  const questionMap = new Map(questionLookupRows.map((q) => [q.id, q]));
+
   const formattedLogs: AdventureLogDTO[] = logRows.map((log) => {
     const totalAnswered = log.questionsCorrect + log.questionsWrong;
     const accuracyPercent =
@@ -147,29 +255,122 @@ export async function getHistorySummaryForCharacter(
     };
   });
 
-  let weakCount = 0;
-  let learningCount = 0;
-  let masteredCount = 0;
+  const seenCardKeys = new Set<string>();
+  const grimoire: GrimoireItemDTO[] = [];
 
-  const grimoire: GrimoireItemDTO[] = historyRows.map((row) => {
+  for (const row of srsRows) {
+    seenCardKeys.add(row.cardKey);
+    const group = classifyFsrsGrimoireGroup({
+      srsState: row.srsState,
+      stability: row.stability,
+      lastRating: row.lastRating,
+      lapses: row.lapses,
+      correctCount: row.correctCount,
+      wrongCount: row.wrongCount,
+    });
+    const derivedMastery =
+      row.srsState === "review"
+        ? Math.min(5, Math.max(3, Math.round(row.stability / 2)))
+        : row.lastRating === 1
+          ? 0
+          : Math.min(3, Math.max(1, row.lastRating));
+
+    if (row.sourceType === "lesson") {
+      const lesson = lessonMap.get(row.sourceId);
+      if (!lesson) continue;
+      const isMeaningDir =
+        row.direction === "jp_to_meaning" || row.direction === "meaning_to_jp";
+      const prompt = isMeaningDir
+        ? `Latihan arti ${lesson.category === "kanji" ? "Kanji" : "Kana"} ${lesson.jlptLevel}`
+        : `Latihan bacaan ${lesson.category} ${lesson.jlptLevel}`;
+      const answer = isMeaningDir
+        ? `${lesson.symbol} = ${lesson.meaning}`
+        : `${lesson.symbol} (${lesson.reading})`;
+
+      grimoire.push({
+        id: row.id,
+        cardKey: row.cardKey,
+        questionId: row.sourceId,
+        jlptLevel: lesson.jlptLevel,
+        category: lesson.category,
+        difficulty: "normal",
+        direction: row.direction,
+        prompt,
+        subPrompt: lesson.symbol,
+        correctAnswerText: answer,
+        explanation: `${lesson.meaning}. Trik: ${lesson.mnemonicTrick}`,
+        lessonId: lesson.id,
+        correctCount: row.correctCount,
+        wrongCount: row.wrongCount,
+        masteryScore: derivedMastery,
+        srsState: row.srsState,
+        lastRating: row.lastRating,
+        stability: row.stability,
+        reps: row.reps,
+        lapses: row.lapses,
+        nextReviewAt: row.nextReviewAt,
+        lastAnsweredAt: row.lastAnsweredAt,
+        group,
+      });
+    } else {
+      const q = questionMap.get(row.sourceId);
+      if (!q) continue;
+      const answer =
+        q.questionFormat === "sentence_builder"
+          ? extractSentenceAnswer(q.optionsJson)
+          : extractOptionText(q.optionsJson, q.correctIndex);
+
+      grimoire.push({
+        id: row.id,
+        cardKey: row.cardKey,
+        questionId: q.id,
+        jlptLevel: q.jlptLevel,
+        category: q.category,
+        difficulty: q.difficulty,
+        direction: row.direction,
+        prompt: q.prompt,
+        subPrompt: q.subPrompt,
+        correctAnswerText: answer,
+        explanation: q.explanation,
+        lessonId: q.lessonId,
+        correctCount: row.correctCount,
+        wrongCount: row.wrongCount,
+        masteryScore: derivedMastery,
+        srsState: row.srsState,
+        lastRating: row.lastRating,
+        stability: row.stability,
+        reps: row.reps,
+        lapses: row.lapses,
+        nextReviewAt: row.nextReviewAt,
+        lastAnsweredAt: row.lastAnsweredAt,
+        group,
+      });
+    }
+  }
+
+  for (const row of historyRows) {
+    const legacyKey = `q:${row.questionId}`;
+    if (seenCardKeys.has(legacyKey)) continue;
+    seenCardKeys.add(legacyKey);
     const group = classifyGrimoireStatus({
       correctCount: row.correctCount,
       wrongCount: row.wrongCount,
       masteryScore: row.masteryScore,
     });
-    if (group === "weak") weakCount += 1;
-    else if (group === "mastered") masteredCount += 1;
-    else learningCount += 1;
-
-    return {
+    grimoire.push({
       id: row.id,
+      cardKey: legacyKey,
       questionId: row.questionId,
       jlptLevel: row.jlptLevel,
       category: row.category,
       difficulty: row.difficulty,
+      direction: "mixed",
       prompt: row.prompt,
       subPrompt: row.subPrompt,
-      correctAnswerText: extractOptionText(row.optionsJson, row.correctIndex),
+      correctAnswerText:
+        row.questionFormat === "sentence_builder"
+          ? extractSentenceAnswer(row.optionsJson)
+          : extractOptionText(row.optionsJson, row.correctIndex),
       explanation: row.explanation,
       lessonId: row.lessonId,
       correctCount: row.correctCount,
@@ -178,8 +379,17 @@ export async function getHistorySummaryForCharacter(
       nextReviewAt: row.nextReviewAt,
       lastAnsweredAt: row.lastAnsweredAt,
       group,
-    };
-  });
+    });
+  }
+
+  let weakCount = 0;
+  let learningCount = 0;
+  let masteredCount = 0;
+  for (const item of grimoire) {
+    if (item.group === "weak") weakCount += 1;
+    else if (item.group === "mastered") masteredCount += 1;
+    else learningCount += 1;
+  }
 
   return {
     adventureLogs: formattedLogs,

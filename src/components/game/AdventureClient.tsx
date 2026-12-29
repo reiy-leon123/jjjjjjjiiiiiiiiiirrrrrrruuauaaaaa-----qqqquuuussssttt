@@ -2,7 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Character, JlptLevel, StageProgress } from "@/db/schema";
+import type {
+  Character,
+  JlptLevel,
+  StageProgress,
+  StudyMode,
+} from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import type { EquippedBonuses, OwnedConsumableDTO } from "@/lib/shop-service";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
@@ -10,7 +15,11 @@ import { type ActiveQuestion, useGameStore } from "@/stores/useGameStore";
 import { AdventureHUD } from "./AdventureHUD";
 import { CheckpointModal } from "./CheckpointModal";
 import { GameOverModal } from "./GameOverModal";
-import { type QuizAnswerFeedback, QuizModal } from "./QuizModal";
+import {
+  type QuizAnswerFeedback,
+  QuizModal,
+  type SrsFeedbackPayload,
+} from "./QuizModal";
 import { SaveLoadModal } from "./SaveLoadModal";
 import { ShortcutGateModal } from "./ShortcutGateModal";
 import { StageClearModal } from "./StageClearModal";
@@ -55,6 +64,7 @@ export function AdventureClient({
 
   const phase = useGameStore((s) => s.phase);
   const isPaused = useGameStore((s) => s.isPaused);
+  const studyMode = useGameStore((s) => s.studyMode);
   const currentStage = useGameStore((s) => s.currentStage);
   const currentCheckpoint = useGameStore((s) => s.currentCheckpoint);
   const startedFromCheckpoint = useGameStore((s) => s.startedFromCheckpoint);
@@ -73,7 +83,15 @@ export function AdventureClient({
   const initSession = useGameStore((s) => s.initSession);
   const setPhase = useGameStore((s) => s.setPhase);
   const setPaused = useGameStore((s) => s.setPaused);
+  const setStudyMode = useGameStore((s) => s.setStudyMode);
   const setActiveQuestion = useGameStore((s) => s.setActiveQuestion);
+  const setBossRageActive = useGameStore((s) => s.setBossRageActive);
+  const recordBossRageTriggered = useGameStore(
+    (s) => s.recordBossRageTriggered,
+  );
+  const incrementBossTurnsSinceRage = useGameStore(
+    (s) => s.incrementBossTurnsSinceRage,
+  );
   const triggerVisualCue = useGameStore((s) => s.triggerVisualCue);
   const recordQuestionSeen = useGameStore((s) => s.recordQuestionSeen);
   const applyAnswerOutcome = useGameStore((s) => s.applyAnswerOutcome);
@@ -92,6 +110,8 @@ export function AdventureClient({
   const [fetchingQuestion, setFetchingQuestion] = useState(false);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
   const [usingItem, setUsingItem] = useState(false);
+  const [updatingStudyMode, setUpdatingStudyMode] = useState(false);
+  const [overridingSrs, setOverridingSrs] = useState(false);
   const [quizFeedback, setQuizFeedback] = useState<QuizAnswerFeedback | null>(
     null,
   );
@@ -113,6 +133,7 @@ export function AdventureClient({
       jlptLevel,
       gender: character.gender,
       characterName: character.name,
+      studyMode: character.preferredStudyMode,
       currentStage: initialStage.currentStage,
       currentCheckpoint: initialStage.lastCheckpoint,
       highestCheckpoint: initialStage.highestCheckpoint,
@@ -133,6 +154,7 @@ export function AdventureClient({
     jlptLevel,
     character.gender,
     character.name,
+    character.preferredStudyMode,
     character.maxHp,
     character.atk,
     character.def,
@@ -164,6 +186,7 @@ export function AdventureClient({
       }
       audioTimersRef.current = [];
       audioEngine.stopAmbience();
+      audioEngine.setBgmRate(1.0);
       audioEngine.stopSfx("time_warning");
     };
   }, []);
@@ -221,11 +244,22 @@ export function AdventureClient({
       setQuizFeedback(null);
 
       try {
-        const exclude = useGameStore
-          .getState()
-          .sessionStats.recentQuestionIds.join(",");
-        const params = new URLSearchParams({ jlptLevel, difficulty });
+        const state = useGameStore.getState();
+        const exclude = state.sessionStats.recentCardKeys.join(",");
+        const excludeLessons = state.sessionStats.recentLessonIds.join(",");
+        const params = new URLSearchParams({
+          jlptLevel,
+          difficulty,
+          studyMode: state.studyMode,
+        });
         if (exclude) params.set("exclude", exclude);
+        if (excludeLessons) params.set("excludeLessons", excludeLessons);
+        if (difficulty === "boss" && state.currentMonster?.isBoss) {
+          params.set("monsterHp", String(state.currentMonster.hp));
+          params.set("monsterMaxHp", String(state.currentMonster.maxHp));
+          params.set("rageCountUsed", String(state.bossRageCountUsed));
+          params.set("turnsSinceLastRage", String(state.turnsSinceLastRage));
+        }
 
         const res = await fetch(`/api/adventure/question?${params.toString()}`);
         const json = (await res.json()) as {
@@ -243,7 +277,19 @@ export function AdventureClient({
           ...json.question,
           challengeToken: json.challengeToken,
         };
-        recordQuestionSeen(q.id);
+        if (q.isBossRage || q.difficulty === "boss_rage") {
+          recordBossRageTriggered();
+          audioEngine.playSfx("boss_intro");
+          audioEngine.setBgmRate(1.12);
+          triggerVisualCue({
+            kind: "boss_rage_start",
+            label: "暴走モード! BOSS RAGE!",
+          });
+        } else {
+          setBossRageActive(false);
+          audioEngine.setBgmRate(1.0);
+        }
+        recordQuestionSeen(q.id, q.cardKey, q.lessonId);
         setActiveQuestion(q);
         setPhase("COMBAT_TURN");
       } catch {
@@ -252,7 +298,15 @@ export function AdventureClient({
         setFetchingQuestion(false);
       }
     },
-    [jlptLevel, recordQuestionSeen, setActiveQuestion, setPhase],
+    [
+      jlptLevel,
+      recordQuestionSeen,
+      setActiveQuestion,
+      setPhase,
+      recordBossRageTriggered,
+      setBossRageActive,
+      triggerVisualCue,
+    ],
   );
 
   // Saat memasuki ENCOUNTER, tunggu animasi monster masuk sejenak lalu ambil soal
@@ -325,8 +379,52 @@ export function AdventureClient({
     }
   }, [phase, jlptLevel, startedFromCheckpoint, applyCheckpointReached]);
 
+  async function handleChangeStudyMode(nextMode: StudyMode) {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setUpdatingStudyMode(true);
+    try {
+      const res = await fetch("/api/character", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferredStudyMode: nextMode }),
+      });
+      if (res.ok) {
+        setStudyMode(nextMode);
+      }
+    } finally {
+      isSubmittingRef.current = false;
+      setUpdatingStudyMode(false);
+    }
+  }
+
+  async function handleSrsOverride(cardKey: string, rating: 1 | 2) {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setOverridingSrs(true);
+    try {
+      const res = await fetch("/api/adventure/srs-override", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardKey, rating }),
+      });
+      const json = (await res.json()) as {
+        srsFeedback?: SrsFeedbackPayload;
+      };
+      if (res.ok && json.srsFeedback) {
+        setQuizFeedback((prev) =>
+          prev ? { ...prev, srsFeedback: json.srsFeedback } : prev,
+        );
+      }
+    } finally {
+      isSubmittingRef.current = false;
+      setOverridingSrs(false);
+    }
+  }
+
   async function handleSubmitAnswer(payload: {
     selectedIndex: number | null;
+    selectedTokens?: string[];
     isTimeout: boolean;
     elapsedMs: number;
   }) {
@@ -345,10 +443,12 @@ export function AdventureClient({
           jlptLevel,
           difficulty: activeQuestion.difficulty,
           selectedIndex: payload.selectedIndex,
+          selectedTokens: payload.selectedTokens,
           isTimeout: payload.isTimeout,
           elapsedMs: payload.elapsedMs,
           encounterIndex,
           monsterRemainingHp: currentMonster?.hp,
+          usedAssistItem: usedTimeScrollThisTurn || usedFuriganaThisTurn,
           challengeToken: activeQuestion.challengeToken,
         }),
       });
@@ -356,6 +456,8 @@ export function AdventureClient({
         isCorrect: boolean;
         isTimeout: boolean;
         correctIndex: number;
+        correctAnswerText?: string;
+        expectedTokens?: string[];
         explanation: string;
         damageDealt: number;
         damageTaken: number;
@@ -364,10 +466,15 @@ export function AdventureClient({
         coinsGained: number;
         monsterDefeated: boolean;
         isBossDefeated: boolean;
+        isBossRage?: boolean;
+        rageBroken?: boolean;
+        playerHealedAmount?: number;
+        bossHealedAmount?: number;
         monsterHpAfter: number;
         leveledUp: boolean;
         levelsGained: number;
         isGameOver: boolean;
+        srsFeedback?: SrsFeedbackPayload;
         updatedCharacter: {
           level: number;
           exp: number;
@@ -385,12 +492,36 @@ export function AdventureClient({
         return;
       }
 
+      if (json.isBossRage) {
+        setBossRageActive(false);
+        audioEngine.setBgmRate(1.0);
+      } else if (currentMonster?.isBoss) {
+        incrementBossTurnsSinceRage();
+      }
+
       if (json.isCorrect) {
         if (shortcutMode) {
           audioEngine.playSfx("correct");
           audioEngine.playSfx("jump");
           audioEngine.playCharacterVoice(character.gender, "attack");
           triggerVisualCue({ kind: "player_jump", label: "LOMPAT +35%!" });
+        } else if (json.rageBroken) {
+          audioEngine.playSfx("crit");
+          audioEngine.playSfx("heal");
+          audioEngine.playCharacterVoice(character.gender, "crit");
+          triggerVisualCue({
+            kind: "rage_break",
+            value: json.damageDealt,
+            label: `RAGE BREAK -${json.damageDealt}!`,
+          });
+          if ((json.playerHealedAmount ?? 0) > 0) {
+            scheduleAudio(() => {
+              triggerVisualCue({
+                kind: "heal",
+                value: json.playerHealedAmount ?? 0,
+              });
+            }, 220);
+          }
         } else {
           audioEngine.playSfx(json.isCritical ? "crit" : "attack");
           audioEngine.playCharacterVoice(
@@ -401,27 +532,29 @@ export function AdventureClient({
             kind: json.isCritical ? "player_crit" : "player_attack",
             value: json.damageDealt,
           });
-          if (json.isBossDefeated) {
-            scheduleAudio(() => {
-              audioEngine.playSfx("stage_clear");
-              audioEngine.playCharacterVoice(character.gender, "victory");
-              if ((json.coinsGained ?? 0) > 0) {
-                audioEngine.playSfx("coin");
-              }
-              triggerVisualCue({ kind: "boss_defeat", label: "BOSS KALAH!" });
-            }, 320);
-          } else if (json.monsterDefeated) {
-            scheduleAudio(() => {
-              audioEngine.playSfx("victory");
-              audioEngine.playSfx("sheath");
-              audioEngine.playCharacterVoice(character.gender, "victory");
-              if ((json.coinsGained ?? 0) > 0) {
-                audioEngine.playSfx("coin");
-              }
-              triggerVisualCue({ kind: "monster_defeat", label: "KALAH!" });
-            }, 280);
-          }
         }
+
+        if (!shortcutMode && json.isBossDefeated) {
+          scheduleAudio(() => {
+            audioEngine.playSfx("stage_clear");
+            audioEngine.playCharacterVoice(character.gender, "victory");
+            if ((json.coinsGained ?? 0) > 0) {
+              audioEngine.playSfx("coin");
+            }
+            triggerVisualCue({ kind: "boss_defeat", label: "BOSS KALAH!" });
+          }, 320);
+        } else if (!shortcutMode && json.monsterDefeated) {
+          scheduleAudio(() => {
+            audioEngine.playSfx("victory");
+            audioEngine.playSfx("sheath");
+            audioEngine.playCharacterVoice(character.gender, "victory");
+            if ((json.coinsGained ?? 0) > 0) {
+              audioEngine.playSfx("coin");
+            }
+            triggerVisualCue({ kind: "monster_defeat", label: "KALAH!" });
+          }, 280);
+        }
+
         if (json.leveledUp) {
           scheduleAudio(() => {
             audioEngine.playSfx("levelup");
@@ -441,7 +574,13 @@ export function AdventureClient({
         } else {
           audioEngine.playCharacterVoice(character.gender, "hurt");
         }
-        triggerVisualCue({ kind: "player_hurt", value: json.damageTaken });
+        triggerVisualCue({
+          kind: json.isBossRage ? "boss_siphon" : "player_hurt",
+          value: json.damageTaken,
+          label: json.isBossRage
+            ? `BOSS SIPHON +${json.bossHealedAmount ?? 0} HP`
+            : undefined,
+        });
       }
 
       applyAnswerOutcome({
@@ -458,7 +597,9 @@ export function AdventureClient({
               prompt: activeQuestion.prompt,
               subPrompt: activeQuestion.subPrompt,
               correctAnswerText:
-                activeQuestion.options[json.correctIndex] ?? "-",
+                json.correctAnswerText ??
+                activeQuestion.options[json.correctIndex] ??
+                "-",
               explanation: json.explanation,
             },
       });
@@ -467,6 +608,8 @@ export function AdventureClient({
         isCorrect: json.isCorrect,
         isTimeout: json.isTimeout,
         correctIndex: json.correctIndex,
+        correctAnswerText: json.correctAnswerText,
+        expectedTokens: json.expectedTokens,
         explanation: json.explanation,
         damageDealt: json.damageDealt,
         damageTaken: json.damageTaken,
@@ -477,7 +620,12 @@ export function AdventureClient({
         levelsGained: json.levelsGained,
         monsterDefeated: json.monsterDefeated,
         isBossDefeated: Boolean(json.isBossDefeated),
+        isBossRage: json.isBossRage,
+        rageBroken: json.rageBroken,
+        playerHealedAmount: json.playerHealedAmount,
+        bossHealedAmount: json.bossHealedAmount,
         isGameOver: json.isGameOver,
+        srsFeedback: json.srsFeedback,
       });
     } catch {
       setQuizError("Koneksi terputus saat memverifikasi jawaban.");
@@ -683,6 +831,9 @@ export function AdventureClient({
   return (
     <div className="space-y-4">
       <AdventureHUD
+        studyMode={studyMode}
+        updatingStudyMode={updatingStudyMode}
+        onChangeStudyMode={(mode) => void handleChangeStudyMode(mode)}
         onOpenSave={() => setSaveModalOpen(true)}
         onTogglePause={() => setPaused(!isPaused)}
       />
@@ -708,7 +859,9 @@ export function AdventureClient({
           canHeal={playerStats.hp < playerStats.maxHp}
           usedTimeScroll={usedTimeScrollThisTurn}
           usedFurigana={usedFuriganaThisTurn}
+          overridingSrs={overridingSrs}
           onUseConsumable={(itemId) => void handleUseConsumable(itemId)}
+          onSrsOverride={handleSrsOverride}
           onSubmitAnswer={handleSubmitAnswer}
           onContinue={handleContinueAfterFeedback}
         />

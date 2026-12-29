@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Sparkles,
   Sword,
+  Swords,
   Trophy,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -25,12 +26,18 @@ import { useEffect, useRef, useState } from "react";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { Modal } from "@/components/ui/Modal";
-import type { Character, JlptLevel, StageProgress } from "@/db/schema";
+import type {
+  Character,
+  JlptLevel,
+  StageProgress,
+  StudyMode,
+} from "@/db/schema";
 import { CHARACTER_ASSETS, JLPT_ZONE_META } from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
 import { signOut } from "@/lib/auth-client";
 import type { DojoSummary } from "@/lib/character-service";
 import type { EquippedBonuses } from "@/lib/shop-service";
+import { STUDY_MODE_OPTIONS } from "@/lib/study-modes";
 import { expToNextLevel } from "@/lib/validators";
 
 interface HubClientProps {
@@ -67,6 +74,10 @@ export function HubClient({
   const [restartTarget, setRestartTarget] = useState<JlptLevel | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
   const [restartError, setRestartError] = useState<string | null>(null);
+  const [studyMode, setStudyMode] = useState<StudyMode>(
+    character.preferredStudyMode,
+  );
+  const [savingStudyMode, setSavingStudyMode] = useState(false);
 
   const profile = CHARACTER_ASSETS[character.gender];
   const expTarget = expToNextLevel(character.level);
@@ -100,6 +111,25 @@ export function HubClient({
       setLogoutError("Gagal keluar dari sesi. Silakan coba lagi.");
       isSubmittingRef.current = false;
       setIsLoggingOut(false);
+    }
+  }
+
+  async function handleStudyModeChange(nextMode: StudyMode) {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setSavingStudyMode(true);
+    try {
+      const res = await fetch("/api/character", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preferredStudyMode: nextMode }),
+      });
+      if (res.ok) {
+        setStudyMode(nextMode);
+      }
+    } finally {
+      isSubmittingRef.current = false;
+      setSavingStudyMode(false);
     }
   }
 
@@ -315,8 +345,8 @@ export function HubClient({
           </div>
         </motion.section>
 
-        {/* Menu 1 (Dojo), Menu 3 (Riwayat) & Menu 4 (Toko) */}
-        <section className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        {/* Menu Dojo, Practice Arena, Riwayat & Toko */}
+        <section className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
           {/* Menu Dojo */}
           <div className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-6">
             <div>
@@ -358,6 +388,37 @@ export function HubClient({
               className="mt-5 inline-flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
             >
               <span>Masuk ke Dojo Pembelajaran</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          {/* Menu Practice Arena */}
+          <div className="flex flex-col justify-between rounded-3xl border border-sky-500/30 bg-night-900/95 p-6">
+            <div>
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-500/35 bg-sky-500/15">
+                  <Swords className="h-5 w-5 text-sky-300" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-slate-50">
+                    Practice Arena
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Custom deck, 4 level Anki &amp; sparring
+                  </p>
+                </div>
+              </div>
+              <p className="mt-4 text-xs leading-relaxed text-slate-400">
+                Pilih huruf/Kanji spesifik dari BASIC–N1, latih dengan Drill
+                FSRS 4 tombol atau Sparring Boneka Kayu tanpa risiko Game Over.
+              </p>
+            </div>
+
+            <Link
+              href="/practice"
+              className="mt-5 inline-flex items-center justify-between rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-3 text-sm font-semibold text-sky-200 transition hover:bg-sky-500/20"
+            >
+              <span>Buka Practice Arena</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
@@ -468,6 +529,25 @@ export function HubClient({
                 </p>
               </div>
             </div>
+
+            <label className="text-xs font-semibold text-slate-400">
+              Mode Soal:{" "}
+              <select
+                aria-label="Mode pengerjaan soal petualangan"
+                disabled={savingStudyMode}
+                value={studyMode}
+                onChange={(event) =>
+                  void handleStudyModeChange(event.target.value as StudyMode)
+                }
+                className="ml-1 rounded-xl border border-slate-700 bg-night-950 px-3 py-1.5 text-xs font-semibold text-slate-100 focus:border-gold-400/70 focus:outline-none disabled:opacity-50"
+              >
+                {STUDY_MODE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -560,6 +640,14 @@ export function HubClient({
                           : "Mulai Zona"}
                       </span>
                       <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+
+                    <Link
+                      href={`/practice?level=${stage.jlptLevel}`}
+                      className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-[11px] font-semibold text-sky-200 transition hover:border-sky-400/60 hover:bg-sky-500/20"
+                    >
+                      <Swords className="h-3 w-3" />
+                      <span>Latihan Dulu</span>
                     </Link>
 
                     {stage.lastCheckpoint > 0 || stage.currentStage > 1 ? (

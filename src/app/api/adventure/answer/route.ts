@@ -6,12 +6,26 @@ import {
   db,
   learningHistory,
   questions,
+  srsCards,
   stageProgress,
 } from "@/db";
+import type {
+  LessonJlptLevel,
+  QuestionFormat,
+  SrsSourceType,
+  StudyMode,
+} from "@/db/schema";
 import { apiError } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
-import { verifyChallengeToken } from "@/lib/challenge-token";
 import {
+  type SealedAnswerData,
+  unsealAnswerData,
+  verifyChallengeToken,
+} from "@/lib/challenge-token";
+import {
+  calculateBossRageFailure,
+  calculateBossRagePlayerDamage,
+  calculateBossRagePlayerHeal,
   calculateCoinReward,
   calculateExpAndLevelUp,
   calculateMonsterDamage,
@@ -24,9 +38,22 @@ import {
   getQuestionTimeLimitSec,
   isBossCheckpointSegment,
 } from "@/lib/combat";
+import { gradeFromAdventureAnswer, scheduleFsrsCard } from "@/lib/fsrs";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import { buildCardKey } from "@/lib/question-engine";
 import { getEquippedBonuses } from "@/lib/shop-service";
 import { submitAnswerSchema } from "@/lib/validators";
+
+function parseJsonStringArray(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 export async function POST(request: Request) {
   const originErr = assertSameOriginMutation(request);
@@ -54,12 +81,7 @@ export async function POST(request: Request) {
   const data = parsed.data;
   const character = auth.character;
 
-  const [[question], [stage], bonuses] = await Promise.all([
-    db
-      .select()
-      .from(questions)
-      .where(eq(questions.id, data.questionId))
-      .limit(1),
+  const [[stage], bonuses] = await Promise.all([
     db
       .select()
       .from(stageProgress)
@@ -73,15 +95,12 @@ export async function POST(request: Request) {
     getEquippedBonuses(character.id),
   ]);
 
-  if (!question) {
-    return apiError(404, "NOT_FOUND", "Soal tidak ditemukan.");
-  }
   if (!stage) {
     return apiError(404, "NOT_FOUND", "Progres zona JLPT tidak ditemukan.");
   }
 
   if (
-    data.difficulty === "boss" &&
+    (data.difficulty === "boss" || data.difficulty === "boss_rage") &&
     !isBossCheckpointSegment(stage.lastCheckpoint)
   ) {
     return apiError(
@@ -91,18 +110,15 @@ export async function POST(request: Request) {
     );
   }
 
-  const baseTimeLimitMs =
-    getQuestionTimeLimitSec(
-      question.jlptLevel,
-      question.category,
-      data.difficulty,
-    ) * 1000;
-  let effectiveTimeLimitMs = baseTimeLimitMs;
-  let effectiveElapsedMs = data.elapsedMs;
+  let tokenPayload:
+    | (ReturnType<typeof verifyChallengeToken> & { valid: true })
+    | null = null;
+  let sealed: SealedAnswerData | null = null;
+
   if (data.challengeToken) {
     const tokenResult = verifyChallengeToken(data.challengeToken, {
       characterId: character.id,
-      questionId: question.id,
+      questionId: data.questionId,
     });
     if (tokenResult.valid) {
       if (tokenResult.payload.difficulty !== data.difficulty) {
@@ -112,42 +128,140 @@ export async function POST(request: Request) {
           "Tingkat kesulitan soal tidak cocok dengan token.",
         );
       }
-      effectiveTimeLimitMs = Math.max(
-        baseTimeLimitMs,
-        Math.min(baseTimeLimitMs + 30_000, tokenResult.payload.timeLimitMs),
-      );
-      // Beri toleransi latensi 400ms agar jawaban cepat asli tetap dapat Critical Hit
-      effectiveElapsedMs = Math.max(
-        data.elapsedMs,
-        Math.max(0, tokenResult.elapsedMs - 400),
+      tokenPayload = tokenResult;
+      if (tokenResult.payload.sealedAnswer) {
+        sealed = unsealAnswerData(tokenResult.payload.sealedAnswer);
+      }
+    }
+  }
+
+  let questionFormat: QuestionFormat = "mcq";
+  let resolvedCorrectIndex: number | null = null;
+  let expectedTokens: string[] | null = null;
+  let answerText = "";
+  let explanation = "";
+  let sourceType: SrsSourceType = "question";
+  let sourceId = data.questionId;
+  let cardKey = buildCardKey("question", data.questionId, "mixed");
+  let direction: StudyMode = "mixed";
+  let srsJlptLevel: LessonJlptLevel = data.jlptLevel;
+  let baseTimeLimitMs = 10_000;
+
+  if (sealed) {
+    questionFormat = sealed.format;
+    resolvedCorrectIndex =
+      typeof sealed.answerIndex === "number" ? sealed.answerIndex : null;
+    expectedTokens = Array.isArray(sealed.expectedTokens)
+      ? sealed.expectedTokens
+      : null;
+    answerText = sealed.answerText;
+    explanation = sealed.explanation;
+    sourceType = sealed.sourceType;
+    sourceId = sealed.sourceId;
+    cardKey = sealed.cardKey;
+    direction = sealed.direction;
+    srsJlptLevel =
+      data.jlptLevel === "N5" && sealed.sourceId.startsWith("lesson-hira-")
+        ? "BASIC"
+        : data.jlptLevel === "N5" && sealed.sourceId.startsWith("lesson-kata-")
+          ? "BASIC"
+          : data.jlptLevel;
+    baseTimeLimitMs = tokenPayload?.payload.timeLimitMs ?? 10_000;
+  } else {
+    if (data.questionId.startsWith("dyn:")) {
+      return apiError(
+        400,
+        "VALIDATION_ERROR",
+        "Token soal dinamis tidak valid atau sudah kedaluwarsa.",
       );
     }
+
+    const [question] = await db
+      .select()
+      .from(questions)
+      .where(eq(questions.id, data.questionId))
+      .limit(1);
+
+    if (!question) {
+      return apiError(404, "NOT_FOUND", "Soal tidak ditemukan.");
+    }
+
+    const options = parseJsonStringArray(question.optionsJson);
+    questionFormat = question.questionFormat;
+    resolvedCorrectIndex = question.correctIndex;
+    expectedTokens = questionFormat === "sentence_builder" ? options : null;
+    answerText =
+      questionFormat === "sentence_builder"
+        ? options.join(" ")
+        : (options[question.correctIndex] ?? "");
+    explanation = question.explanation;
+    sourceType = "question";
+    sourceId = question.id;
+    cardKey = buildCardKey("question", question.id, "mixed");
+    direction = "mixed";
+    srsJlptLevel = question.jlptLevel;
+    baseTimeLimitMs =
+      getQuestionTimeLimitSec(
+        question.jlptLevel,
+        question.category,
+        data.difficulty,
+        {
+          textLength: (question.subPrompt ?? question.prompt).length,
+          questionFormat: question.questionFormat,
+        },
+      ) * 1000;
+  }
+
+  let effectiveTimeLimitMs = baseTimeLimitMs;
+  let effectiveElapsedMs = data.elapsedMs;
+  if (tokenPayload) {
+    effectiveTimeLimitMs = Math.max(
+      baseTimeLimitMs,
+      Math.min(baseTimeLimitMs + 30_000, tokenPayload.payload.timeLimitMs),
+    );
+    effectiveElapsedMs = Math.max(
+      data.elapsedMs,
+      Math.max(0, tokenPayload.elapsedMs - 400),
+    );
   }
 
   const remainingTimeRatio = clampTimeRatio(
     1 - effectiveElapsedMs / effectiveTimeLimitMs,
   );
 
-  const monster =
-    data.difficulty === "boss"
-      ? getBossForStage(data.jlptLevel, stage.currentStage)
-      : getMonsterForEncounter(
-          data.jlptLevel,
-          stage.currentStage,
-          stage.lastCheckpoint,
-          data.encounterIndex,
-        );
+  const isBossFight =
+    data.difficulty === "boss" || data.difficulty === "boss_rage";
+  const isBossRage = data.difficulty === "boss_rage";
+
+  const monster = isBossFight
+    ? getBossForStage(data.jlptLevel, stage.currentStage)
+    : getMonsterForEncounter(
+        data.jlptLevel,
+        stage.currentStage,
+        stage.lastCheckpoint,
+        data.encounterIndex,
+      );
 
   const isCorrect =
-    !data.isTimeout &&
-    data.selectedIndex !== null &&
-    data.selectedIndex === question.correctIndex;
+    questionFormat === "sentence_builder"
+      ? !data.isTimeout &&
+        Array.isArray(data.selectedTokens) &&
+        expectedTokens !== null &&
+        data.selectedTokens.length === expectedTokens.length &&
+        data.selectedTokens.every((token, idx) => token === expectedTokens[idx])
+      : !data.isTimeout &&
+        data.selectedIndex !== null &&
+        resolvedCorrectIndex !== null &&
+        data.selectedIndex === resolvedCorrectIndex;
 
   let damageDealt = 0;
   let damageTaken = 0;
   let isCritical = false;
   let expGained = 0;
   let monsterDefeated = false;
+  let playerHealedAmount = 0;
+  let bossHealedAmount = 0;
+  let rageBroken = false;
   let monsterHpAfter = Math.min(
     monster.maxHp,
     Math.max(1, data.monsterRemainingHp ?? monster.maxHp),
@@ -164,25 +278,47 @@ export async function POST(request: Request) {
   let nextStageHp = stage.currentHp;
 
   if (isCorrect) {
-    const atkResult = calculatePlayerDamage(
-      character.atk,
-      remainingTimeRatio,
-      bonuses.weaponBonus,
-    );
-    damageDealt = atkResult.damage;
-    isCritical = atkResult.isCritical;
-
-    if (data.difficulty === "shortcut") {
-      monsterHpAfter = 0;
-      monsterDefeated = false;
-      expGained = EXP_REWARDS.shortcut;
-    } else {
+    if (isBossRage) {
+      const rageAtk = calculateBossRagePlayerDamage(
+        character.atk,
+        remainingTimeRatio,
+        bonuses.weaponBonus,
+      );
+      damageDealt = rageAtk.damage;
+      isCritical = rageAtk.isCritical;
+      rageBroken = true;
       monsterHpAfter = Math.max(0, monsterHpAfter - damageDealt);
       monsterDefeated = monsterHpAfter <= 0;
-      const baseExp =
-        data.difficulty === "boss" ? EXP_REWARDS.boss : EXP_REWARDS.normal;
       expGained =
-        baseExp + (monsterDefeated ? EXP_REWARDS.monsterDefeatBonus : 0);
+        EXP_REWARDS.bossRage +
+        (monsterDefeated ? EXP_REWARDS.monsterDefeatBonus : 0);
+
+      const healResult = calculateBossRagePlayerHeal(
+        stage.currentHp,
+        character.maxHp,
+      );
+      playerHealedAmount = healResult.healedAmount;
+      nextStageHp = healResult.nextHp;
+    } else {
+      const atkResult = calculatePlayerDamage(
+        character.atk,
+        remainingTimeRatio,
+        bonuses.weaponBonus,
+      );
+      damageDealt = atkResult.damage;
+      isCritical = atkResult.isCritical;
+
+      if (data.difficulty === "shortcut") {
+        monsterHpAfter = 0;
+        monsterDefeated = false;
+        expGained = EXP_REWARDS.shortcut;
+      } else {
+        monsterHpAfter = Math.max(0, monsterHpAfter - damageDealt);
+        monsterDefeated = monsterHpAfter <= 0;
+        const baseExp = isBossFight ? EXP_REWARDS.boss : EXP_REWARDS.normal;
+        expGained =
+          baseExp + (monsterDefeated ? EXP_REWARDS.monsterDefeatBonus : 0);
+      }
     }
 
     const levelResult = calculateExpAndLevelUp(
@@ -193,7 +329,7 @@ export async function POST(request: Request) {
         atk: character.atk,
         def: character.def,
       },
-      stage.currentHp,
+      nextStageHp,
       expGained,
     );
 
@@ -205,6 +341,20 @@ export async function POST(request: Request) {
     nextStageHp = levelResult.currentHp;
     leveledUp = levelResult.leveledUp;
     levelsGained = levelResult.levelsGained;
+  } else if (isBossRage) {
+    const rageFail = calculateBossRageFailure({
+      monsterAtk: monster.atk,
+      bossCurrentHp: monsterHpAfter,
+      bossMaxHp: monster.maxHp,
+      playerDef: character.def,
+      playerMaxHp: character.maxHp,
+      armorBonus: bonuses.armorBonus,
+    });
+    damageTaken = rageFail.damageTaken;
+    bossHealedAmount = rageFail.bossHealedAmount;
+    monsterHpAfter = rageFail.bossHpAfter;
+    nextStageHp = Math.max(0, stage.currentHp - damageTaken);
+    isGameOver = nextStageHp <= 0;
   } else {
     damageTaken = calculateMonsterDamage(monster.atk, character.def, {
       isShortcutFail: data.difficulty === "shortcut",
@@ -219,10 +369,16 @@ export async function POST(request: Request) {
     isCorrect,
     monsterDefeated,
   );
-  const isBossDefeated = data.difficulty === "boss" && monsterDefeated;
+  const isBossDefeated = isBossFight && monsterDefeated;
   const now = Date.now();
+  const fsrsRating = gradeFromAdventureAnswer({
+    isCorrect,
+    isTimeout: data.isTimeout,
+    remainingTimeRatio,
+    usedAssistItem: data.usedAssistItem,
+  });
 
-  const updatedCharacter = await db.transaction(async (tx) => {
+  const txResult = await db.transaction(async (tx) => {
     const [charRow] = await tx
       .update(characters)
       .set({
@@ -246,55 +402,114 @@ export async function POST(request: Request) {
       })
       .where(eq(stageProgress.id, stage.id));
 
-    const [existingHistory] = await tx
+    const [existingSrs] = await tx
       .select()
-      .from(learningHistory)
+      .from(srsCards)
       .where(
         and(
-          eq(learningHistory.characterId, character.id),
-          eq(learningHistory.questionId, question.id),
+          eq(srsCards.characterId, character.id),
+          eq(srsCards.cardKey, cardKey),
         ),
       )
       .limit(1);
 
-    const srs = calculateSrsNextReview(
-      now,
-      existingHistory?.masteryScore ?? 0,
-      isCorrect,
-    );
+    const scheduled = scheduleFsrsCard(existingSrs ?? null, fsrsRating, now);
 
-    if (existingHistory) {
+    if (existingSrs) {
       await tx
-        .update(learningHistory)
+        .update(srsCards)
         .set({
-          correctCount: existingHistory.correctCount + (isCorrect ? 1 : 0),
-          wrongCount: existingHistory.wrongCount + (isCorrect ? 0 : 1),
-          masteryScore: srs.masteryScore,
-          nextReviewAt: srs.nextReviewAt,
+          srsState: scheduled.srsState,
+          stability: scheduled.stability,
+          difficulty: scheduled.difficulty,
+          elapsedDays: scheduled.elapsedDays,
+          scheduledDays: scheduled.scheduledDays,
+          reps: scheduled.reps,
+          lapses: scheduled.lapses,
+          lastRating: scheduled.lastRating,
+          correctCount: existingSrs.correctCount + (isCorrect ? 1 : 0),
+          wrongCount: existingSrs.wrongCount + (isCorrect ? 0 : 1),
+          nextReviewAt: scheduled.nextReviewAt,
           lastAnsweredAt: now,
         })
-        .where(eq(learningHistory.id, existingHistory.id));
+        .where(eq(srsCards.id, existingSrs.id));
     } else {
-      await tx.insert(learningHistory).values({
-        id: `lh-${randomUUID()}`,
+      await tx.insert(srsCards).values({
+        id: `srs-${randomUUID()}`,
         characterId: character.id,
-        questionId: question.id,
+        cardKey,
+        sourceType,
+        sourceId,
+        direction,
+        jlptLevel: srsJlptLevel,
+        srsState: scheduled.srsState,
+        stability: scheduled.stability,
+        difficulty: scheduled.difficulty,
+        elapsedDays: scheduled.elapsedDays,
+        scheduledDays: scheduled.scheduledDays,
+        reps: scheduled.reps,
+        lapses: scheduled.lapses,
+        lastRating: scheduled.lastRating,
         correctCount: isCorrect ? 1 : 0,
         wrongCount: isCorrect ? 0 : 1,
-        masteryScore: srs.masteryScore,
-        nextReviewAt: srs.nextReviewAt,
+        nextReviewAt: scheduled.nextReviewAt,
         lastAnsweredAt: now,
       });
     }
 
-    return charRow;
+    if (sourceType === "question") {
+      const [existingHistory] = await tx
+        .select()
+        .from(learningHistory)
+        .where(
+          and(
+            eq(learningHistory.characterId, character.id),
+            eq(learningHistory.questionId, sourceId),
+          ),
+        )
+        .limit(1);
+
+      const srs = calculateSrsNextReview(
+        now,
+        existingHistory?.masteryScore ?? 0,
+        isCorrect,
+      );
+
+      if (existingHistory) {
+        await tx
+          .update(learningHistory)
+          .set({
+            correctCount: existingHistory.correctCount + (isCorrect ? 1 : 0),
+            wrongCount: existingHistory.wrongCount + (isCorrect ? 0 : 1),
+            masteryScore: srs.masteryScore,
+            nextReviewAt: srs.nextReviewAt,
+            lastAnsweredAt: now,
+          })
+          .where(eq(learningHistory.id, existingHistory.id));
+      } else {
+        await tx.insert(learningHistory).values({
+          id: `lh-${randomUUID()}`,
+          characterId: character.id,
+          questionId: sourceId,
+          correctCount: isCorrect ? 1 : 0,
+          wrongCount: isCorrect ? 0 : 1,
+          masteryScore: srs.masteryScore,
+          nextReviewAt: srs.nextReviewAt,
+          lastAnsweredAt: now,
+        });
+      }
+    }
+
+    return { charRow, scheduled };
   });
 
   return NextResponse.json({
     isCorrect,
     isTimeout: data.isTimeout,
-    correctIndex: question.correctIndex,
-    explanation: question.explanation,
+    correctIndex: resolvedCorrectIndex ?? 0,
+    correctAnswerText: answerText,
+    expectedTokens: expectedTokens ?? undefined,
+    explanation,
     damageDealt,
     damageTaken,
     isCritical,
@@ -302,11 +517,22 @@ export async function POST(request: Request) {
     coinsGained,
     monsterDefeated,
     isBossDefeated,
+    isBossRage,
+    rageBroken,
+    playerHealedAmount,
+    bossHealedAmount,
     monsterHpAfter,
     leveledUp,
     levelsGained,
     isGameOver,
-    updatedCharacter: updatedCharacter ?? {
+    srsFeedback: {
+      cardKey,
+      rating: fsrsRating,
+      ratingLabel: txResult.scheduled.ratingLabel,
+      nextReviewAt: txResult.scheduled.nextReviewAt,
+      intervalLabel: txResult.scheduled.intervalLabel,
+    },
+    updatedCharacter: txResult.charRow ?? {
       ...character,
       level: nextLevel,
       exp: nextExp,

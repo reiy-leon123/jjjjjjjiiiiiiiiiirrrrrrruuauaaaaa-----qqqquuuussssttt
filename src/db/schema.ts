@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   index,
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -10,16 +11,38 @@ import {
 export const JLPT_LEVELS = ["N5", "N4", "N3", "N2", "N1"] as const;
 export type JlptLevel = (typeof JLPT_LEVELS)[number];
 
+export const STUDY_MODES = [
+  "mixed",
+  "jp_to_romaji",
+  "jp_to_meaning",
+  "romaji_to_jp",
+  "meaning_to_jp",
+  "listening",
+] as const;
+export type StudyMode = (typeof STUDY_MODES)[number];
+
+export const QUESTION_FORMATS = ["mcq", "sentence_builder"] as const;
+export type QuestionFormat = (typeof QUESTION_FORMATS)[number];
+
+export const SRS_CARD_STATES = [
+  "new",
+  "learning",
+  "review",
+  "relearning",
+] as const;
+export type SrsCardState = (typeof SRS_CARD_STATES)[number];
+
 export type CharacterGender = "male" | "female";
 export type LessonCategory = "hiragana" | "katakana" | "kanji";
 export type LessonJlptLevel = "BASIC" | JlptLevel;
 export type LessonStatus = "new" | "learning" | "mastered";
 export type QuestionCategory =
   "hiragana" | "katakana" | "kanji" | "vocab" | "grammar";
-export type QuestionDifficulty = "normal" | "shortcut" | "boss";
+export type QuestionDifficulty = "normal" | "shortcut" | "boss" | "boss_rage";
 export type AdventureOutcome =
   "saved" | "checkpoint" | "game_over" | "stage_clear";
 export type ShopItemType = "weapon" | "armor" | "consumable";
+export type SrsSourceType = "question" | "lesson";
 
 // --- Tabel Autentikasi Better Auth (Drizzle Adapter SQLite) ---
 
@@ -128,6 +151,10 @@ export const characters = sqliteTable(
       .$type<JlptLevel>()
       .notNull()
       .default("N5"),
+    preferredStudyMode: text("preferred_study_mode")
+      .$type<StudyMode>()
+      .notNull()
+      .default("mixed"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -231,6 +258,10 @@ export const questions = sqliteTable(
     jlptLevel: text("jlpt_level").$type<JlptLevel>().notNull(),
     category: text("category").$type<QuestionCategory>().notNull(),
     difficulty: text("difficulty").$type<QuestionDifficulty>().notNull(),
+    questionFormat: text("question_format")
+      .$type<QuestionFormat>()
+      .notNull()
+      .default("mcq"),
     prompt: text("prompt").notNull(),
     subPrompt: text("sub_prompt"),
     optionsJson: text("options_json").notNull(),
@@ -333,7 +364,73 @@ export const characterInventory = sqliteTable(
   ],
 );
 
+export const srsCards = sqliteTable(
+  "srs_cards",
+  {
+    id: text("id").primaryKey(),
+    characterId: text("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    cardKey: text("card_key").notNull(),
+    sourceType: text("source_type").$type<SrsSourceType>().notNull(),
+    sourceId: text("source_id").notNull(),
+    direction: text("direction").$type<StudyMode>().notNull().default("mixed"),
+    jlptLevel: text("jlpt_level").$type<LessonJlptLevel>().notNull(),
+    srsState: text("srs_state").$type<SrsCardState>().notNull().default("new"),
+    stability: real("stability").notNull().default(0),
+    difficulty: real("difficulty").notNull().default(0),
+    elapsedDays: integer("elapsed_days").notNull().default(0),
+    scheduledDays: integer("scheduled_days").notNull().default(0),
+    reps: integer("reps").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    lastRating: integer("last_rating").notNull().default(0),
+    correctCount: integer("correct_count").notNull().default(0),
+    wrongCount: integer("wrong_count").notNull().default(0),
+    nextReviewAt: integer("next_review_at").notNull(),
+    lastAnsweredAt: integer("last_answered_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("srs_cards_char_key_uidx").on(table.characterId, table.cardKey),
+    index("srs_cards_char_review_idx").on(
+      table.characterId,
+      table.nextReviewAt,
+    ),
+    index("srs_cards_char_jlpt_dir_idx").on(
+      table.characterId,
+      table.jlptLevel,
+      table.direction,
+    ),
+  ],
+);
+
+export const practiceDecks = sqliteTable(
+  "practice_decks",
+  {
+    id: text("id").primaryKey(),
+    characterId: text("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    jlptLevelsJson: text("jlpt_levels_json").notNull(),
+    categoriesJson: text("categories_json").notNull(),
+    lessonIdsJson: text("lesson_ids_json").notNull(),
+    studyMode: text("study_mode")
+      .$type<StudyMode>()
+      .notNull()
+      .default("jp_to_romaji"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    index("practice_decks_char_updated_idx").on(
+      table.characterId,
+      table.updatedAt,
+    ),
+  ],
+);
+
 export type Character = typeof characters.$inferSelect;
 export type StageProgress = typeof stageProgress.$inferSelect;
 export type Lesson = typeof lessons.$inferSelect;
 export type Question = typeof questions.$inferSelect;
+export type SrsCard = typeof srsCards.$inferSelect;
+export type PracticeDeck = typeof practiceDecks.$inferSelect;

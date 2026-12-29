@@ -1,7 +1,63 @@
 import { describe, expect, test } from "bun:test";
-import { createChallengeToken, verifyChallengeToken } from "./challenge-token";
+import {
+  createChallengeToken,
+  sealAnswerData,
+  unsealAnswerData,
+  verifyChallengeToken,
+} from "./challenge-token";
 
 const TEST_SECRET = "unit-test-secret-0123456789abcdef";
+
+describe("sealAnswerData & unsealAnswerData", () => {
+  test("mengenkripsi dan membuka payload jawaban mcq dan sentence_builder secara utuh", () => {
+    const mcqSealed = sealAnswerData(
+      {
+        format: "mcq",
+        answerIndex: 2,
+        answerText: "hi / nichi",
+        explanation: "Kanji 日 dibaca hi / nichi.",
+        sourceType: "lesson",
+        sourceId: "lesson-kanji-hi",
+        cardKey: "l:lesson-kanji-hi:jp_to_romaji",
+        direction: "jp_to_romaji",
+        lessonId: "lesson-kanji-hi",
+        furiganaHint: "Arti: Matahari",
+      },
+      TEST_SECRET,
+    );
+    expect(mcqSealed).not.toContain("hi / nichi");
+    const mcqUnsealed = unsealAnswerData(mcqSealed, TEST_SECRET);
+    expect(mcqUnsealed?.answerIndex).toBe(2);
+    expect(mcqUnsealed?.answerText).toBe("hi / nichi");
+    expect(unsealAnswerData(mcqSealed, "wrong-secret")).toBeNull();
+    expect(
+      unsealAnswerData(`${mcqSealed.slice(0, -1)}Z`, TEST_SECRET),
+    ).toBeNull();
+
+    const sbSealed = sealAnswerData(
+      {
+        format: "sentence_builder",
+        expectedTokens: ["わたしは", "毎日", "日本語を", "勉強します。"],
+        answerText: "わたしは 毎日 日本語を 勉強します。",
+        explanation: "Urutan SOV bahasa Jepang.",
+        sourceType: "question",
+        sourceId: "q-n5-rage-05",
+        cardKey: "q:q-n5-rage-05",
+        direction: "mixed",
+        lessonId: null,
+      },
+      TEST_SECRET,
+    );
+    const sbUnsealed = unsealAnswerData(sbSealed, TEST_SECRET);
+    expect(sbUnsealed?.format).toBe("sentence_builder");
+    expect(sbUnsealed?.expectedTokens).toEqual([
+      "わたしは",
+      "毎日",
+      "日本語を",
+      "勉強します。",
+    ]);
+  });
+});
 
 describe("challenge-token", () => {
   test("membuat dan memverifikasi token yang valid", () => {

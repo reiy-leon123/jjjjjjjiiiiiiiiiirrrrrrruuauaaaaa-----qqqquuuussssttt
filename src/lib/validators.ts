@@ -1,12 +1,31 @@
 import { z } from "zod";
-import { JLPT_LEVELS, type JlptLevel } from "@/db/schema";
+import {
+  JLPT_LEVELS,
+  type JlptLevel,
+  QUESTION_FORMATS,
+  STUDY_MODES,
+  type StudyMode,
+} from "@/db/schema";
 import { expToNextLevel } from "./combat";
 
 export { expToNextLevel };
 
 export const jlptLevelSchema = z.enum(JLPT_LEVELS);
 export const characterGenderSchema = z.enum(["male", "female"]);
-export const questionDifficultySchema = z.enum(["normal", "shortcut", "boss"]);
+export const studyModeSchema = z.enum(STUDY_MODES);
+export const questionFormatSchema = z.enum(QUESTION_FORMATS);
+export const questionDifficultySchema = z.enum([
+  "normal",
+  "shortcut",
+  "boss",
+  "boss_rage",
+]);
+export const fsrsRatingSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+]);
 
 export const createCharacterSchema = z
   .object({
@@ -29,21 +48,42 @@ export const questionQuerySchema = z
   .object({
     jlptLevel: jlptLevelSchema,
     difficulty: questionDifficultySchema.default("normal"),
-    excludeIds: z.array(z.string().min(1).max(64)).max(20).optional(),
+    studyMode: studyModeSchema.optional(),
+    excludeIds: z.array(z.string().min(1).max(96)).max(32).optional(),
+    excludeLessonIds: z.array(z.string().min(1).max(64)).max(16).optional(),
+    rageCountUsed: z.number().int().min(0).max(5).optional(),
+    turnsSinceLastRage: z.number().int().min(0).max(50).optional(),
+    monsterHp: z.number().int().min(0).max(2000).optional(),
+    monsterMaxHp: z.number().int().min(1).max(2000).optional(),
   })
   .strict();
 
 export const submitAnswerSchema = z
   .object({
-    questionId: z.string().min(1).max(64),
+    questionId: z.string().min(1).max(96),
     jlptLevel: jlptLevelSchema,
     difficulty: questionDifficultySchema,
     selectedIndex: z.number().int().min(0).max(3).nullable(),
+    selectedTokens: z.array(z.string().min(1).max(64)).max(8).optional(),
     isTimeout: z.boolean().default(false),
     elapsedMs: z.number().int().min(0).max(120_000),
     encounterIndex: z.number().int().min(0).max(5).default(0),
-    monsterRemainingHp: z.number().int().min(0).max(1000).optional(),
-    challengeToken: z.string().min(10).max(1024).optional(),
+    monsterRemainingHp: z.number().int().min(0).max(2000).optional(),
+    usedAssistItem: z.boolean().default(false),
+    challengeToken: z.string().min(10).max(2400).optional(),
+  })
+  .strict();
+
+export const updateCharacterPreferencesSchema = z
+  .object({
+    preferredStudyMode: studyModeSchema,
+  })
+  .strict();
+
+export const srsOverrideSchema = z
+  .object({
+    cardKey: z.string().min(2).max(128),
+    rating: z.union([z.literal(1), z.literal(2)]),
   })
   .strict();
 
@@ -174,8 +214,52 @@ export const useConsumableSchema = z
   .object({
     itemId: z.string().min(1).max(64),
     jlptLevel: jlptLevelSchema,
-    questionId: z.string().min(1).max(64).optional(),
-    challengeToken: z.string().min(10).max(1024).optional(),
+    questionId: z.string().min(1).max(96).optional(),
+    challengeToken: z.string().min(10).max(2400).optional(),
+  })
+  .strict();
+
+export const savePracticeDeckSchema = z
+  .object({
+    id: z.string().min(1).max(64).optional(),
+    name: z
+      .string()
+      .trim()
+      .min(2, "Nama deck minimal 2 karakter.")
+      .max(40, "Nama deck maksimal 40 karakter."),
+    jlptLevels: z.array(lessonJlptLevelSchema).min(1).max(6),
+    categories: z.array(lessonCategorySchema).min(1).max(3),
+    lessonIds: z.array(z.string().min(1).max(64)).max(400),
+    studyMode: studyModeSchema,
+  })
+  .strict();
+
+export const deletePracticeDeckSchema = z
+  .object({
+    deckId: z.string().min(1).max(64),
+  })
+  .strict();
+
+export const practiceSessionSchema = z
+  .object({
+    jlptLevels: z.array(lessonJlptLevelSchema).min(1).max(6),
+    categories: z.array(lessonCategorySchema).min(1).max(3),
+    lessonIds: z.array(z.string().min(1).max(64)).max(400).optional(),
+    studyMode: studyModeSchema.default("jp_to_romaji"),
+    focus: z.enum(["smart", "unmastered", "leech", "all"]).default("smart"),
+    count: z.number().int().min(1).max(30).default(10),
+  })
+  .strict();
+
+export const practiceRateSchema = z
+  .object({
+    cardKey: z.string().min(2).max(128),
+    lessonId: z.string().min(1).max(64),
+    jlptLevel: lessonJlptLevelSchema,
+    direction: studyModeSchema,
+    isCorrect: z.boolean(),
+    rating: fsrsRatingSchema,
+    syncToSrs: z.boolean().default(true),
   })
   .strict();
 
@@ -187,6 +271,7 @@ export const INITIAL_CHARACTER_STATS = {
   def: 5,
   coins: 0,
   lastPlayedJlpt: "N5" as JlptLevel,
+  preferredStudyMode: "mixed" as StudyMode,
 } as const;
 
 export function parseJlptLevelParam(raw: string): JlptLevel | null {

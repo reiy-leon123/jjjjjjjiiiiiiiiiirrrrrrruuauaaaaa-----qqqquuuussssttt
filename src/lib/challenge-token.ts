@@ -1,5 +1,32 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import type { JlptLevel, QuestionDifficulty } from "@/db/schema";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
+import type {
+  JlptLevel,
+  QuestionDifficulty,
+  QuestionFormat,
+  SrsSourceType,
+  StudyMode,
+} from "@/db/schema";
+
+export interface SealedAnswerData {
+  format: QuestionFormat;
+  answerIndex?: number;
+  expectedTokens?: string[];
+  answerText: string;
+  explanation: string;
+  sourceType: SrsSourceType;
+  sourceId: string;
+  cardKey: string;
+  direction: StudyMode;
+  lessonId: string | null;
+  furiganaHint?: string;
+}
 
 export interface ChallengeTokenPayload {
   characterId: string;
@@ -8,15 +35,70 @@ export interface ChallengeTokenPayload {
   difficulty: QuestionDifficulty;
   issuedAt: number;
   timeLimitMs: number;
+  sealedAnswer?: string;
 }
 
-const TOKEN_GRACE_MS = 30_000;
+const TOKEN_GRACE_MS = 35_000;
 const DEV_FALLBACK_SECRET = "aruji-quest-dev-fallback-secret-change-in-env";
 
 function resolveSecret(secretOverride?: string): string {
   return (
     secretOverride ?? process.env.BETTER_AUTH_SECRET ?? DEV_FALLBACK_SECRET
   );
+}
+
+function deriveAesKey(secret: string): Buffer {
+  return createHash("sha256").update(`aruji-quest-aes-v1:${secret}`).digest();
+}
+
+export function sealAnswerData(
+  data: SealedAnswerData,
+  secretOverride?: string,
+): string {
+  const key = deriveAesKey(resolveSecret(secretOverride));
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const plaintext = Buffer.from(JSON.stringify(data), "utf8");
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, encrypted]).toString("base64url");
+}
+
+export function unsealAnswerData(
+  sealed: string,
+  secretOverride?: string,
+): SealedAnswerData | null {
+  try {
+    const raw = Buffer.from(sealed, "base64url");
+    if (raw.length < 29) return null;
+    const iv = raw.subarray(0, 12);
+    const tag = raw.subarray(12, 28);
+    const ciphertext = raw.subarray(28);
+    const key = deriveAesKey(resolveSecret(secretOverride));
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final(),
+    ]);
+    const parsed = JSON.parse(
+      decrypted.toString("utf8"),
+    ) as Partial<SealedAnswerData>;
+    if (
+      (parsed.format !== "mcq" && parsed.format !== "sentence_builder") ||
+      typeof parsed.answerText !== "string" ||
+      typeof parsed.explanation !== "string" ||
+      (parsed.sourceType !== "question" && parsed.sourceType !== "lesson") ||
+      typeof parsed.sourceId !== "string" ||
+      typeof parsed.cardKey !== "string" ||
+      typeof parsed.direction !== "string"
+    ) {
+      return null;
+    }
+    return parsed as SealedAnswerData;
+  } catch {
+    return null;
+  }
 }
 
 function sign(encodedPayload: string, secret: string): string {

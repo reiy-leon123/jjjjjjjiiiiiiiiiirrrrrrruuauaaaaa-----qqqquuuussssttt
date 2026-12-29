@@ -300,6 +300,7 @@ class ArujiAudioEngine {
   private bgmHowl: Howl | null = null;
   private activeBgmTrack: BgmTrack | null = null;
   private activeBgmUrl: string | null = null;
+  private bgmRate = 1;
 
   private ambienceHowl: Howl | null = null;
   private activeAmbienceZone: AmbienceZone | null = null;
@@ -733,6 +734,7 @@ class ArujiAudioEngine {
       this.bgmHowl = new Howl({
         src: [url],
         loop: true,
+        rate: this.bgmRate,
         volume: this.getBgmTargetVolume(),
         onloaderror: () => {
           this.failedUrls.add(url);
@@ -759,9 +761,18 @@ class ArujiAudioEngine {
     this.startSynthBgm(track);
   }
 
+  public setBgmRate(rate: number): void {
+    const clamped = Number.isFinite(rate)
+      ? Math.max(0.75, Math.min(1.5, rate))
+      : 1;
+    this.bgmRate = clamped;
+    this.bgmHowl?.rate(clamped);
+  }
+
   public stopBgm(): void {
     this.activeBgmTrack = null;
     this.activeBgmUrl = null;
+    this.bgmRate = 1;
     this.bgmHowl?.stop();
     this.bgmHowl?.unload();
     this.bgmHowl = null;

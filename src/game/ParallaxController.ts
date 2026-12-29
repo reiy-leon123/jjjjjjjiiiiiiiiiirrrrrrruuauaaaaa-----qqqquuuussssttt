@@ -22,6 +22,8 @@ export class ParallaxController {
   private speedFactor = 1;
   private bossAtmosphere = false;
   private bossLerp = 0;
+  private rageAtmosphere = false;
+  private rageLerp = 0;
   private readonly groundHeight = 72;
   private readonly isArenaMode: boolean;
 
@@ -90,16 +92,42 @@ export class ParallaxController {
 
   public setBossAtmosphere(active: boolean): void {
     this.bossAtmosphere = active;
+    if (!active) {
+      this.rageAtmosphere = false;
+    }
+  }
+
+  public setRageAtmosphere(active: boolean): void {
+    this.rageAtmosphere = active;
   }
 
   public update(deltaTime: number, isScrolling: boolean): void {
     const targetBoss = this.bossAtmosphere ? 1 : 0;
+    const targetRage = this.rageAtmosphere ? 1 : 0;
+    let tintChanged = false;
     if (Math.abs(targetBoss - this.bossLerp) > 0.005) {
       this.bossLerp +=
         (targetBoss - this.bossLerp) * Math.min(1, 0.06 * deltaTime);
-      this.farLayer.tint = lerpTint(190, 95, 118, this.bossLerp);
-      this.midLayer.tint = lerpTint(205, 110, 128, this.bossLerp);
-      this.groundLayer.tint = lerpTint(196, 118, 132, this.bossLerp);
+      tintChanged = true;
+    }
+    if (Math.abs(targetRage - this.rageLerp) > 0.005) {
+      this.rageLerp +=
+        (targetRage - this.rageLerp) * Math.min(1, 0.08 * deltaTime);
+      tintChanged = true;
+    }
+    if (tintChanged) {
+      const rFar = 190 + (150 - 190) * this.rageLerp;
+      const gFar = 95 + (42 - 95) * this.rageLerp;
+      const bFar = 118 + (62 - 118) * this.rageLerp;
+      const rMid = 205 + (170 - 205) * this.rageLerp;
+      const gMid = 110 + (50 - 110) * this.rageLerp;
+      const bMid = 128 + (72 - 128) * this.rageLerp;
+      const rGnd = 196 + (160 - 196) * this.rageLerp;
+      const gGnd = 118 + (56 - 118) * this.rageLerp;
+      const bGnd = 132 + (74 - 132) * this.rageLerp;
+      this.farLayer.tint = lerpTint(rFar, gFar, bFar, this.bossLerp);
+      this.midLayer.tint = lerpTint(rMid, gMid, bMid, this.bossLerp);
+      this.groundLayer.tint = lerpTint(rGnd, gGnd, bGnd, this.bossLerp);
     }
 
     const targetFactor = isScrolling ? 1 : 0;

@@ -4,6 +4,8 @@ import type {
   JlptLevel,
   QuestionCategory,
   QuestionDifficulty,
+  QuestionFormat,
+  StudyMode,
 } from "@/db/schema";
 import { expToNextLevel, type MonsterSpec } from "@/lib/combat";
 import type { OwnedConsumableDTO } from "@/lib/shop-service";
@@ -26,12 +28,16 @@ export interface ActiveQuestion {
   jlptLevel: JlptLevel;
   category: QuestionCategory;
   difficulty: QuestionDifficulty;
+  questionFormat: QuestionFormat;
+  cardKey: string;
+  direction: StudyMode;
   prompt: string;
   subPrompt: string | null;
-  options: [string, string, string, string];
+  options: string[];
   timeLimitSec: number;
   lessonId: string | null;
   audioUrl: string | null;
+  isBossRage: boolean;
   challengeToken: string;
 }
 
@@ -44,6 +50,9 @@ export interface CombatVisualCue {
     | "player_jump"
     | "monster_defeat"
     | "boss_defeat"
+    | "boss_rage_start"
+    | "rage_break"
+    | "boss_siphon"
     | "heal"
     | "level_up";
   value?: number;
@@ -88,6 +97,8 @@ export interface SessionStats {
   questionsWrong: number;
   wrongQuestionsList: WrongQuestionItem[];
   recentQuestionIds: string[];
+  recentCardKeys: string[];
+  recentLessonIds: string[];
 }
 
 export interface TriggeredMilestones {
@@ -102,6 +113,7 @@ interface InitSessionPayload {
   jlptLevel: JlptLevel;
   gender: CharacterGender;
   characterName: string;
+  studyMode: StudyMode;
   currentStage: number;
   currentCheckpoint: number;
   highestCheckpoint: number;
@@ -132,6 +144,7 @@ interface GameStoreState {
   jlptLevel: JlptLevel;
   gender: CharacterGender;
   characterName: string;
+  studyMode: StudyMode;
   currentStage: number;
   currentCheckpoint: number;
   highestCheckpoint: number;
@@ -141,6 +154,9 @@ interface GameStoreState {
   encounterIndex: number;
   playerStats: PlayerCombatState;
   currentMonster: ActiveMonster | null;
+  bossRageActive: boolean;
+  bossRageCountUsed: number;
+  turnsSinceLastRage: number;
   activeQuestion: ActiveQuestion | null;
   combatCue: CombatVisualCue | null;
   cueSeq: number;
@@ -155,6 +171,7 @@ interface GameStoreState {
   initSession: (payload: InitSessionPayload) => void;
   setPhase: (phase: GamePhase) => void;
   setPaused: (paused: boolean) => void;
+  setStudyMode: (studyMode: StudyMode) => void;
   setDistanceProgress: (progress: number) => void;
   markMilestone: (key: MilestoneKey) => void;
   spawnEncounter: (
@@ -164,8 +181,15 @@ interface GameStoreState {
   ) => void;
   clearMonster: () => void;
   setActiveQuestion: (question: ActiveQuestion | null) => void;
+  setBossRageActive: (active: boolean) => void;
+  recordBossRageTriggered: () => void;
+  incrementBossTurnsSinceRage: () => void;
   triggerVisualCue: (cue: Omit<CombatVisualCue, "seq">) => void;
-  recordQuestionSeen: (questionId: string) => void;
+  recordQuestionSeen: (
+    questionId: string,
+    cardKey?: string,
+    lessonId?: string | null,
+  ) => void;
   applyAnswerOutcome: (payload: AnswerOutcomePayload) => void;
   applyConsumableHeal: (
     itemId: string,
@@ -216,6 +240,8 @@ const EMPTY_SESSION_STATS: SessionStats = {
   questionsWrong: 0,
   wrongQuestionsList: [],
   recentQuestionIds: [],
+  recentCardKeys: [],
+  recentLessonIds: [],
 };
 
 export const useGameStore = create<GameStoreState>((set) => ({
@@ -224,6 +250,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
   jlptLevel: "N5",
   gender: "male",
   characterName: "Kenji",
+  studyMode: "mixed",
   currentStage: 1,
   currentCheckpoint: 0,
   highestCheckpoint: 0,
@@ -244,6 +271,9 @@ export const useGameStore = create<GameStoreState>((set) => ({
     armorBonus: 0,
   },
   currentMonster: null,
+  bossRageActive: false,
+  bossRageCountUsed: 0,
+  turnsSinceLastRage: 0,
   activeQuestion: null,
   combatCue: null,
   cueSeq: 0,
@@ -262,6 +292,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
       jlptLevel: payload.jlptLevel,
       gender: payload.gender,
       characterName: payload.characterName,
+      studyMode: payload.studyMode,
       currentStage: payload.currentStage,
       currentCheckpoint: payload.currentCheckpoint,
       highestCheckpoint: payload.highestCheckpoint,
@@ -278,6 +309,9 @@ export const useGameStore = create<GameStoreState>((set) => ({
         expToNextLevel: expToNextLevel(payload.playerStats.level),
       },
       currentMonster: null,
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
       activeQuestion: null,
       combatCue: null,
       cueSeq: 0,
@@ -287,6 +321,8 @@ export const useGameStore = create<GameStoreState>((set) => ({
         questionsWrong: 0,
         wrongQuestionsList: [],
         recentQuestionIds: [],
+        recentCardKeys: [],
+        recentLessonIds: [],
       },
       consumables: payload.consumables,
       bonusTimeSec: 0,
@@ -299,6 +335,8 @@ export const useGameStore = create<GameStoreState>((set) => ({
   setPhase: (phase) => set({ phase }),
 
   setPaused: (isPaused) => set({ isPaused }),
+
+  setStudyMode: (studyMode) => set({ studyMode }),
 
   setDistanceProgress: (distanceProgress) =>
     set({
@@ -324,10 +362,19 @@ export const useGameStore = create<GameStoreState>((set) => ({
         isShortcutGate,
       },
       encounterIndex,
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
       activeQuestion: null,
     }),
 
-  clearMonster: () => set({ currentMonster: null }),
+  clearMonster: () =>
+    set({
+      currentMonster: null,
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
+    }),
 
   setActiveQuestion: (activeQuestion) =>
     set({
@@ -338,6 +385,20 @@ export const useGameStore = create<GameStoreState>((set) => ({
       usedFuriganaThisTurn: false,
     }),
 
+  setBossRageActive: (bossRageActive) => set({ bossRageActive }),
+
+  recordBossRageTriggered: () =>
+    set((state) => ({
+      bossRageActive: true,
+      bossRageCountUsed: state.bossRageCountUsed + 1,
+      turnsSinceLastRage: 0,
+    })),
+
+  incrementBossTurnsSinceRage: () =>
+    set((state) => ({
+      turnsSinceLastRage: state.turnsSinceLastRage + 1,
+    })),
+
   triggerVisualCue: (cue) =>
     set((state) => {
       const nextSeq = state.cueSeq + 1;
@@ -347,18 +408,34 @@ export const useGameStore = create<GameStoreState>((set) => ({
       };
     }),
 
-  recordQuestionSeen: (questionId) =>
+  recordQuestionSeen: (questionId, cardKey, lessonId) =>
     set((state) => {
       const nextRecent = [
         questionId,
         ...state.sessionStats.recentQuestionIds.filter(
           (id) => id !== questionId,
         ),
-      ].slice(0, 12);
+      ].slice(0, 24);
+      const effectiveKey = cardKey ?? `q:${questionId}`;
+      const nextCardKeys = [
+        effectiveKey,
+        ...state.sessionStats.recentCardKeys.filter((k) => k !== effectiveKey),
+      ].slice(0, 24);
+      const nextLessonIds = lessonId
+        ? [
+            lessonId,
+            ...state.sessionStats.recentLessonIds.filter(
+              (id) => id !== lessonId,
+            ),
+          ].slice(0, 6)
+        : state.sessionStats.recentLessonIds;
+
       return {
         sessionStats: {
           ...state.sessionStats,
           recentQuestionIds: nextRecent,
+          recentCardKeys: nextCardKeys,
+          recentLessonIds: nextLessonIds,
         },
       };
     }),
@@ -455,6 +532,9 @@ export const useGameStore = create<GameStoreState>((set) => ({
       distanceProgress: 100,
       activeQuestion: null,
       currentMonster: null,
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
       playerStats: {
         ...state.playerStats,
         hp: payload.currentHp,
@@ -470,6 +550,9 @@ export const useGameStore = create<GameStoreState>((set) => ({
       distanceProgress: 100,
       activeQuestion: null,
       currentMonster: null,
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
       playerStats: {
         ...state.playerStats,
         hp: payload.currentHp,
@@ -489,6 +572,9 @@ export const useGameStore = create<GameStoreState>((set) => ({
       triggeredMilestones: { ...EMPTY_MILESTONES },
       encounterIndex: 0,
       currentMonster: null,
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
       activeQuestion: null,
       playerStats: {
         ...state.playerStats,
@@ -508,6 +594,9 @@ export const useGameStore = create<GameStoreState>((set) => ({
       triggeredMilestones: { ...EMPTY_MILESTONES },
       encounterIndex: 0,
       currentMonster: null,
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
       activeQuestion: null,
     }),
 }));

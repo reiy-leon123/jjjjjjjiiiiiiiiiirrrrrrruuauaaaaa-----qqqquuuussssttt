@@ -183,6 +183,7 @@ export class MonsterEntity {
   private currentSet: LoadedMonsterFrames;
   private animState: MonsterAnimState = "idle";
   private isBoss = false;
+  private isRage = false;
   private visible = false;
   private actionTimer = 0;
   private defeatTimer = 0;
@@ -275,6 +276,7 @@ export class MonsterEntity {
 
   public spawn(variantIndex: number, isBoss = false): void {
     this.isBoss = isBoss;
+    this.isRage = false;
     this.currentSet = isBoss
       ? this.bossSet
       : (this.monsterSets[variantIndex % this.monsterSets.length] ??
@@ -294,9 +296,17 @@ export class MonsterEntity {
     this.setAnimState("idle", true);
   }
 
+  public setRageMode(active: boolean): void {
+    this.isRage = this.isBoss && active;
+    if (this.isBoss) {
+      this.aura.visible = true;
+    }
+  }
+
   public hideImmediate(): void {
     this.visible = false;
     this.isBoss = false;
+    this.isRage = false;
     this.aura.visible = false;
     this.actionTimer = 0;
     this.defeatTimer = 0;
@@ -345,9 +355,14 @@ export class MonsterEntity {
         (this.isBoss ? 5 : 4);
 
     if (this.isBoss && this.defeatTimer <= 0) {
-      const pulse = 0.94 + Math.sin(this.timer * 4.2) * 0.08;
+      const pulseSpeed = this.isRage ? 9.5 : 4.2;
+      const baseScale = this.isRage ? 1.18 : 0.94;
+      const amp = this.isRage ? 0.14 : 0.08;
+      const pulse = baseScale + Math.sin(this.timer * pulseSpeed) * amp;
       this.aura.scale.set(pulse, pulse);
-      this.aura.alpha = 0.65 + Math.sin(this.timer * 4.2) * 0.25;
+      this.aura.alpha = this.isRage
+        ? 0.85 + Math.sin(this.timer * pulseSpeed) * 0.15
+        : 0.65 + Math.sin(this.timer * pulseSpeed) * 0.25;
       this.aura.y = offsetY;
     }
 
@@ -361,6 +376,8 @@ export class MonsterEntity {
       this.flashTimer -= deltaSec;
       this.sprite.tint = 0xf43f5e;
       offsetX += Math.sin(this.timer * 56) * 7;
+    } else if (this.isRage) {
+      this.sprite.tint = Math.sin(this.timer * 8) > 0 ? 0xff7b8a : 0xff4d6d;
     } else if (this.isBoss && this.lungeTimer > 0) {
       this.sprite.tint = 0xff9aa2;
     } else {

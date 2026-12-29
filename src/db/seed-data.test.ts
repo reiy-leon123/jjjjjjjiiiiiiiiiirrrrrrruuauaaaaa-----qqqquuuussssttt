@@ -300,14 +300,35 @@ describe("seed-data integrity", () => {
     expect(n3Boss.length).toBeGreaterThanOrEqual(9);
 
     for (const q of SEED_QUESTIONS) {
-      expect(q.options.length).toBe(4);
-      expect(new Set(q.options).size).toBe(4);
+      if (q.questionFormat === "sentence_builder") {
+        expect(q.difficulty).toBe("boss_rage");
+        expect(q.options.length).toBeGreaterThanOrEqual(4);
+        expect(q.options.length).toBeLessThanOrEqual(6);
+      } else {
+        expect(q.options.length).toBe(4);
+      }
+      expect(new Set(q.options).size).toBe(q.options.length);
       expect(q.correctIndex).toBeGreaterThanOrEqual(0);
       expect(q.correctIndex).toBeLessThanOrEqual(3);
       expect(q.explanation.trim().length).toBeGreaterThan(5);
       if (q.lessonId !== null) {
         expect(lessonIds.has(q.lessonId)).toBe(true);
       }
+    }
+
+    const rageQuestions = SEED_QUESTIONS.filter(
+      (q) => q.difficulty === "boss_rage",
+    );
+    expect(rageQuestions.length).toBe(40);
+    for (const level of JLPT_LEVELS) {
+      const levelRage = rageQuestions.filter((q) => q.jlptLevel === level);
+      expect(levelRage.length).toBe(8);
+      expect(
+        levelRage.filter((q) => (q.questionFormat ?? "mcq") === "mcq").length,
+      ).toBe(4);
+      expect(
+        levelRage.filter((q) => q.questionFormat === "sentence_builder").length,
+      ).toBe(4);
     }
   });
 

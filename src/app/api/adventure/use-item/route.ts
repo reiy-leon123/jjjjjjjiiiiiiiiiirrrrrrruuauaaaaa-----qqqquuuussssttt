@@ -13,6 +13,7 @@ import { requireOwnedCharacter } from "@/lib/auth-guard";
 import {
   type ChallengeTokenPayload,
   createChallengeToken,
+  unsealAnswerData,
   verifyChallengeToken,
 } from "@/lib/challenge-token";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
@@ -79,6 +80,7 @@ export async function POST(request: Request) {
     meaning: string;
     visualHint: string;
   } | null = null;
+  let sealedFuriganaHint: string | null = null;
 
   if (effectKind === "heal_hp") {
     const [stage] = await db
@@ -127,36 +129,72 @@ export async function POST(request: Request) {
         "Kacamata Furigana hanya bisa dipakai saat kuis aktif.",
       );
     }
-    const [q] = await db
-      .select({
-        id: questions.id,
-        jlptLevel: questions.jlptLevel,
-        category: questions.category,
-        prompt: questions.prompt,
-        subPrompt: questions.subPrompt,
-        lessonId: questions.lessonId,
-      })
-      .from(questions)
-      .where(eq(questions.id, questionId))
-      .limit(1);
-
-    if (!q) {
-      return apiError(404, "NOT_FOUND", "Soal tidak ditemukan.");
+    let usedSealed = false;
+    if (challengeToken) {
+      const check = verifyChallengeToken(challengeToken, {
+        characterId: character.id,
+        questionId,
+      });
+      if (check.valid && check.payload.sealedAnswer) {
+        const sealed = unsealAnswerData(check.payload.sealedAnswer);
+        if (sealed) {
+          usedSealed = true;
+          sealedFuriganaHint = sealed.furiganaHint ?? null;
+          if (!sealedFuriganaHint && sealed.lessonId) {
+            const [lesson] = await db
+              .select({
+                symbol: lessons.symbol,
+                reading: lessons.reading,
+                meaning: lessons.meaning,
+                visualHint: lessons.visualHint,
+              })
+              .from(lessons)
+              .where(eq(lessons.id, sealed.lessonId))
+              .limit(1);
+            lessonRow = lesson ?? null;
+          }
+        }
+      }
     }
-    safeQuestionRow = q;
 
-    if (q.lessonId) {
-      const [lesson] = await db
+    if (!usedSealed && !questionId.startsWith("dyn:")) {
+      const [q] = await db
         .select({
-          symbol: lessons.symbol,
-          reading: lessons.reading,
-          meaning: lessons.meaning,
-          visualHint: lessons.visualHint,
+          id: questions.id,
+          jlptLevel: questions.jlptLevel,
+          category: questions.category,
+          prompt: questions.prompt,
+          subPrompt: questions.subPrompt,
+          lessonId: questions.lessonId,
         })
-        .from(lessons)
-        .where(eq(lessons.id, q.lessonId))
+        .from(questions)
+        .where(eq(questions.id, questionId))
         .limit(1);
-      lessonRow = lesson ?? null;
+
+      if (!q) {
+        return apiError(404, "NOT_FOUND", "Soal tidak ditemukan.");
+      }
+      safeQuestionRow = q;
+
+      if (q.lessonId) {
+        const [lesson] = await db
+          .select({
+            symbol: lessons.symbol,
+            reading: lessons.reading,
+            meaning: lessons.meaning,
+            visualHint: lessons.visualHint,
+          })
+          .from(lessons)
+          .where(eq(lessons.id, q.lessonId))
+          .limit(1);
+        lessonRow = lesson ?? null;
+      }
+    } else if (!usedSealed) {
+      return apiError(
+        400,
+        "VALIDATION_ERROR",
+        "Token soal dinamis tidak valid.",
+      );
     }
   }
 
@@ -209,7 +247,11 @@ export async function POST(request: Request) {
     }
 
     if (effectKind === "add_time" && verifiedTokenPayload) {
-      const addedSeconds = effect.amount ?? 5;
+      const baseSeconds = effect.amount ?? 5;
+      const addedSeconds =
+        verifiedTokenPayload.difficulty === "boss_rage"
+          ? baseSeconds * 2
+          : baseSeconds;
       const updatedChallengeToken = createChallengeToken({
         ...verifiedTokenPayload,
         timeLimitMs: verifiedTokenPayload.timeLimitMs + addedSeconds * 1000,
@@ -232,9 +274,13 @@ export async function POST(request: Request) {
       payload: {
         effect: "reveal_furigana" as const,
         itemId: item.id,
-        furiganaHint: safeQuestionRow
-          ? buildFuriganaHint(safeQuestionRow, lessonRow)
-          : "Perhatikan konteks kalimat dan partikel pada soal.",
+        furiganaHint: sealedFuriganaHint
+          ? sealedFuriganaHint
+          : safeQuestionRow
+            ? buildFuriganaHint(safeQuestionRow, lessonRow)
+            : lessonRow
+              ? `Bacaan ${lessonRow.symbol}: ${lessonRow.reading} · ${lessonRow.visualHint}`
+              : "Perhatikan konteks kalimat dan partikel pada soal.",
         remainingQuantity: updatedInv.quantity,
       },
     };

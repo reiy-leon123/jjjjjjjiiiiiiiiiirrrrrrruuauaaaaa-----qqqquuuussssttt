@@ -15,6 +15,7 @@ import { KANJI_N5_LESSONS_A } from "./lessons/kanji-n5-a";
 import { KANJI_N5_LESSONS_B } from "./lessons/kanji-n5-b";
 import { KATAKANA_LESSONS } from "./lessons/katakana";
 import type { SeedLesson } from "./lessons/types";
+import { BOSS_RAGE_QUESTIONS } from "./questions/boss-rage";
 import { N3_EXTRA_QUESTIONS } from "./questions/n3";
 import { N4_EXTRA_QUESTIONS } from "./questions/n4";
 import { N5_EXTRA_QUESTIONS } from "./questions/n5";
@@ -22,6 +23,7 @@ import type {
   JlptLevel,
   QuestionCategory,
   QuestionDifficulty,
+  QuestionFormat,
   ShopItemType,
 } from "./schema";
 
@@ -40,9 +42,10 @@ export interface SeedQuestion {
   jlptLevel: JlptLevel;
   category: QuestionCategory;
   difficulty: QuestionDifficulty;
+  questionFormat?: QuestionFormat;
   prompt: string;
   subPrompt: string | null;
-  options: [string, string, string, string];
+  options: string[];
   correctIndex: 0 | 1 | 2 | 3;
   explanation: string;
   lessonId: string | null;
@@ -1014,6 +1017,7 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
   ...N5_EXTRA_QUESTIONS,
   ...N4_EXTRA_QUESTIONS,
   ...N3_EXTRA_QUESTIONS,
+  ...BOSS_RAGE_QUESTIONS,
 ];
 
 export const SEED_SHOP_ITEMS: SeedShopItem[] = [

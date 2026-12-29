@@ -1,38 +1,37 @@
-import path from "node:path";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import {
-  db,
-  learningHistory,
-  lessonProgress,
-  questions,
-  stageProgress,
-} from "@/db";
+import { db, lessonProgress, srsCards, stageProgress } from "@/db";
+import type { QuestionDifficulty } from "@/db/schema";
 import { apiError } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { createChallengeToken } from "@/lib/challenge-token";
-import { getQuestionTimeLimitSec, isBossCheckpointSegment } from "@/lib/combat";
-import { getLessonAudioPath } from "@/lib/dojo-audio";
-import { resolveAvailableJaAudioFiles } from "@/lib/dojo-service";
-import { selectWeightedQuestion } from "@/lib/srs";
+import {
+  getBossForStage,
+  isBossCheckpointSegment,
+  shouldTriggerBossRage,
+} from "@/lib/combat";
+import { type FsrsCardWithCounts, selectSmartCandidate } from "@/lib/fsrs";
+import {
+  getDynamicAdventurePool,
+  getStaticAdventurePool,
+  type PreparedAdventureCandidate,
+} from "@/lib/question-engine";
 import { questionQuerySchema } from "@/lib/validators";
 
-function parseOptionsJson(
-  raw: string,
-): [string, string, string, string] | null {
-  try {
-    const parsed = JSON.parse(raw);
-    if (
-      Array.isArray(parsed) &&
-      parsed.length === 4 &&
-      parsed.every((item) => typeof item === "string")
-    ) {
-      return [parsed[0], parsed[1], parsed[2], parsed[3]];
-    }
-    return null;
-  } catch {
-    return null;
-  }
+function parseOptionalInt(raw: string | null): number | undefined {
+  if (raw === null || raw.trim() === "") return undefined;
+  const num = Number.parseInt(raw, 10);
+  return Number.isFinite(num) ? num : undefined;
+}
+
+function splitList(raw: string | null, maxItems: number): string[] | undefined {
+  if (!raw) return undefined;
+  const items = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .slice(0, maxItems);
+  return items.length > 0 ? items : undefined;
 }
 
 export async function GET(request: Request) {
@@ -40,21 +39,22 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
-  const rawExclude = searchParams.get("exclude");
-  const excludeIds = rawExclude
-    ? rawExclude
-        .split(",")
-        .map((id) => id.trim())
-        .filter((id) => id.length > 0)
-        .slice(0, 20)
-    : undefined;
+  const rawMode = searchParams.get("studyMode");
 
   const parsedQuery = questionQuerySchema.safeParse({
     jlptLevel: (searchParams.get("jlptLevel") ?? "").trim().toUpperCase(),
     difficulty: (searchParams.get("difficulty") ?? "normal")
       .trim()
       .toLowerCase(),
-    excludeIds,
+    studyMode: rawMode ? rawMode.trim().toLowerCase() : undefined,
+    excludeIds: splitList(searchParams.get("exclude"), 32),
+    excludeLessonIds: splitList(searchParams.get("excludeLessons"), 16),
+    rageCountUsed: parseOptionalInt(searchParams.get("rageCountUsed")),
+    turnsSinceLastRage: parseOptionalInt(
+      searchParams.get("turnsSinceLastRage"),
+    ),
+    monsterHp: parseOptionalInt(searchParams.get("monsterHp")),
+    monsterMaxHp: parseOptionalInt(searchParams.get("monsterMaxHp")),
   });
 
   if (!parsedQuery.success) {
@@ -65,12 +65,16 @@ export async function GET(request: Request) {
     );
   }
 
-  const { jlptLevel, difficulty } = parsedQuery.data;
-  const excludeSet = new Set(parsedQuery.data.excludeIds ?? []);
+  const parsed = parsedQuery.data;
+  const { jlptLevel, difficulty } = parsed;
+  let effectiveDifficulty: QuestionDifficulty = difficulty;
 
-  if (difficulty === "boss") {
+  if (difficulty === "boss" || difficulty === "boss_rage") {
     const [stage] = await db
-      .select({ lastCheckpoint: stageProgress.lastCheckpoint })
+      .select({
+        currentStage: stageProgress.currentStage,
+        lastCheckpoint: stageProgress.lastCheckpoint,
+      })
       .from(stageProgress)
       .where(
         and(
@@ -87,53 +91,52 @@ export async function GET(request: Request) {
         "Boss hanya muncul di akhir setiap 3 checkpoint.",
       );
     }
+
+    const bossSpec = getBossForStage(jlptLevel, stage.currentStage);
+    const shouldRage = shouldTriggerBossRage({
+      isBoss: true,
+      monsterHp: Math.min(bossSpec.maxHp, parsed.monsterHp ?? bossSpec.maxHp),
+      monsterMaxHp: bossSpec.maxHp,
+      rageCountUsed: parsed.rageCountUsed ?? 0,
+      turnsSinceLastRage: parsed.turnsSinceLastRage ?? 0,
+    });
+    if (shouldRage) {
+      effectiveDifficulty = "boss_rage";
+    } else if (difficulty === "boss_rage") {
+      effectiveDifficulty = "boss";
+    }
   }
 
-  let rows = await db
-    .select({
-      id: questions.id,
-      jlptLevel: questions.jlptLevel,
-      category: questions.category,
-      difficulty: questions.difficulty,
-      prompt: questions.prompt,
-      subPrompt: questions.subPrompt,
-      optionsJson: questions.optionsJson,
-      lessonId: questions.lessonId,
-      audioUrl: questions.audioUrl,
-    })
-    .from(questions)
-    .where(
-      and(
-        eq(questions.jlptLevel, jlptLevel),
-        eq(questions.difficulty, difficulty),
-      ),
-    )
-    .limit(200);
+  const effectiveMode = parsed.studyMode ?? auth.character.preferredStudyMode;
+  let candidates: PreparedAdventureCandidate[] = [];
 
-  if (rows.length === 0 && difficulty !== "normal") {
-    rows = await db
-      .select({
-        id: questions.id,
-        jlptLevel: questions.jlptLevel,
-        category: questions.category,
-        difficulty: questions.difficulty,
-        prompt: questions.prompt,
-        subPrompt: questions.subPrompt,
-        optionsJson: questions.optionsJson,
-        lessonId: questions.lessonId,
-        audioUrl: questions.audioUrl,
-      })
-      .from(questions)
-      .where(
-        and(
-          eq(questions.jlptLevel, jlptLevel),
-          eq(questions.difficulty, "normal"),
-        ),
-      )
-      .limit(200);
+  if (effectiveDifficulty === "boss_rage") {
+    candidates = await getStaticAdventurePool(jlptLevel, "boss_rage");
+    if (candidates.length === 0) {
+      effectiveDifficulty = "boss";
+      candidates = await getStaticAdventurePool(jlptLevel, "boss");
+    }
+  } else if (effectiveDifficulty === "boss") {
+    candidates = await getStaticAdventurePool(jlptLevel, "boss");
+  } else if (effectiveDifficulty === "shortcut") {
+    candidates = await getStaticAdventurePool(jlptLevel, "shortcut");
+  } else if (effectiveMode === "mixed") {
+    const [staticPool, dynamicPool] = await Promise.all([
+      getStaticAdventurePool(jlptLevel, "normal"),
+      getDynamicAdventurePool(jlptLevel, "mixed"),
+    ]);
+    candidates = [...staticPool, ...dynamicPool];
+  } else {
+    const dynamicPool = await getDynamicAdventurePool(jlptLevel, effectiveMode);
+    if (dynamicPool.length < 8) {
+      const staticPool = await getStaticAdventurePool(jlptLevel, "normal");
+      candidates = [...dynamicPool, ...staticPool];
+    } else {
+      candidates = dynamicPool;
+    }
   }
 
-  if (rows.length === 0) {
+  if (candidates.length === 0) {
     return apiError(
       404,
       "NOT_FOUND",
@@ -141,24 +144,26 @@ export async function GET(request: Request) {
     );
   }
 
-  const candidateIds = rows.map((row) => row.id);
-  const [historyRows, learningLessonRows] = await Promise.all([
+  const [srsRows, learningLessonRows] = await Promise.all([
     db
       .select({
-        questionId: learningHistory.questionId,
-        correctCount: learningHistory.correctCount,
-        wrongCount: learningHistory.wrongCount,
-        masteryScore: learningHistory.masteryScore,
-        nextReviewAt: learningHistory.nextReviewAt,
+        cardKey: srsCards.cardKey,
+        srsState: srsCards.srsState,
+        stability: srsCards.stability,
+        difficulty: srsCards.difficulty,
+        elapsedDays: srsCards.elapsedDays,
+        scheduledDays: srsCards.scheduledDays,
+        reps: srsCards.reps,
+        lapses: srsCards.lapses,
+        lastRating: srsCards.lastRating,
+        correctCount: srsCards.correctCount,
+        wrongCount: srsCards.wrongCount,
+        nextReviewAt: srsCards.nextReviewAt,
+        lastAnsweredAt: srsCards.lastAnsweredAt,
       })
-      .from(learningHistory)
-      .where(
-        and(
-          eq(learningHistory.characterId, auth.character.id),
-          inArray(learningHistory.questionId, candidateIds),
-        ),
-      )
-      .limit(200),
+      .from(srsCards)
+      .where(eq(srsCards.characterId, auth.character.id))
+      .limit(2000),
     db
       .select({ lessonId: lessonProgress.lessonId })
       .from(lessonProgress)
@@ -171,75 +176,53 @@ export async function GET(request: Request) {
       .limit(1000),
   ]);
 
-  const historyMap = new Map(
-    historyRows.map((entry) => [entry.questionId, entry]),
+  const srsMap = new Map<string, FsrsCardWithCounts>(
+    srsRows.map((row) => [row.cardKey, row]),
   );
   const learningLessonIds = new Set(
     learningLessonRows.map((entry) => entry.lessonId),
   );
 
-  const selection = selectWeightedQuestion({
-    candidates: rows,
-    historyMap,
+  const selection = selectSmartCandidate({
+    candidates,
+    srsMap,
     learningLessonIds,
-    excludeIds: excludeSet,
+    excludeCardKeys: parsed.excludeIds ?? [],
+    excludeLessonIds: parsed.excludeLessonIds ?? [],
     nowMs: Date.now(),
   });
-  const selected = selection?.question;
+
+  const selected = selection?.candidate;
   if (!selected) {
     return apiError(404, "NOT_FOUND", "Soal tidak ditemukan.");
   }
 
-  const options = parseOptionsJson(selected.optionsJson);
-  if (!options) {
-    return apiError(500, "INTERNAL_ERROR", "Format opsi soal tidak valid.");
-  }
-
-  const effectiveDifficulty =
-    difficulty === "shortcut"
-      ? "shortcut"
-      : difficulty === "boss"
-        ? "boss"
-        : selected.difficulty;
-  const timeLimitSec = getQuestionTimeLimitSec(
-    selected.jlptLevel,
-    selected.category,
-    effectiveDifficulty,
-  );
   const challengeToken = createChallengeToken({
     characterId: auth.character.id,
     questionId: selected.id,
     jlptLevel: selected.jlptLevel,
-    difficulty: effectiveDifficulty,
+    difficulty: selected.difficulty,
     issuedAt: Date.now(),
-    timeLimitMs: timeLimitSec * 1000,
+    timeLimitMs: selected.timeLimitSec * 1000,
+    sealedAnswer: selected.sealedAnswer,
   });
-
-  let resolvedAudioUrl = selected.audioUrl;
-  if (
-    !resolvedAudioUrl &&
-    selected.lessonId &&
-    selected.subPrompt?.trim().length === 1
-  ) {
-    const candidatePath = getLessonAudioPath(selected.lessonId);
-    const available = resolveAvailableJaAudioFiles();
-    if (available.has(path.basename(candidatePath))) {
-      resolvedAudioUrl = candidatePath;
-    }
-  }
 
   return NextResponse.json({
     question: {
       id: selected.id,
       jlptLevel: selected.jlptLevel,
       category: selected.category,
-      difficulty: effectiveDifficulty,
+      difficulty: selected.difficulty,
+      questionFormat: selected.questionFormat,
+      cardKey: selected.cardKey,
+      direction: selected.direction,
       prompt: selected.prompt,
       subPrompt: selected.subPrompt,
-      options,
-      timeLimitSec,
+      options: selected.options,
+      timeLimitSec: selected.timeLimitSec,
       lessonId: selected.lessonId,
-      audioUrl: resolvedAudioUrl,
+      audioUrl: selected.audioUrl,
+      isBossRage: selected.isBossRage,
     },
     challengeToken,
   });

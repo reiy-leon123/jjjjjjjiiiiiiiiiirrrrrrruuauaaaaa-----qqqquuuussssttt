@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { characters, db, JLPT_LEVELS, stageProgress } from "@/db";
 import { apiError } from "@/lib/api-response";
-import { requireSession } from "@/lib/auth-guard";
+import { requireOwnedCharacter, requireSession } from "@/lib/auth-guard";
 import {
   getCharacterByUserId,
   getDojoSummary,
@@ -13,6 +13,7 @@ import { assertSameOriginMutation } from "@/lib/origin-guard";
 import {
   createCharacterSchema,
   INITIAL_CHARACTER_STATS,
+  updateCharacterPreferencesSchema,
 } from "@/lib/validators";
 
 function isUniqueConstraintError(err: unknown): boolean {
@@ -150,4 +151,44 @@ export async function POST(request: Request) {
       "Terjadi kesalahan saat menyimpan karakter.",
     );
   }
+}
+
+export async function PATCH(request: Request) {
+  const originError = assertSameOriginMutation(request);
+  if (originError) return originError;
+
+  const auth = await requireOwnedCharacter(request);
+  if (!auth.ok) return auth.response;
+
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return apiError(400, "VALIDATION_ERROR", "Format body JSON tidak valid.");
+  }
+
+  const parsed = updateCharacterPreferencesSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return apiError(
+      400,
+      "VALIDATION_ERROR",
+      parsed.error.issues[0]?.message ?? "Preferensi karakter tidak valid.",
+    );
+  }
+
+  const [updated] = await db
+    .update(characters)
+    .set({
+      preferredStudyMode: parsed.data.preferredStudyMode,
+      updatedAt: Date.now(),
+    })
+    .where(eq(characters.id, auth.character.id))
+    .returning();
+
+  return NextResponse.json({
+    character: updated ?? {
+      ...auth.character,
+      preferredStudyMode: parsed.data.preferredStudyMode,
+    },
+  });
 }

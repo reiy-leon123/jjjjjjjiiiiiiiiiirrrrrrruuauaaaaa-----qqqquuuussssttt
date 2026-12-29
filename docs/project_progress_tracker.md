@@ -3,7 +3,7 @@
 > **Instruksi untuk AI Agent (Antigravity):** Perbarui status `[ ]` menjadi `[x]` segera setelah setiap task selesai dan terverifikasi (`bun run check` / skill `jalankan-check`). Catat juga keputusan teknis penting di bagian *Notes* agar sesi berikutnya tidak mengulang pekerjaan.
 
 ## Status Global
-- **Fase Aktif:** Fase 4 Selesai (Seluruh Fase 1–4 Tuntas)
+- **Fase Aktif:** Fase 7 — Practice Arena, SRS 4 Level (FSRS), Multi-Arah Soal & Boss Rage Mode *(Fase 6 Multiplayer ditunda)*
 - **Terakhir Diperbarui:** 2026-12-29
 
 ---
@@ -47,6 +47,19 @@
 - [x] Task 4.3: Audio SFX/BGM (Howler.js) & Pelafalan Bahasa Jepang
 - [x] Task 4.4: Bulk Question Importer (JSON/CSV untuk N5–N1)
 - [x] Verifikasi Build, Audit & Typecheck Fase 4 (`bun run check`)
+
+## Fase 6: Multiplayer (`docs/phase_6_multiplayer_specification.md`)
+- [ ] *Ditunda sesuai keputusan pemilik proyek — dikerjakan menyusul setelah Fase 7.*
+
+## Fase 7: Practice Arena, SRS 4 Level (FSRS), Multi-Arah Soal & Boss Rage Mode (`docs/phase_7_practice_fsrs_modes_boss_rage.md`)
+- [x] Task 7A.1: Instalasi `ts-fsrs`, Skema DB (`srs_cards`, `practice_decks`, `preferredStudyMode`, `questionFormat`, `boss_rage`) & `bun run db:push` (plus fondasi `validators.ts`, AES-GCM `challenge-token.ts`, & rumus Boss Rage di `combat.ts`)
+- [x] Task 7A.2: Engine FSRS 4 Level (`src/lib/fsrs.ts`), Dynamic Multi-Direction Generator (`src/lib/question-engine.ts`) & Enkripsi Token Anti-Cheat
+- [x] Task 7A.3: Integrasi Adventure API, Hub/HUD Mode Switcher, Feedback Override SRS & Grimoire FSRS (`/history`)
+- [x] Task 7B.1: API Custom Deck & Practice (`/api/practice/decks`, `/session`, `/rate`)
+- [x] Task 7B.2: Halaman `/practice` (Custom Character Picker, Drill Flashcard 4 Tombol AnkiDroid & Sparring Arena Boneka Kayu)
+- [x] Task 7C.1: Bank 40 Soal Boss Rage N5–N1 (Baca Panjang & Susun Kalimat) + Formula Combat Rage Server-Authoritative
+- [x] Task 7C.2: UI Sentence Builder & Boss Rage Banner + Efek PixiJS v8 (Aura/Shake/Hitstop) & Tempo BGM `1.12×`
+- [x] Verifikasi Build, Seed Idempoten, Audit & Typecheck Fase 7 (`bun run check`)
 
 ---
 
@@ -118,3 +131,10 @@
   - **+358 Audio Lokal `.mp3`:** `bun run assets:audio` (2× idempoten) menghasilkan **713 file `.mp3` lokal** (`358` baru + `355` dilewati, total **9.19 MB**) di `public/assets/audio/ja/`.
   - **Verifikasi penuh:** `bun test src/db/seed-data.test.ts src/lib/dojo-audio.test.ts src/lib/dojo-quiz.test.ts` lulus (`14/14`, `13.315+` assertion), `bun run db:seed` 2× idempoten (`759 materi Dojo, 206 soal JLPT (N5–N1), 11 item Toko`), `bun run check` exit code `0` (`biome check .` 153 berkas bersih, `tsc --noEmit` 0 error, seluruh `bun test` lulus, `6/6` `audit:all` lulus termasuk `17/17` label formulir, `next build` sukses).
   - **Catatan deploy:** tidak perlu reset Turso. Commit/deploy `public/assets/audio/ja/*.mp3` lalu jalankan `bun run db:seed` sekali terhadap database Turso produksi.
+- **2026-12-29 (Fase 7 — Selesai & Terverifikasi):**
+  - **FSRS 4 Level & Question Engine (`7A.2`):** menambahkan `src/lib/study-modes.ts` (client-safe), `src/lib/fsrs.ts` (`ts-fsrs@6.0.1` dengan auto-rating `1..4`, preview interval 4 tombol, *Sibling Burying* 6 giliran, jendela exclude 24 kartu, jeda minimal 3 soal untuk *Again*), dan `src/lib/question-engine.ts` (smart distractors visual/tema, multi-arah dinamis 5 arah dari 759 `lessons`, serta enkripsi `sealAnswerData` AES-256-GCM sehingga `GET /api/adventure/question` tidak pernah menyebut `correctIndex`).
+  - **Adventure API, Mode Switcher & Grimoire FSRS (`7A.3`):** memperbarui `PATCH /api/character` (`preferredStudyMode`), membuat `POST /api/adventure/srs-override`, memperbarui `GET /api/adventure/question`, `POST /api/adventure/answer`, `POST /api/adventure/use-item` (support `dyn:...` & `+10s` di Boss Rage), `src/lib/history-service.ts` (baca `srs_cards` + fallback `learning_history`), `HubClient.tsx`, `AdventureHUD.tsx`, `AdventureClient.tsx`, `QuizModal.tsx`, dan `HistoryClient.tsx`.
+  - **Practice Arena `/practice` (`7B`):** membuat API `/api/practice/decks` (maks. 10 deck/karakter), `/api/practice/session`, dan `/api/practice/rate`, serta halaman `/practice` lengkap (`PracticeClient.tsx` dengan preset Gojūon/Tema Kanji/Leech/Belum Hafal, `PracticeDrillPanel.tsx` 4 tombol AnkiDroid, dan `PracticeSparringPanel.tsx` Boneka Kayu Dojo berbasis Framer Motion tanpa konteks WebGL kedua).
+  - **Boss Rage Mode (`7C`):** menambahkan 40 soal Boss Rage (`src/db/questions/boss-rage.ts`: 4 `mcq` dokkai + 4 `sentence_builder` per level N5–N1), wiring `seed-data.ts` & `seed.ts` (idempoten 2×: `759 materi Dojo, 246 soal JLPT (N5–N1), 11 item Toko`), UI Banner Rage & Sentence Builder di `QuizModal.tsx`, efek aura/tint/shake/hitstop 80ms di `PixiStage.tsx` / `EntitySprite.ts` / `ParallaxController.ts`, serta `setBgmRate(1.12)` di `src/lib/audio.ts`.
+  - **Verifikasi penuh:** `bun run db:seed` 2× idempoten, `bun run check:quick` exit code `0` (`biome check .` 169 berkas bersih, `tsc --noEmit` 0 error, `84/84 bun test` dengan `16.543` assertion, `6/6 audit:all` lulus termasuk `0` pelanggaran anti-cheat & `25/25` label formulir), dan `bun run build` (`next build`).
+  - **Catatan deploy:** jalankan `bun run db:push` dan `bun run db:seed` terhadap database Turso produksi setelah deploy agar tabel `srs_cards`/`practice_decks`, kolom baru, dan 40 soal Boss Rage aktif di situs live.
