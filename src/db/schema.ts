@@ -44,6 +44,21 @@ export type AdventureOutcome =
 export type ShopItemType = "weapon" | "armor" | "consumable";
 export type SrsSourceType = "question" | "lesson";
 
+export const MULTIPLAYER_MODES = [
+  "coop_raid",
+  "versus_ranked",
+  "versus_friendly",
+] as const;
+export type MultiplayerMode = (typeof MULTIPLAYER_MODES)[number];
+
+export const HONOR_ITEM_TYPES = [
+  "title",
+  "frame",
+  "aura",
+  "emote_pack",
+] as const;
+export type HonorItemType = (typeof HONOR_ITEM_TYPES)[number];
+
 // --- Tabel Autentikasi Better Auth (Drizzle Adapter SQLite) ---
 
 export const user = sqliteTable("user", {
@@ -428,9 +443,133 @@ export const practiceDecks = sqliteTable(
   ],
 );
 
+// --- 6 Tabel Domain Multiplayer (Fase 6) ---
+
+export const multiplayerRanks = sqliteTable(
+  "multiplayer_ranks",
+  {
+    id: text("id").primaryKey(),
+    characterId: text("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    jlptLevel: text("jlpt_level").$type<JlptLevel>().notNull(),
+    mmr: integer("mmr").notNull().default(0),
+    peakMmr: integer("peak_mmr").notNull().default(0),
+    weeklyMmrGain: integer("weekly_mmr_gain").notNull().default(0),
+    weeklyPeriodKey: text("weekly_period_key").notNull(),
+    monthlyPeriodKey: text("monthly_period_key").notNull(),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    winStreak: integer("win_streak").notNull().default(0),
+    demotionShieldLeft: integer("demotion_shield_left").notNull().default(0),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("mp_ranks_char_jlpt_uidx").on(
+      table.characterId,
+      table.jlptLevel,
+    ),
+    index("mp_ranks_jlpt_mmr_idx").on(table.jlptLevel, table.mmr),
+    index("mp_ranks_jlpt_weekly_idx").on(
+      table.jlptLevel,
+      table.weeklyPeriodKey,
+      table.weeklyMmrGain,
+    ),
+  ],
+);
+
+export const characterMpMeta = sqliteTable("character_mp_meta", {
+  characterId: text("character_id")
+    .primaryKey()
+    .references(() => characters.id, { onDelete: "cascade" }),
+  honorTokens: integer("honor_tokens").notNull().default(0),
+  equippedTitleId: text("equipped_title_id"),
+  equippedFrameId: text("equipped_frame_id"),
+  equippedAuraId: text("equipped_aura_id"),
+  dailyRaidFirstClearAt: integer("daily_raid_first_clear_at"),
+  dailyRaidFirstClearDate: text("daily_raid_first_clear_date"),
+  dailyFriendlyRewardCount: integer("daily_friendly_reward_count")
+    .notNull()
+    .default(0),
+  dailyResetDate: text("daily_reset_date").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const multiplayerMatches = sqliteTable(
+  "multiplayer_matches",
+  {
+    id: text("id").primaryKey(),
+    mode: text("mode").$type<MultiplayerMode>().notNull(),
+    jlptLevel: text("jlpt_level").$type<JlptLevel>().notNull(),
+    resultSummaryJson: text("result_summary_json").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("mp_matches_mode_created_idx").on(table.mode, table.createdAt),
+  ],
+);
+
+export const shadowRecordings = sqliteTable(
+  "shadow_recordings",
+  {
+    id: text("id").primaryKey(),
+    characterId: text("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    characterName: text("character_name").notNull(),
+    gender: text("gender").$type<CharacterGender>().notNull(),
+    jlptLevel: text("jlpt_level").$type<JlptLevel>().notNull(),
+    mmrSnapshot: integer("mmr_snapshot").notNull(),
+    equippedCosmeticsJson: text("equipped_cosmetics_json").notNull(),
+    roundTimingsJson: text("round_timings_json").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("shadow_recordings_jlpt_mmr_idx").on(
+      table.jlptLevel,
+      table.mmrSnapshot,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const honorShopItems = sqliteTable("honor_shop_items", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  type: text("type").$type<HonorItemType>().notNull(),
+  priceTokens: integer("price_tokens").notNull(),
+  assetMetaJson: text("asset_meta_json").notNull(),
+});
+
+export const characterCosmetics = sqliteTable(
+  "character_cosmetics",
+  {
+    id: text("id").primaryKey(),
+    characterId: text("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => honorShopItems.id, { onDelete: "cascade" }),
+    unlockedAt: integer("unlocked_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("char_cosmetics_char_item_uidx").on(
+      table.characterId,
+      table.itemId,
+    ),
+  ],
+);
+
 export type Character = typeof characters.$inferSelect;
 export type StageProgress = typeof stageProgress.$inferSelect;
 export type Lesson = typeof lessons.$inferSelect;
 export type Question = typeof questions.$inferSelect;
 export type SrsCard = typeof srsCards.$inferSelect;
 export type PracticeDeck = typeof practiceDecks.$inferSelect;
+export type MultiplayerRank = typeof multiplayerRanks.$inferSelect;
+export type CharacterMpMeta = typeof characterMpMeta.$inferSelect;
+export type MultiplayerMatch = typeof multiplayerMatches.$inferSelect;
+export type ShadowRecording = typeof shadowRecordings.$inferSelect;
+export type HonorShopItem = typeof honorShopItems.$inferSelect;
+export type CharacterCosmetic = typeof characterCosmetics.$inferSelect;

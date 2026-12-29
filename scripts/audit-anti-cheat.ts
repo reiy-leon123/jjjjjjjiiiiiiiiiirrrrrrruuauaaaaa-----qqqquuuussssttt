@@ -48,7 +48,7 @@ for (const abs of sourceFiles) {
   }
 
   if (
-    /NEXT_PUBLIC_(?:TURSO_AUTH_TOKEN|BETTER_AUTH_SECRET|AUTH_SECRET|GOOGLE_CLIENT_SECRET)/.test(
+    /NEXT_PUBLIC_(?:TURSO_AUTH_TOKEN|BETTER_AUTH_SECRET|AUTH_SECRET|GOOGLE_CLIENT_SECRET|MULTIPLAYER_SECRET)/.test(
       raw,
     )
   ) {
@@ -78,7 +78,27 @@ for (const abs of sourceFiles) {
     }
   }
 
-  if (file.startsWith("src/stores/")) {
+  if (
+    file.startsWith("src/app/api/multiplayer/") &&
+    file.endsWith("/route.ts")
+  ) {
+    const { handlers } = extractRouteHandlers(abs);
+    for (const h of handlers) {
+      if (/\bcorrectIndex\b/.test(h.maskedBody)) {
+        violations.push(
+          `${file}:${h.line} ${h.method} — merujuk correctIndex di endpoint browser multiplayer`,
+        );
+      }
+    }
+  }
+
+  if (file === "src/stores/useMultiplayerStore.ts") {
+    if (/\bcorrectIndex\b/.test(masked)) {
+      violations.push(
+        `${file} — store multiplayer client dilarang memuat field correctIndex`,
+      );
+    }
+  } else if (file.startsWith("src/stores/")) {
     const activeQBlock = raw.match(/activeQuestion[\s\S]{0,400}/);
     if (activeQBlock && /\bcorrectIndex\b/.test(activeQBlock[0])) {
       violations.push(

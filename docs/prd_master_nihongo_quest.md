@@ -31,6 +31,7 @@
 | **Autentikasi** | Better Auth + Drizzle Adapter (`nextCookies`) | Email + Password (`/api/auth/[...all]`), siap Google OAuth di fase akhir. |
 | **Audio (Fase 4)** | Howler.js + Web Speech API | SFX pertarungan, BGM (termasuk tempo Boss Rage `1.12×`), dan pelafalan audio bahasa Jepang (`ja-JP`). |
 | **SRS Engine (Fase 7)** | `ts-fsrs` (FSRS) | Penjadwalan ulang 4 level ala AnkiDroid (*Again / Hard / Good / Easy*) per kombinasi materi dan arah soal. |
+| **Multiplayer Server (Fase 6)** | Cloudflare Workers + Durable Objects | Server WebSocket real-time *server-authoritative* (`mp-server/`) dengan WebSocket Hibernation & autentikasi JWT/HMAC S2S. |
 
 ---
 
@@ -43,9 +44,10 @@
 │   ├── phase_2_core_game_loop_combat.md             # PixiJS v8, Combat, Shortcut, Checkpoint, Save/Load
 │   ├── phase_3_learning_dojo_smart_history.md       # Pembelajaran Kana/Kanji, Trik Hafal, Kanvas Tulis, Riwayat
 │   ├── phase_4_rpg_polish_audio_content_scaling.md  # Boss Battle, Shop/Item, Audio, Bulk Question Importer
-│   ├── phase_6_multiplayer_specification.md         # Spesifikasi Multiplayer (ditunda)
+│   ├── phase_6_multiplayer_specification.md         # Final PRD Multiplayer (Co-op Raid, 1v1 Versus, Ranked, Honor Shop)
 │   ├── phase_7_practice_fsrs_modes_boss_rage.md     # Practice Arena, SRS 4 Level FSRS, Multi-Arah & Boss Rage
 │   └── project_progress_tracker.md                  # Checklist progres antar fase
+├── mp-server/               # Cloudflare Workers + Durable Objects (Fase 6, deploy terpisah)
 ├── public/assets/
 │   ├── avatars/             # kenji.png, yuki.png (PNG/WebP transparan untuk UI)
 │   ├── sprites/             # Texture Atlas (.png + .json) untuk Kenji, Yuki, Monster, Boss
@@ -123,7 +125,7 @@ Semua kalkulasi wajib memiliki fungsi deterministik di `src/lib/combat.ts`:
 ---
 
 ## 7. Skema Database (Drizzle ORM + SQLite/Turso)
-Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel domain Aruji Quest** (10 tabel inti Fase 1–4 + 2 tabel Fase 7: `srs_cards` dan `practice_decks`).
+Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel domain aktif (Fase 1–4 & Fase 7)**, serta **6 tabel domain Multiplayer yang direncanakan pada Fase 6** (total 18 tabel domain setelah Fase 6 dieksekusi).
 
 0. **Tabel Better Auth (`user`, `session`, `account`, `verification`)**
    - Mengikuti skema resmi Drizzle Adapter (`provider: "sqlite"`): `user` (`id` PK, `name`, `email` UNIQUE, `emailVerified`, `image`, `createdAt`, `updatedAt`), `session` (`id`, `expiresAt`, `token` UNIQUE, `userId` FK -> `user.id`), `account` (`id`, `accountId`, `providerId`, `userId` FK -> `user.id`, `password`, token OAuth), dan `verification`.
@@ -189,6 +191,22 @@ Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel d
 12. **`practice_decks`** *(Fase 7 — Preset Custom Deck Latihan di `/practice`)*
     - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `name` (TEXT)
     - `jlptLevelsJson` (TEXT), `categoriesJson` (TEXT), `lessonIdsJson` (TEXT), `studyMode` (TEXT), `updatedAt` (INTEGER)
+13. **`multiplayer_ranks`** *(Fase 6 — Pangkat & MMR Ranked per JLPT + Lazy Reset WIB; Unique: `characterId + jlptLevel`)*
+    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `jlptLevel` (TEXT: `'N5'..'N1'`)
+    - `mmr` (INTEGER), `peakMmr` (INTEGER), `weeklyMmrGain` (INTEGER), `weeklyPeriodKey` (TEXT), `monthlyPeriodKey` (TEXT)
+    - `wins` (INTEGER), `losses` (INTEGER), `winStreak` (INTEGER), `demotionShieldLeft` (INTEGER), `updatedAt` (INTEGER)
+14. **`character_mp_meta`** *(Fase 6 — Honor Tokens, Kosmetik Terpasang & Batas Harian WIB; 1-to-1 `characters`)*
+    - `characterId` (TEXT PK FK -> characters.id cascade), `honorTokens` (INTEGER)
+    - `equippedTitleId` (TEXT nullable), `equippedFrameId` (TEXT nullable), `equippedAuraId` (TEXT nullable)
+    - `dailyRaidFirstClearAt` (INTEGER nullable), `dailyRaidFirstClearDate` (TEXT nullable), `dailyFriendlyRewardCount` (INTEGER), `dailyResetDate` (TEXT), `updatedAt` (INTEGER)
+15. **`multiplayer_matches`** *(Fase 6 — Idempotency `/finalize`, Riwayat & Validasi `save-mistakes`)*
+    - `id` (TEXT PK — `matchId`), `mode` (TEXT: `'coop_raid' | 'versus_ranked' | 'versus_friendly'`), `jlptLevel` (TEXT), `resultSummaryJson` (TEXT), `createdAt` (INTEGER)
+16. **`shadow_recordings`** *(Fase 6 — Rekaman Ghost Opponent Ranked; retensi maks 200/JLPT)*
+    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `characterName` (TEXT), `gender` (TEXT)
+    - `jlptLevel` (TEXT), `mmrSnapshot` (INTEGER), `equippedCosmeticsJson` (TEXT), `roundTimingsJson` (TEXT), `createdAt` (INTEGER)
+17. **`honor_shop_items` & `character_cosmetics`** *(Fase 6 — Kosmetik Non-Pay-to-Win: Title, Frame, Slash Aura, Emote Pack)*
+    - `honor_shop_items`: `id`, `name`, `type` (`'title' | 'frame' | 'aura' | 'emote_pack'`), `priceTokens`, `assetMetaJson`
+    - `character_cosmetics`: `id`, `characterId` (FK -> characters.id cascade), `itemId` (FK -> honor_shop_items.id cascade), `unlockedAt` (Unique: `characterId + itemId`)
 
 ---
 
@@ -207,7 +225,7 @@ Seluruh implementasi backend dan frontend wajib mematuhi aturan keamanan berikut
 - **Fase 2 (`docs/phase_2_core_game_loop_combat.md`):** Integrasi **PixiJS v8 + Zustand**, karakter jalan lurus (*TilingSprite*), encounter monster, kuis pilihan ganda 4 opsi + timer, rumus ATK/DEF/HP & Level Up, Jalan Pintas (*Shortcut Gate*), Checkpoint, Auto-Save & Manual Save/Load.
 - **Fase 3 (`docs/phase_3_learning_dojo_smart_history.md`):** Halaman **Pembelajaran (Dojo)** lengkap untuk Hiragana, Katakana, Kanji + Trik Hafal Cepat, Kanvas Latihan Tulis (*Drawing Pad*), halaman **Riwayat Belajar & Grimoire**, serta algoritma seleksi soal prioritas (SRS ringan).
 - **Fase 4 (`docs/phase_4_rpg_polish_audio_content_scaling.md`):** Boss Battle di akhir zona (efek visual PixiJS v8), Koin & Shop (Weapon/Armor/Consumables), Audio SFX/BGM (Howler.js) + pelafalan Jepang, dan skrip *Bulk Importer* JSON/CSV untuk ribuan soal N5–N1.
-- **Fase 6 (`docs/phase_6_multiplayer_specification.md`):** Spesifikasi Multiplayer *(ditunda)*.
+- **Fase 6 (`docs/phase_6_multiplayer_specification.md`):** Final PRD Multiplayer Hybrid Rp0 (Vercel + Cloudflare Workers & Durable Objects di `mp-server/`): Co-op Boss Raid 2–4 pemain, Versus 1v1 (*Speed Clash*, Ranked MMR & Shadow Opponent + NPC cold-start), Leaderboard Lazy Reset WIB, Honor Shop kosmetik lintas aplikasi, serta sinkronisasi soal salah ke FSRS (`srs_cards`). *(Siap eksekusi 6A → 6B → 6C.)*
 - **Fase 7 (`docs/phase_7_practice_fsrs_modes_boss_rage.md`):** Halaman `/practice` (Custom Deck, Drill 4 Level Anki & Sparring Arena Boneka Kayu), SRS 4 level berbasis `ts-fsrs` per-arah & anti-pengulangan, Pilihan Mode Pengerjaan Multi-Arah (Hub & HUD Adventure), serta **Boss Rage Mode** (40 soal Baca Panjang & Susun Kalimat N5–N1 dengan mekanik High-Risk High-Reward).
 
 ---

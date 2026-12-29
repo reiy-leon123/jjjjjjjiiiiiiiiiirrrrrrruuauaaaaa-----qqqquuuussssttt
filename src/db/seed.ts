@@ -1,5 +1,6 @@
 import { count, sql } from "drizzle-orm";
-import { db, lessons, questions, shopItems } from "./index";
+import { SEED_HONOR_SHOP_ITEMS } from "./honor-shop-data";
+import { db, honorShopItems, lessons, questions, shopItems } from "./index";
 import { SEED_LESSONS, SEED_QUESTIONS, SEED_SHOP_ITEMS } from "./seed-data";
 import { LESSON_STROKE_DATA } from "./stroke-data";
 
@@ -93,14 +94,36 @@ async function seed() {
           },
         });
     }
+
+    for (const honorItem of SEED_HONOR_SHOP_ITEMS) {
+      await tx
+        .insert(honorShopItems)
+        .values({
+          id: honorItem.id,
+          name: honorItem.name,
+          type: honorItem.type,
+          priceTokens: honorItem.priceTokens,
+          assetMetaJson: JSON.stringify(honorItem.assetMeta),
+        })
+        .onConflictDoUpdate({
+          target: honorShopItems.id,
+          set: {
+            name: sql`excluded.name`,
+            type: sql`excluded.type`,
+            priceTokens: sql`excluded.price_tokens`,
+            assetMetaJson: sql`excluded.asset_meta_json`,
+          },
+        });
+    }
   });
 
   const [lessonTotal] = await db.select({ value: count() }).from(lessons);
   const [questionTotal] = await db.select({ value: count() }).from(questions);
   const [shopTotal] = await db.select({ value: count() }).from(shopItems);
+  const [honorTotal] = await db.select({ value: count() }).from(honorShopItems);
 
   console.log(
-    `Seed Aruji Quest selesai: ${lessonTotal?.value ?? 0} materi Dojo, ${questionTotal?.value ?? 0} soal JLPT (N5–N1), ${shopTotal?.value ?? 0} item Toko.`,
+    `Seed Aruji Quest selesai: ${lessonTotal?.value ?? 0} materi Dojo, ${questionTotal?.value ?? 0} soal JLPT (N5–N1), ${shopTotal?.value ?? 0} item Toko, ${honorTotal?.value ?? 0} item Honor Shop.`,
   );
 }
 

@@ -86,3 +86,8 @@ public/items/generated/
 
 # Raw downloaded game audio packs (keep only optimized public/assets/audio/*.mp3)
 public/audio/raw/
+
+# Cloudflare Workers multiplayer server
+mp-server/.wrangler/
+mp-server/.dev.vars
+mp-server/node_modules/

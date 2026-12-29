@@ -1,0 +1,475 @@
+"use client";
+
+import { Application, Graphics, Text } from "pixi.js";
+import { useEffect, useRef } from "react";
+import type { CharacterGender, JlptLevel } from "@/db/schema";
+import {
+  JLPT_STAGE_PALETTES,
+  KENJI_SPRITE_FRAMES,
+  YUKI_SPRITE_FRAMES,
+} from "@/lib/assets";
+import {
+  type MpPlayerView,
+  type MpRaidBossView,
+  useMultiplayerStore,
+} from "@/stores/useMultiplayerStore";
+import { type LoadedPlayerFrames, loadGameAssets } from "../AssetLoader";
+import {
+  FloatingTextManager,
+  MonsterEntity,
+  PlayerEntity,
+} from "../EntitySprite";
+import { ParallaxController } from "../ParallaxController";
+
+interface MultiplayerPixiStageProps {
+  jlptLevel: JlptLevel;
+  bossSpritePath: string;
+  initialPlayers: MpPlayerView[];
+}
+
+interface PartySlotVisual {
+  characterId: string;
+  gender: CharacterGender;
+  entity: PlayerEntity;
+  nameLabel: Text;
+}
+
+export function MultiplayerPixiStage({
+  jlptLevel,
+  bossSpritePath,
+}: MultiplayerPixiStageProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const boss = useMultiplayerStore((s) => s.boss);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let cancelled = false;
+    let initialized = false;
+    let unsubscribe = () => {};
+    let resizeObserver: ResizeObserver | null = null;
+    const disposeFns: Array<() => void> = [];
+    const app = new Application();
+    const palette = JLPT_STAGE_PALETTES[jlptLevel];
+
+    async function boot() {
+      if (!container) return;
+      const initOptions = {
+        resizeTo: container,
+        backgroundColor: palette.skyTop,
+        antialias: true,
+        autoDensity: true,
+        resolution: Math.min(window.devicePixelRatio || 1, 2),
+      };
+
+      try {
+        await app.init({ ...initOptions, preference: "webgpu" });
+      } catch {
+        await app.init({ ...initOptions, preference: "webgl" });
+      }
+
+      if (cancelled) {
+        app.destroy(true, { children: true, texture: false });
+        return;
+      }
+
+      initialized = true;
+      container.replaceChildren(app.canvas);
+
+      const levelSlug = jlptLevel.toLowerCase();
+      const [maleAssets, femaleAssets] = await Promise.all([
+        loadGameAssets(app, "male", jlptLevel, {
+          character: {
+            portrait: null,
+            idle: [...KENJI_SPRITE_FRAMES.idle],
+            run: [...KENJI_SPRITE_FRAMES.run],
+            attack: [...KENJI_SPRITE_FRAMES.attack],
+            hurt: [...KENJI_SPRITE_FRAMES.hurt],
+            jump: [...KENJI_SPRITE_FRAMES.jump],
+          },
+          monsters: [],
+          boss: bossSpritePath,
+          backgrounds: {
+            far: `/backgrounds/${levelSlug}/far.webp`,
+            mid: `/backgrounds/${levelSlug}/mid.webp`,
+            ground: `/backgrounds/${levelSlug}/ground.webp`,
+          },
+        }),
+        loadGameAssets(app, "female", jlptLevel, {
+          character: {
+            portrait: null,
+            idle: [...YUKI_SPRITE_FRAMES.idle],
+            run: [...YUKI_SPRITE_FRAMES.run],
+            attack: [...YUKI_SPRITE_FRAMES.attack],
+            hurt: [...YUKI_SPRITE_FRAMES.hurt],
+            jump: [...YUKI_SPRITE_FRAMES.jump],
+          },
+          monsters: [],
+          boss: bossSpritePath,
+          backgrounds: {},
+        }),
+      ]);
+
+      if (cancelled) {
+        maleAssets.disposeGenerated();
+        femaleAssets.disposeGenerated();
+        app.destroy(true, { children: true, texture: false });
+        return;
+      }
+
+      disposeFns.push(
+        maleAssets.disposeGenerated,
+        femaleAssets.disposeGenerated,
+      );
+
+      const framesByGender: Record<CharacterGender, LoadedPlayerFrames> = {
+        male: maleAssets.playerFrames,
+        female: femaleAssets.playerFrames,
+      };
+
+      const stageW = Math.max(320, app.screen.width);
+      const stageH = Math.max(180, app.screen.height);
+
+      const parallax = new ParallaxController(
+        maleAssets.parallaxTextures,
+        stageW,
+        stageH,
+      );
+      const bossEntity = new MonsterEntity(
+        maleAssets.monsterFrames,
+        maleAssets.bossFrames,
+      );
+      const shieldDome = new Graphics();
+      shieldDome.circle(0, -84, 88).fill({ color: 0x38bdf8, alpha: 0.14 });
+      shieldDome.circle(0, -84, 88).stroke({
+        color: 0x7dd3fc,
+        width: 3,
+        alpha: 0.72,
+      });
+      shieldDome.visible = false;
+
+      const floatingText = new FloatingTextManager();
+      const partySlots = new Map<string, PartySlotVisual>();
+
+      app.stage.addChild(
+        parallax.container,
+        bossEntity.container,
+        shieldDome,
+        floatingText.container,
+      );
+
+      let groundY = parallax.getGroundTopY(stageH);
+      let bossX = Math.min(stageW - 96, stageW * 0.77);
+
+      const syncPartyVisuals = (players: MpPlayerView[]) => {
+        const w = Math.max(320, app.screen.width);
+        const h = Math.max(180, app.screen.height);
+        groundY = parallax.getGroundTopY(h);
+        const activeIds = new Set(players.map((p) => p.characterId));
+
+        for (const [id, slot] of partySlots.entries()) {
+          if (!activeIds.has(id)) {
+            app.stage.removeChild(slot.entity.container, slot.nameLabel);
+            slot.nameLabel.destroy();
+            partySlots.delete(id);
+          }
+        }
+
+        const charH = Math.max(82, Math.min(118, h * 0.54));
+        const maxSpan = Math.min(w * 0.44, 340);
+        const stepX = players.length > 1 ? maxSpan / (players.length - 1) : 0;
+        const startX = Math.max(66, Math.min(110, w * 0.1));
+
+        players.forEach((p, idx) => {
+          let slot = partySlots.get(p.characterId);
+          if (!slot || slot.gender !== p.gender) {
+            if (slot) {
+              app.stage.removeChild(slot.entity.container, slot.nameLabel);
+              slot.nameLabel.destroy();
+            }
+            const entity = new PlayerEntity(framesByGender[p.gender], p.gender);
+            const nameLabel = new Text({
+              text: p.name,
+              style: {
+                fontFamily: "Segoe UI, system-ui, sans-serif",
+                fontSize: 11,
+                fontWeight: "700",
+                fill: 0xf8fafc,
+                stroke: { color: 0x070914, width: 3 },
+              },
+            });
+            nameLabel.anchor.set(0.5, 1);
+            app.stage.addChild(entity.container, nameLabel);
+            slot = {
+              characterId: p.characterId,
+              gender: p.gender,
+              entity,
+              nameLabel,
+            };
+            partySlots.set(p.characterId, slot);
+          }
+
+          const x =
+            players.length === 1
+              ? Math.max(100, w * 0.24)
+              : startX + idx * Math.min(92, stepX);
+          const staggerY = (idx % 2) * 4;
+          slot.entity.setBasePosition(x, groundY + staggerY, charH);
+          slot.entity.container.alpha = p.dropped ? 0.25 : p.hp <= 0 ? 0.5 : 1;
+          slot.nameLabel.text =
+            p.hp <= 0 && !p.dropped ? `♥ ${p.name}` : p.name;
+          slot.nameLabel.x = x;
+          slot.nameLabel.y = groundY + staggerY - charH - 6;
+        });
+
+        // Pastikan floatingText selalu di paling atas
+        app.stage.setChildIndex(
+          floatingText.container,
+          app.stage.children.length - 1,
+        );
+      };
+
+      const syncBossLayout = () => {
+        const w = Math.max(320, app.screen.width);
+        const h = Math.max(180, app.screen.height);
+        parallax.resize(w, h);
+        groundY = parallax.getGroundTopY(h);
+        bossX = Math.min(w - 94, Math.max(w * 0.72, 240));
+        const bossH = Math.max(96, Math.min(134, h * 0.58));
+        bossEntity.setLayout(w, bossX, groundY, bossH);
+        shieldDome.x = bossX;
+        shieldDome.y = groundY;
+        syncPartyVisuals(useMultiplayerStore.getState().players);
+      };
+
+      bossEntity.spawn(0, true);
+      syncBossLayout();
+
+      resizeObserver = new ResizeObserver(syncBossLayout);
+      resizeObserver.observe(container);
+
+      let lastCueSeq = useMultiplayerStore.getState().cueSeq;
+      let shakeTimer = 0;
+
+      const handleStore = (
+        state: ReturnType<typeof useMultiplayerStore.getState>,
+      ) => {
+        syncPartyVisuals(state.players);
+        const currentBoss: MpRaidBossView | null = state.boss;
+        const isEnraged = Boolean(currentBoss?.enraged);
+        const hasShield = (currentBoss?.shieldRoundsLeft ?? 0) > 0;
+        bossEntity.setRageMode(isEnraged);
+        parallax.setRageAtmosphere(isEnraged);
+        parallax.setBossAtmosphere(true);
+        shieldDome.visible = hasShield && (currentBoss?.hp ?? 0) > 0;
+
+        if (state.roomPhase === "MATCH_ENDED" && (currentBoss?.hp ?? 1) <= 0) {
+          bossEntity.playDefeat();
+        }
+
+        if (state.combatCue && state.combatCue.seq !== lastCueSeq) {
+          lastCueSeq = state.combatCue.seq;
+          const cue = state.combatCue;
+          if (cue.kind === "all_out_slash") {
+            shakeTimer = 0.48;
+            floatingText.spawn(
+              "ALL-OUT SLASH +35%!",
+              stageW * 0.5,
+              groundY - 122,
+              0xfbbf24,
+              24,
+            );
+          } else if (cue.kind === "shield_break") {
+            shakeTimer = 0.52;
+            floatingText.spawn(
+              "SHIELD PECAH!",
+              bossX,
+              groundY - 134,
+              0x38bdf8,
+              22,
+            );
+          } else if (cue.kind === "enrage") {
+            shakeTimer = 0.44;
+            floatingText.spawn(
+              "BOSS ENRAGE!",
+              bossX,
+              groundY - 132,
+              0xf43f5e,
+              22,
+            );
+          } else if (cue.kind === "team_heal") {
+            floatingText.spawn(
+              cue.label ?? "+25 HP TIM!",
+              stageW * 0.3,
+              groundY - 118,
+              0x34d399,
+              20,
+            );
+          } else if (cue.kind === "time_extend") {
+            floatingText.spawn(
+              cue.label ?? "+3 DETIK!",
+              stageW * 0.5,
+              groundY - 118,
+              0x38bdf8,
+              20,
+            );
+          } else if (cue.kind === "boss_discount" && cue.label) {
+            floatingText.spawn(
+              "-25% HP BOSS",
+              bossX,
+              groundY - 120,
+              0xfbbf24,
+              18,
+            );
+          }
+
+          if (cue.outcomes) {
+            let bossWasHit = false;
+            let bossAttacked = false;
+            for (const out of cue.outcomes) {
+              const slot = partySlots.get(out.characterId);
+              if (!slot) continue;
+              if (out.isCorrect && out.damageDealt > 0) {
+                bossWasHit = true;
+                slot.entity.playAttack(out.isCritical);
+                floatingText.spawn(
+                  out.isCritical
+                    ? `CRIT -${out.damageDealt}!`
+                    : `-${out.damageDealt}`,
+                  bossX + (Math.random() - 0.5) * 32,
+                  groundY - 96 - Math.random() * 24,
+                  out.isCritical ? 0xfbbf24 : 0xf8fafc,
+                  out.isCritical ? 21 : 17,
+                );
+              } else if (out.damageTaken > 0) {
+                bossAttacked = true;
+                slot.entity.playHurt();
+                floatingText.spawn(
+                  `-${out.damageTaken}`,
+                  slot.entity.container.x,
+                  groundY - 92,
+                  0xf43f5e,
+                  18,
+                );
+              } else if (out.revived) {
+                floatingText.spawn(
+                  "BANGKIT!",
+                  slot.entity.container.x,
+                  groundY - 108,
+                  0x34d399,
+                  19,
+                );
+              }
+            }
+            if (bossWasHit) {
+              bossEntity.playHurt(
+                cue.kind === "all_out_slash" || cue.kind === "shield_break",
+              );
+              shakeTimer = Math.max(shakeTimer, 0.24);
+            }
+            if (bossAttacked) {
+              bossEntity.playAttack();
+              shakeTimer = Math.max(shakeTimer, 0.2);
+            }
+          }
+        }
+      };
+
+      unsubscribe = useMultiplayerStore.subscribe(handleStore);
+      handleStore(useMultiplayerStore.getState());
+
+      app.ticker.add((ticker) => {
+        const deltaSec = Math.min(0.05, ticker.deltaMS / 1000);
+        parallax.update(ticker.deltaTime, false);
+        for (const slot of partySlots.values()) {
+          slot.entity.update(deltaSec, "idle");
+        }
+        bossEntity.update(deltaSec);
+        floatingText.update(deltaSec);
+
+        if (shieldDome.visible) {
+          shieldDome.alpha = 0.72 + Math.sin(performance.now() * 0.006) * 0.22;
+        }
+
+        if (shakeTimer > 0) {
+          shakeTimer -= deltaSec;
+          const intensity = Math.min(12, shakeTimer * 18);
+          app.stage.x = (Math.random() - 0.5) * intensity * 2;
+          app.stage.y = (Math.random() - 0.5) * intensity * 1.4;
+        } else {
+          app.stage.x = 0;
+          app.stage.y = 0;
+        }
+      });
+    }
+
+    void boot();
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      resizeObserver?.disconnect();
+      if (initialized) {
+        for (const fn of disposeFns) fn();
+        app.destroy(true, { children: true, texture: false });
+      }
+    };
+  }, [jlptLevel, bossSpritePath]);
+
+  const bossHpPct =
+    boss && boss.maxHp > 0
+      ? Math.max(0, Math.round((boss.hp / boss.maxHp) * 100))
+      : 100;
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-night-950 shadow-2xl shadow-black/50">
+      <div
+        ref={containerRef}
+        role="img"
+        className="h-[195px] w-full sm:h-[235px]"
+        aria-label={`Arena Co-op Boss Raid zona JLPT ${jlptLevel}`}
+      />
+
+      {boss ? (
+        <div
+          className={`pointer-events-none absolute top-3 right-3 w-52 rounded-xl border bg-night-950/88 p-2.5 backdrop-blur-sm sm:w-64 ${
+            boss.enraged
+              ? "border-rose-400 shadow-lg shadow-rose-700/40"
+              : "border-gold-400/60"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="truncate font-bold text-gold-400">
+              {boss.enraged ? `暴走 · ${boss.name}` : boss.name}
+            </span>
+            <span className="font-mono text-[11px] text-rose-200">
+              {boss.hp}/{boss.maxHp}
+            </span>
+          </div>
+          <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px]">
+            <span className="font-jp text-slate-400">{boss.jpTitle}</span>
+            <div className="flex items-center gap-1">
+              {boss.shieldRoundsLeft > 0 ? (
+                <span className="rounded bg-sky-500/80 px-1.5 py-0.5 font-bold text-white uppercase">
+                  Shield {boss.shieldRoundsLeft}
+                </span>
+              ) : null}
+              {boss.enraged ? (
+                <span className="animate-pulse rounded bg-rose-600/85 px-1.5 py-0.5 font-bold text-white uppercase">
+                  Enrage
+                </span>
+              ) : null}
+            </div>
+          </div>
+          <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-900">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-crimson-600 via-rose-500 to-gold-400 transition-all duration-300"
+              style={{ width: `${bossHpPct}%` }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

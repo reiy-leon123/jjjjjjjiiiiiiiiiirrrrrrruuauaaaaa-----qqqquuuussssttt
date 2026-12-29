@@ -1,0 +1,13 @@
+name = "aruji-quest-mp"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[durable_objects]
+bindings = [
+  { name = "COOP_RAID_ROOM", class_name = "CoopRaidRoom" },
+  { name = "MATCHMAKER", class_name = "Matchmaker" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CoopRaidRoom", "Matchmaker"]

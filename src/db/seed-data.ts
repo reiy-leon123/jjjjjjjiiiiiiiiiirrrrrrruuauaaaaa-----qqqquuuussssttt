@@ -16,6 +16,8 @@ import { KANJI_N5_LESSONS_B } from "./lessons/kanji-n5-b";
 import { KATAKANA_LESSONS } from "./lessons/katakana";
 import type { SeedLesson } from "./lessons/types";
 import { BOSS_RAGE_QUESTIONS } from "./questions/boss-rage";
+import { N1_EXTRA_QUESTIONS } from "./questions/n1";
+import { N2_EXTRA_QUESTIONS } from "./questions/n2";
 import { N3_EXTRA_QUESTIONS } from "./questions/n3";
 import { N4_EXTRA_QUESTIONS } from "./questions/n4";
 import { N5_EXTRA_QUESTIONS } from "./questions/n5";
@@ -1017,6 +1019,8 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
   ...N5_EXTRA_QUESTIONS,
   ...N4_EXTRA_QUESTIONS,
   ...N3_EXTRA_QUESTIONS,
+  ...N2_EXTRA_QUESTIONS,
+  ...N1_EXTRA_QUESTIONS,
   ...BOSS_RAGE_QUESTIONS,
 ];
 

@@ -15,8 +15,10 @@ import {
 } from "./lib/scan";
 
 const API_DIR = path.join(ROOT_DIR, "src/app/api");
+const INTERNAL_MP_PREFIX = "src/app/api/internal/multiplayer/";
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const ORIGIN_GUARD = /\b(assert|is)SameOriginMutation\s*\(/;
+const INTERNAL_HMAC_GUARD = /\brequireInternalMultiplayerHmac\s*\(/;
 
 heading("Audit Asal Permintaan — setiap handler mutasi membatasi origin");
 
@@ -43,7 +45,11 @@ for (const abs of routeFiles) {
   for (const h of handlers) {
     if (!MUTATION_METHODS.has(h.method)) continue;
     total++;
-    if (ORIGIN_GUARD.test(h.maskedBody)) {
+    const isInternalMp = h.file.startsWith(INTERNAL_MP_PREFIX);
+    if (
+      ORIGIN_GUARD.test(h.maskedBody) ||
+      (isInternalMp && INTERNAL_HMAC_GUARD.test(h.maskedBody))
+    ) {
       guarded++;
     } else {
       violations.push(`${h.file}:${h.line} ${h.method}`);

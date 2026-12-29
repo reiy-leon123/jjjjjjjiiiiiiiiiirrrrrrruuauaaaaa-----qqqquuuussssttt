@@ -20,7 +20,9 @@ import {
 } from "./lib/scan";
 
 const API_DIR = path.join(ROOT_DIR, "src/app/api");
+const INTERNAL_MP_PREFIX = "src/app/api/internal/multiplayer/";
 const GUARD_CALL = /\b(requireSession|requireOwnedCharacter)\s*\(/;
+const INTERNAL_HMAC_GUARD = /\brequireInternalMultiplayerHmac\s*\(/;
 const PUBLIC_CALL = /\baksesPublik\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/;
 
 function findLocalGuardedHelpers(raw: string): string[] {
@@ -83,9 +85,11 @@ for (const abs of routeFiles) {
   for (const h of handlers) {
     totalHandlers++;
     const loc = `${h.file}:${h.line} ${h.method}`;
+    const isInternalMp = h.file.startsWith(INTERNAL_MP_PREFIX);
     const hasGuard =
       GUARD_CALL.test(h.maskedBody) ||
-      Boolean(localHelperRe?.test(h.maskedBody));
+      Boolean(localHelperRe?.test(h.maskedBody)) ||
+      (isInternalMp && INTERNAL_HMAC_GUARD.test(h.maskedBody));
     const pubMatch = h.rawBody.match(PUBLIC_CALL);
     const hasPublicMarker = /\baksesPublik\s*\(/.test(h.maskedBody);
 

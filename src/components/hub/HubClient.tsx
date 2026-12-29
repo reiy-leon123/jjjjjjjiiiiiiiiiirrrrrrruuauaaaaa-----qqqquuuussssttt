@@ -19,6 +19,7 @@ import {
   Swords,
   Trophy,
   UserRoundPen,
+  Users,
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
@@ -42,6 +43,15 @@ import type { EquippedBonuses } from "@/lib/shop-service";
 import { STUDY_MODE_OPTIONS } from "@/lib/study-modes";
 import { expToNextLevel } from "@/lib/validators";
 
+interface HubMpSummary {
+  honorTokens: number;
+  rankName: string;
+  rankKanji: string;
+  rankBadgeClass: string;
+  weeklyBossName: string;
+  weeklyBossTitle: string;
+}
+
 interface HubClientProps {
   userEmail: string;
   character: Character;
@@ -50,6 +60,7 @@ interface HubClientProps {
   saveSlotCount: number;
   adventureLogCount: number;
   bonuses: EquippedBonuses;
+  mpSummary?: HubMpSummary;
 }
 
 export function HubClient({
@@ -60,6 +71,7 @@ export function HubClient({
   saveSlotCount,
   adventureLogCount,
   bonuses,
+  mpSummary,
 }: HubClientProps) {
   const router = useRouter();
   const isSubmittingRef = useRef(false);
@@ -591,6 +603,59 @@ export function HubClient({
               className="mt-5 inline-flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
             >
               <span>Kunjungi Toko</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </section>
+
+        {/* Banner Arena Multiplayer (Fase 6) */}
+        <section className="rounded-3xl border border-rose-500/35 bg-gradient-to-r from-rose-950/50 via-night-900 to-indigo-950/50 p-5 shadow-xl shadow-black/35 sm:p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-start gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-500/15">
+                <Users className="h-6 w-6 text-rose-300" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-extrabold text-slate-50">
+                    Arena Multiplayer
+                  </h2>
+                  <span className="rounded-full border border-gold-400/40 bg-gold-500/15 px-2.5 py-0.5 text-[11px] font-bold text-gold-400">
+                    Co-op Boss Raid 2–4 Pemain
+                  </span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                  Bentuk party 2–4 pendekar untuk menaklukkan{" "}
+                  <strong className="text-rose-200">
+                    {mpSummary?.weeklyBossName ?? "Raid Boss Mingguan"}
+                  </strong>
+                  {mpSummary?.weeklyBossTitle
+                    ? ` · ${mpSummary.weeklyBossTitle}`
+                    : ""}
+                  . Hadiah 2× Koin &amp; Honor Token untuk kemenangan pertama
+                  harian!
+                </p>
+                {mpSummary ? (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 font-semibold ${mpSummary.rankBadgeClass}`}
+                    >
+                      {mpSummary.rankName} ·{" "}
+                      <span className="font-jp">{mpSummary.rankKanji}</span>
+                    </span>
+                    <span className="rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 font-semibold text-gold-400">
+                      {mpSummary.honorTokens} Honor Token
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <Link
+              href="/multiplayer"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-crimson-500 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-rose-900/40 transition hover:from-rose-500 hover:to-crimson-400"
+            >
+              <span>Masuk Arena</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

@@ -1,6 +1,6 @@
 # FASE 7: Practice Arena, SRS 4 Level (FSRS), Multi-Arah Soal & Boss Rage Mode
 
-> **Status:** Aktif dikerjakan (Fase 6 Multiplayer ditunda untuk tahap berikutnya).
+> **Status:** Selesai & Terverifikasi (Fase 6 Multiplayer kini menjadi fase aktif berikutnya).
 > **Ketergantungan:** Memerlukan Fase 1–4 serta paket materi Dojo N5–N3 dan audio lokal `.mp3`.
 
 ---

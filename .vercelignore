@@ -49,3 +49,6 @@ public/items/potions/
 public/items/weapon/
 public/items/weapon-armor-dark-fantasy/
 public/items/generated/
+
+# Cloudflare Workers multiplayer server (deploy terpisah)
+mp-server/

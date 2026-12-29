@@ -4,6 +4,7 @@ import path from "node:path";
 import { COIN_ICON_ASSET, getShopItemIcon } from "@/lib/assets";
 import { parseStrokeDataJson } from "@/lib/srs";
 import { shopItemEffectSchema } from "@/lib/validators";
+import { SEED_HONOR_SHOP_ITEMS } from "./honor-shop-data";
 import { getKanjiJukugo } from "./lessons/kanji-jukugo";
 import { getKanjiTheme } from "./lessons/kanji-themes";
 import { JLPT_LEVELS } from "./schema";
@@ -373,5 +374,38 @@ describe("seed-data integrity", () => {
     }
     expect(COIN_ICON_ASSET).toBe("/items/coin.webp");
     expect(fs.existsSync(path.join(publicDir, COIN_ICON_ASSET))).toBe(true);
+  });
+
+  test("menyediakan >= 23 soal MCQ non-rage untuk N2 & N1 serta katalog Honor Shop kosmetik valid", () => {
+    for (const level of ["N2", "N1"] as const) {
+      const mpPool = SEED_QUESTIONS.filter(
+        (q) =>
+          q.jlptLevel === level &&
+          (q.questionFormat ?? "mcq") === "mcq" &&
+          q.difficulty !== "boss_rage",
+      );
+      expect(mpPool.length).toBeGreaterThanOrEqual(23);
+    }
+
+    expect(SEED_HONOR_SHOP_ITEMS.length).toBeGreaterThanOrEqual(14);
+    const ids = new Set(SEED_HONOR_SHOP_ITEMS.map((item) => item.id));
+    expect(ids.size).toBe(SEED_HONOR_SHOP_ITEMS.length);
+
+    for (const type of ["title", "frame", "aura", "emote_pack"] as const) {
+      expect(SEED_HONOR_SHOP_ITEMS.some((item) => item.type === type)).toBe(
+        true,
+      );
+    }
+
+    for (const item of SEED_HONOR_SHOP_ITEMS) {
+      expect(item.priceTokens).toBeGreaterThan(0);
+      expect(item.assetMeta.description.trim().length).toBeGreaterThan(5);
+      if (item.type === "emote_pack") {
+        expect(item.assetMeta.emotes?.length ?? 0).toBeGreaterThanOrEqual(2);
+      }
+      if (item.type === "aura") {
+        expect(item.assetMeta.colorHex).toMatch(/^#[0-9a-fA-F]{6}$/);
+      }
+    }
   });
 });
