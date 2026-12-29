@@ -3,7 +3,7 @@
 import { CheckCircle2, Volume2, XCircle } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
-import { audioEngine } from "@/lib/audio";
+import { audioEngine, type SpeechFeedback } from "@/lib/audio";
 import type { PracticeQuestionDTO } from "@/lib/question-engine";
 import {
   isContinueShortcut,
@@ -41,9 +41,16 @@ export function PracticeDrillPanel({
   onExit,
 }: PracticeDrillPanelProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
+    state: "idle",
+  });
   const answered = selectedKey !== null;
   const isCorrect = selectedKey === item.answerKey;
   const suggestedRating: FsrsRatingValue = isCorrect ? 3 : 1;
+
+  useEffect(() => {
+    return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
+  }, []);
 
   useEffect(() => {
     setSelectedKey(null);
@@ -143,32 +150,41 @@ export function PracticeDrillPanel({
         <p className="text-sm font-medium text-slate-300">{item.prompt}</p>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-slate-800 bg-night-950/90 px-5 py-6">
           {item.hideSymbolUntilAnswered && !answered ? (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  audioEngine.speakJapanese(item.speechText, item.audioUrl, {
-                    rate: 1,
-                  })
-                }
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-5 py-2.5 text-sm font-bold text-gold-300 transition hover:bg-gold-500/25"
-              >
-                <Volume2 className="h-5 w-5" />
-                <span>Putar Audio (1×)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  audioEngine.speakJapanese(item.speechText, item.audioUrl, {
-                    rate: 0.7,
-                  })
-                }
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-slate-700 bg-night-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:border-gold-400/60"
-              >
-                <Volume2 className="h-4 w-4" />
-                <span>Lambat (0.7×)</span>
-              </button>
-            </>
+            <div className="flex flex-col items-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    audioEngine.speakJapanese(item.speechText, item.audioUrl, {
+                      rate: 1,
+                    })
+                  }
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-5 py-2.5 text-sm font-bold text-gold-300 transition hover:bg-gold-500/25"
+                >
+                  <Volume2 className="h-5 w-5" />
+                  <span>Putar Audio (1×)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    audioEngine.speakJapanese(item.speechText, item.audioUrl, {
+                      rate: 0.7,
+                    })
+                  }
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-slate-700 bg-night-900 px-4 py-2 text-xs font-semibold text-slate-200 hover:border-gold-400/60"
+                >
+                  <Volume2 className="h-4 w-4" />
+                  <span>Lambat (0.7×)</span>
+                </button>
+              </div>
+              {(speechFeedback.state === "error" ||
+                speechFeedback.state === "no_ja_voice") &&
+              speechFeedback.message ? (
+                <p role="status" className="text-xs text-amber-200">
+                  {speechFeedback.message}
+                </p>
+              ) : null}
+            </div>
           ) : (
             <p className="font-jp text-4xl font-bold text-slate-50 sm:text-5xl">
               {answered ? item.symbol : (item.subPrompt ?? item.symbol)}

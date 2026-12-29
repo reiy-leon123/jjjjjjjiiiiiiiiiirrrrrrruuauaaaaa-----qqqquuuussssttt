@@ -6,6 +6,7 @@ export const COOP_CATEGORIES = [
   "kanji",
   "vocab",
   "grammar",
+  "listening",
 ] as const;
 export type CoopQuestionCategory = (typeof COOP_CATEGORIES)[number];
 
@@ -13,9 +14,9 @@ export function getValidCoopCategories(
   jlptLevel: JlptLevel,
 ): CoopQuestionCategory[] {
   if (jlptLevel === "N5") {
-    return ["mixed", "kana", "kanji", "vocab", "grammar"];
+    return ["mixed", "kana", "kanji", "vocab", "grammar", "listening"];
   }
-  return ["mixed", "kanji", "vocab", "grammar"];
+  return ["mixed", "kanji", "vocab", "grammar", "listening"];
 }
 
 export function normalizeCoopCategory(

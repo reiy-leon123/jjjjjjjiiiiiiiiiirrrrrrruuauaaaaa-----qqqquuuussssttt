@@ -18,6 +18,7 @@ function makeLesson(
     theme: null,
     themeLabel: null,
     jukugo: [],
+    readingGuide: null,
     orderIndex: 1,
     status: "new",
     practiceCount: 0,

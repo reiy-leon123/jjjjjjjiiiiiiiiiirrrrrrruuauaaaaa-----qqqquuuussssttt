@@ -9,8 +9,12 @@ import {
   Square,
   Undo2,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { LessonStrokeData, StrokePath, StrokePoint } from "@/lib/srs";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  isSvgStrokePath,
+  type LessonStrokeData,
+  type StrokePath,
+} from "@/lib/srs";
 
 interface WritingCanvasProps {
   symbol: string;
@@ -20,9 +24,91 @@ interface WritingCanvasProps {
   onCompletePractice: () => void;
 }
 
+interface BrushPoint {
+  x: number;
+  y: number;
+  t: number;
+  w: number;
+}
+
+type BrushStroke = BrushPoint[];
+
+interface SvgStrokeMetric {
+  d: string;
+  length: number;
+  startX: number;
+  startY: number;
+}
+
 const STROKE_DURATION_MS = 650;
 const STROKE_GAP_MS = 180;
 const CANVAS_CSS_SIZE = 260;
+const KVG_VIEWBOX = 109;
+const BASE_BRUSH_WIDTH = 8.4;
+const MIN_BRUSH_WIDTH = 5.4;
+const MAX_BRUSH_WIDTH = 10.2;
+
+function easeInOutCubic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return clamped < 0.5
+    ? 4 * clamped * clamped * clamped
+    : 1 - (-2 * clamped + 2) ** 3 / 2;
+}
+
+function drawBrushStroke(ctx: CanvasRenderingContext2D, stroke: BrushStroke) {
+  if (stroke.length === 0) return;
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.strokeStyle = "#f8fafc";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  const first = stroke[0];
+  if (!first) return;
+
+  if (stroke.length === 1) {
+    ctx.beginPath();
+    ctx.arc(first.x, first.y, first.w / 2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (stroke.length === 2) {
+    const second = stroke[1] as BrushPoint;
+    ctx.beginPath();
+    ctx.lineWidth = (first.w + second.w) / 2;
+    ctx.moveTo(first.x, first.y);
+    ctx.lineTo(second.x, second.y);
+    ctx.stroke();
+    return;
+  }
+
+  // Gambar tiap segmen memakai kurva kuadratik midpoint agar garis terasa halus seperti kuas
+  for (let i = 1; i < stroke.length - 1; i += 1) {
+    const p0 = stroke[i - 1] as BrushPoint;
+    const p1 = stroke[i] as BrushPoint;
+    const p2 = stroke[i + 1] as BrushPoint;
+
+    const startX = i === 1 ? p0.x : (p0.x + p1.x) / 2;
+    const startY = i === 1 ? p0.y : (p0.y + p1.y) / 2;
+    const endX = (p1.x + p2.x) / 2;
+    const endY = (p1.y + p2.y) / 2;
+
+    ctx.beginPath();
+    ctx.lineWidth = p1.w;
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(p1.x, p1.y, endX, endY);
+    ctx.stroke();
+  }
+
+  const prev = stroke[stroke.length - 2] as BrushPoint;
+  const last = stroke[stroke.length - 1] as BrushPoint;
+  ctx.beginPath();
+  ctx.lineWidth = (prev.w + last.w) / 2;
+  ctx.moveTo((prev.x + last.x) / 2, (prev.y + last.y) / 2);
+  ctx.lineTo(last.x, last.y);
+  ctx.stroke();
+}
 
 export function WritingCanvas({
   symbol,
@@ -32,18 +118,28 @@ export function WritingCanvas({
   onCompletePractice,
 }: WritingCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const measurePathRefs = useRef<Array<SVGPathElement | null>>([]);
   const rafRef = useRef<number | null>(null);
   const drawingRef = useRef(false);
+  const activeStrokeRef = useRef<BrushStroke | null>(null);
 
-  const [strokes, setStrokes] = useState<StrokePath[]>([]);
-  const [activeStroke, setActiveStroke] = useState<StrokePath | null>(null);
+  const [strokes, setStrokes] = useState<BrushStroke[]>([]);
+  const [activeStroke, setActiveStroke] = useState<BrushStroke | null>(null);
   const [showGuide, setShowGuide] = useState(true);
   const [isPlayingOrder, setIsPlayingOrder] = useState(false);
   const [hintMessage, setHintMessage] = useState<string | null>(null);
+  const [svgMetrics, setSvgMetrics] = useState<SvgStrokeMetric[]>([]);
   const [animationState, setAnimationState] = useState<{
     completedCount: number;
     currentProgress: number;
   } | null>(null);
+
+  const svgPaths = useMemo(
+    () => strokePaths.filter(isSvgStrokePath),
+    [strokePaths],
+  );
+  const isKanjiVgMode =
+    strokePaths.length > 0 && svgPaths.length === strokePaths.length;
 
   const stopAnimation = useCallback(() => {
     if (rafRef.current !== null) {
@@ -58,6 +154,7 @@ export function WritingCanvas({
   useEffect(() => {
     setStrokes([]);
     setActiveStroke(null);
+    activeStrokeRef.current = null;
     setHintMessage(null);
     stopAnimation();
     return () => {
@@ -67,6 +164,31 @@ export function WritingCanvas({
       }
     };
   }, [symbol, stopAnimation]);
+
+  // Ukur panjang & titik awal tiap path KanjiVG untuk nomor guratan dan panah animasi
+  useEffect(() => {
+    if (!isKanjiVgMode) {
+      setSvgMetrics([]);
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      const next: SvgStrokeMetric[] = svgPaths.map((d, idx) => {
+        const el = measurePathRefs.current[idx];
+        if (!el) {
+          return { d, length: 0, startX: 0, startY: 0 };
+        }
+        try {
+          const length = el.getTotalLength();
+          const start = el.getPointAtLength(0);
+          return { d, length, startX: start.x, startY: start.y };
+        } catch {
+          return { d, length: 0, startX: 0, startY: 0 };
+        }
+      });
+      setSvgMetrics(next);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isKanjiVgMode, svgPaths]);
 
   const drawFrame = useCallback(() => {
     const canvas = canvasRef.current;
@@ -89,80 +211,78 @@ export function WritingCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    // Latar gelap + garis bantu kuadran 2x2
-    ctx.fillStyle = "#090d1c";
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.save();
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([5, 5]);
-    ctx.beginPath();
-    ctx.moveTo(width / 2, 0);
-    ctx.lineTo(width / 2, height);
-    ctx.moveTo(0, height / 2);
-    ctx.lineTo(width, height / 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // Watermark huruf tipis sebagai panduan menjiplak
-    if (showGuide) {
-      ctx.save();
-      ctx.fillStyle = "rgba(226, 232, 240, 0.16)";
-      ctx.font = `700 ${Math.round(width * 0.72)}px "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Noto Sans JP", sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(symbol, width / 2, height / 2 + 4);
-      ctx.restore();
+    // Fallback watermark teks & polyline hanya jika data bukan SVG KanjiVG
+    if (!isKanjiVgMode) {
+      if (showGuide) {
+        ctx.save();
+        ctx.fillStyle = "rgba(226, 232, 240, 0.16)";
+        ctx.font = `700 ${Math.round(width * 0.72)}px "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Noto Sans JP", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(symbol, width / 2, height / 2 + 4);
+        ctx.restore();
+      }
+      if (animationState && strokePaths.length > 0) {
+        const legacyStrokes = strokePaths.filter((entry): entry is StrokePath =>
+          Array.isArray(entry),
+        );
+        drawLegacyStrokeOrderOverlay(
+          ctx,
+          legacyStrokes,
+          animationState,
+          width,
+          height,
+        );
+      }
     }
 
-    // Animasi urutan guratan jika aktif
-    if (animationState && strokePaths.length > 0) {
-      drawStrokeOrderOverlay(ctx, strokePaths, animationState, width, height);
-    }
-
-    // Guratan user
+    // Coretan tangan user bergaya kuas halus
     ctx.save();
-    ctx.strokeStyle = "#f8fafc";
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 8;
-
     const allUserStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
     for (const stroke of allUserStrokes) {
-      if (stroke.length === 0) continue;
-      ctx.beginPath();
-      const first = stroke[0];
-      if (!first) continue;
-      ctx.moveTo((first[0] / 100) * width, (first[1] / 100) * height);
-      if (stroke.length === 1) {
-        ctx.lineTo(
-          (first[0] / 100) * width + 0.1,
-          (first[1] / 100) * height + 0.1,
-        );
-      } else {
-        for (let i = 1; i < stroke.length; i += 1) {
-          const pt = stroke[i];
-          if (!pt) continue;
-          ctx.lineTo((pt[0] / 100) * width, (pt[1] / 100) * height);
-        }
-      }
-      ctx.stroke();
+      drawBrushStroke(ctx, stroke);
     }
     ctx.restore();
-  }, [activeStroke, animationState, showGuide, strokePaths, strokes, symbol]);
+  }, [
+    activeStroke,
+    animationState,
+    isKanjiVgMode,
+    showGuide,
+    strokePaths,
+    strokes,
+    symbol,
+  ]);
 
   useEffect(() => {
     drawFrame();
   }, [drawFrame]);
 
-  function getNormalizedPoint(
-    event: React.PointerEvent<HTMLCanvasElement>,
-  ): StrokePoint {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 100;
-    const y = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 100;
-    return [Math.max(0, Math.min(100, x)), Math.max(0, Math.min(100, y))];
+  function toCanvasPoint(
+    clientX: number,
+    clientY: number,
+    rect: DOMRect,
+    prev: BrushPoint | null,
+    now: number,
+  ): BrushPoint {
+    const x =
+      ((clientX - rect.left) / Math.max(1, rect.width)) * CANVAS_CSS_SIZE;
+    const y =
+      ((clientY - rect.top) / Math.max(1, rect.height)) * CANVAS_CSS_SIZE;
+    const clampedX = Math.max(0, Math.min(CANVAS_CSS_SIZE, x));
+    const clampedY = Math.max(0, Math.min(CANVAS_CSS_SIZE, y));
+
+    if (!prev) {
+      return { x: clampedX, y: clampedY, t: now, w: BASE_BRUSH_WIDTH };
+    }
+    const dt = Math.max(4, now - prev.t);
+    const dist = Math.hypot(clampedX - prev.x, clampedY - prev.y);
+    const velocity = dist / dt; // px/ms
+    const targetW = Math.max(
+      MIN_BRUSH_WIDTH,
+      Math.min(MAX_BRUSH_WIDTH, MAX_BRUSH_WIDTH - velocity * 3.1),
+    );
+    const smoothW = prev.w * 0.65 + targetW * 0.35;
+    return { x: clampedX, y: clampedY, t: now, w: smoothW };
   }
 
   function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -170,24 +290,60 @@ export function WritingCanvas({
     setHintMessage(null);
     event.currentTarget.setPointerCapture(event.pointerId);
     drawingRef.current = true;
-    setActiveStroke([getNormalizedPoint(event)]);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const pt = toCanvasPoint(
+      event.clientX,
+      event.clientY,
+      rect,
+      null,
+      performance.now(),
+    );
+    activeStrokeRef.current = [pt];
+    setActiveStroke([pt]);
   }
 
   function handlePointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
     if (!drawingRef.current) return;
-    const point = getNormalizedPoint(event);
-    setActiveStroke((prev) => (prev ? [...prev, point] : [point]));
+    const rect = event.currentTarget.getBoundingClientRect();
+    const current = activeStrokeRef.current ?? [];
+    let prev = current[current.length - 1] ?? null;
+
+    const nativeEvent = event.nativeEvent as PointerEvent & {
+      getCoalescedEvents?: () => PointerEvent[];
+    };
+    const samples =
+      typeof nativeEvent.getCoalescedEvents === "function"
+        ? nativeEvent.getCoalescedEvents()
+        : [nativeEvent];
+
+    const appended: BrushPoint[] = [];
+    const baseTime = performance.now();
+    for (let i = 0; i < samples.length; i += 1) {
+      const s = samples[i];
+      if (!s) continue;
+      const sampleTime =
+        samples.length > 1 ? baseTime - (samples.length - 1 - i) * 4 : baseTime;
+      const pt = toCanvasPoint(s.clientX, s.clientY, rect, prev, sampleTime);
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.8) {
+        appended.push(pt);
+        prev = pt;
+      }
+    }
+    if (appended.length === 0) return;
+    const next = [...current, ...appended];
+    activeStrokeRef.current = next;
+    setActiveStroke(next);
   }
 
   function finalizeStroke() {
     if (!drawingRef.current) return;
     drawingRef.current = false;
-    setActiveStroke((current) => {
-      if (current && current.length > 0) {
-        setStrokes((prev) => [...prev, current]);
-      }
-      return null;
-    });
+    const current = activeStrokeRef.current;
+    activeStrokeRef.current = null;
+    setActiveStroke(null);
+    if (current && current.length > 0) {
+      setStrokes((prev) => [...prev, current]);
+    }
   }
 
   function handlePlayOrder() {
@@ -215,8 +371,11 @@ export function WritingCanvas({
         return;
       }
       const inStep = elapsed - idx * totalStep;
-      const progress = Math.min(1, inStep / STROKE_DURATION_MS);
-      setAnimationState({ completedCount: idx, currentProgress: progress });
+      const rawProgress = Math.min(1, inStep / STROKE_DURATION_MS);
+      setAnimationState({
+        completedCount: idx,
+        currentProgress: easeInOutCubic(rawProgress),
+      });
       rafRef.current = requestAnimationFrame(tick);
     }
 
@@ -233,6 +392,31 @@ export function WritingCanvas({
     setHintMessage(null);
     onCompletePractice();
   }
+
+  // Hitung posisi & sudut ujung panah untuk guratan aktif KanjiVG
+  const activeTip = useMemo(() => {
+    if (!isKanjiVgMode || !animationState) return null;
+    const idx = animationState.completedCount;
+    const metric = svgMetrics[idx];
+    const el = measurePathRefs.current[idx];
+    if (!metric || !el || metric.length <= 0) return null;
+    const dist = Math.max(
+      0,
+      Math.min(metric.length, metric.length * animationState.currentProgress),
+    );
+    const prevDist = Math.max(0, dist - 1.2);
+    try {
+      const tip = el.getPointAtLength(dist);
+      const back = el.getPointAtLength(prevDist);
+      const angle =
+        dist > 0.2
+          ? (Math.atan2(tip.y - back.y, tip.x - back.x) * 180) / Math.PI
+          : 0;
+      return { x: tip.x, y: tip.y, angle };
+    } catch {
+      return null;
+    }
+  }, [animationState, isKanjiVgMode, svgMetrics]);
 
   return (
     <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-800 bg-night-950/80 p-4">
@@ -252,7 +436,130 @@ export function WritingCanvas({
         </div>
       </div>
 
-      <div className="relative aspect-square w-full max-w-[260px] overflow-hidden rounded-2xl border border-slate-700/90 shadow-inner shadow-black/50">
+      <div className="relative aspect-square w-full max-w-[260px] overflow-hidden rounded-2xl border border-slate-700/90 bg-[#090d1c] shadow-inner shadow-black/50">
+        {/* Garis kuadran & lapisan panduan SVG KanjiVG presisi (100% sejajar animasi) */}
+        <svg
+          viewBox={`0 0 ${KVG_VIEWBOX} ${KVG_VIEWBOX}`}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        >
+          <line
+            x1={KVG_VIEWBOX / 2}
+            y1={0}
+            x2={KVG_VIEWBOX / 2}
+            y2={KVG_VIEWBOX}
+            stroke="rgba(148, 163, 184, 0.22)"
+            strokeWidth={0.5}
+            strokeDasharray="2.5 2.5"
+          />
+          <line
+            x1={0}
+            y1={KVG_VIEWBOX / 2}
+            x2={KVG_VIEWBOX}
+            y2={KVG_VIEWBOX / 2}
+            stroke="rgba(148, 163, 184, 0.22)"
+            strokeWidth={0.5}
+            strokeDasharray="2.5 2.5"
+          />
+
+          {/* Path tersembunyi untuk pengukuran panjang & titik panah */}
+          {isKanjiVgMode
+            ? svgPaths.map((d, idx) => (
+                <path
+                  key={`measure-${symbol}-${d}`}
+                  ref={(node) => {
+                    measurePathRefs.current[idx] = node;
+                  }}
+                  d={d}
+                  fill="none"
+                  stroke="transparent"
+                />
+              ))
+            : null}
+
+          {/* Siluet panduan kaligrafi KanjiVG */}
+          {isKanjiVgMode && showGuide
+            ? svgPaths.map((d) => (
+                <path
+                  key={`guide-${symbol}-${d}`}
+                  d={d}
+                  fill="none"
+                  stroke="rgba(226, 232, 240, 0.22)"
+                  strokeWidth={6.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ))
+            : null}
+
+          {/* Animasi urutan guratan KanjiVG */}
+          {isKanjiVgMode && animationState
+            ? svgPaths.map((d, idx) => {
+                const isCompleted = idx < animationState.completedCount;
+                const isCurrent = idx === animationState.completedCount;
+                if (!isCompleted && !isCurrent) return null;
+                const metric = svgMetrics[idx];
+                const totalLen = metric?.length ?? 0;
+                const dashOffset =
+                  isCurrent && totalLen > 0
+                    ? totalLen * (1 - animationState.currentProgress)
+                    : 0;
+                return (
+                  <g key={`anim-${symbol}-${d}`}>
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={
+                        isCompleted
+                          ? "rgba(251, 191, 36, 0.5)"
+                          : "rgba(251, 191, 36, 0.98)"
+                      }
+                      strokeWidth={isCurrent ? 3.8 : 2.8}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeDasharray={
+                        isCurrent && totalLen > 0 ? totalLen : undefined
+                      }
+                      strokeDashoffset={
+                        isCurrent && totalLen > 0 ? dashOffset : undefined
+                      }
+                    />
+                    {metric && (metric.startX !== 0 || metric.startY !== 0) ? (
+                      <g
+                        transform={`translate(${metric.startX}, ${metric.startY})`}
+                      >
+                        <circle
+                          r={3.4}
+                          fill={
+                            isCurrent ? "#f59e0b" : "rgba(245, 158, 11, 0.72)"
+                          }
+                        />
+                        <text
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill="#0b1022"
+                          fontSize={4.2}
+                          fontWeight={700}
+                        >
+                          {idx + 1}
+                        </text>
+                      </g>
+                    ) : null}
+                  </g>
+                );
+              })
+            : null}
+
+          {activeTip ? (
+            <g
+              transform={`translate(${activeTip.x}, ${activeTip.y}) rotate(${activeTip.angle})`}
+            >
+              <polygon points="2.8,0 -2.1,-2 -2.1,2" fill="#fde68a" />
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Kanvas transparan untuk coretan tangan user bergaya kuas halus */}
         <canvas
           ref={canvasRef}
           role="img"
@@ -262,7 +569,7 @@ export function WritingCanvas({
           onPointerMove={handlePointerMove}
           onPointerUp={finalizeStroke}
           onPointerCancel={finalizeStroke}
-          className="h-full w-full cursor-crosshair select-none"
+          className="relative z-10 h-full w-full cursor-crosshair select-none"
         />
       </div>
 
@@ -348,75 +655,19 @@ export function WritingCanvas({
         <CheckCircle2 className="h-4 w-4" />
         <span>{isSaving ? "Menyimpan..." : "Selesai Latihan (+1)"}</span>
       </button>
+
+      {isKanjiVgMode ? (
+        <p className="text-[10px] text-slate-500">
+          Data guratan: KanjiVG (CC BY-SA 3.0)
+        </p>
+      ) : null}
     </div>
   );
 }
 
-function drawPartialStroke(
+function drawLegacyStrokeOrderOverlay(
   ctx: CanvasRenderingContext2D,
-  stroke: StrokePath,
-  progress: number,
-  width: number,
-  height: number,
-): { endX: number; endY: number; angle: number } | null {
-  if (stroke.length < 2) return null;
-
-  const lengths: number[] = [];
-  let totalLen = 0;
-  for (let i = 1; i < stroke.length; i += 1) {
-    const a = stroke[i - 1] as StrokePoint;
-    const b = stroke[i] as StrokePoint;
-    const dx = ((b[0] - a[0]) / 100) * width;
-    const dy = ((b[1] - a[1]) / 100) * height;
-    const segLen = Math.hypot(dx, dy);
-    lengths.push(segLen);
-    totalLen += segLen;
-  }
-  if (totalLen === 0) return null;
-
-  const targetLen = totalLen * Math.max(0, Math.min(1, progress));
-  let walked = 0;
-  const start = stroke[0] as StrokePoint;
-  let endX = (start[0] / 100) * width;
-  let endY = (start[1] / 100) * height;
-  let angle = 0;
-
-  ctx.beginPath();
-  ctx.moveTo(endX, endY);
-
-  for (let i = 1; i < stroke.length; i += 1) {
-    const a = stroke[i - 1] as StrokePoint;
-    const b = stroke[i] as StrokePoint;
-    const segLen = lengths[i - 1] ?? 0;
-    const ax = (a[0] / 100) * width;
-    const ay = (a[1] / 100) * height;
-    const bx = (b[0] / 100) * width;
-    const by = (b[1] / 100) * height;
-
-    if (walked + segLen <= targetLen) {
-      ctx.lineTo(bx, by);
-      endX = bx;
-      endY = by;
-      angle = Math.atan2(by - ay, bx - ax);
-      walked += segLen;
-    } else {
-      const remain = targetLen - walked;
-      const ratio = segLen > 0 ? remain / segLen : 0;
-      endX = ax + (bx - ax) * ratio;
-      endY = ay + (by - ay) * ratio;
-      angle = Math.atan2(by - ay, bx - ax);
-      ctx.lineTo(endX, endY);
-      break;
-    }
-  }
-
-  ctx.stroke();
-  return { endX, endY, angle };
-}
-
-function drawStrokeOrderOverlay(
-  ctx: CanvasRenderingContext2D,
-  strokePaths: LessonStrokeData,
+  strokePaths: StrokePath[],
   state: { completedCount: number; currentProgress: number },
   width: number,
   height: number,
@@ -437,43 +688,16 @@ function drawStrokeOrderOverlay(
       : "rgba(251, 191, 36, 0.95)";
     ctx.lineWidth = isCurrent ? 7 : 5;
 
-    const tip = drawPartialStroke(
-      ctx,
-      stroke,
-      isCompleted ? 1 : state.currentProgress,
-      width,
-      height,
-    );
-
-    const startPt = stroke[0];
-    if (startPt) {
-      const sx = (startPt[0] / 100) * width;
-      const sy = (startPt[1] / 100) * height;
-      ctx.fillStyle = isCurrent ? "#f59e0b" : "rgba(245, 158, 11, 0.7)";
-      ctx.beginPath();
-      ctx.arc(sx, sy, 8, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = "#0b1022";
-      ctx.font = "700 10px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(i + 1), sx, sy + 0.5);
+    ctx.beginPath();
+    const first = stroke[0];
+    if (!first) continue;
+    ctx.moveTo((first[0] / 100) * width, (first[1] / 100) * height);
+    for (let j = 1; j < stroke.length; j += 1) {
+      const pt = stroke[j];
+      if (!pt) continue;
+      ctx.lineTo((pt[0] / 100) * width, (pt[1] / 100) * height);
     }
-
-    if (isCurrent && tip) {
-      ctx.save();
-      ctx.translate(tip.endX, tip.endY);
-      ctx.rotate(tip.angle);
-      ctx.fillStyle = "#fbbf24";
-      ctx.beginPath();
-      ctx.moveTo(6, 0);
-      ctx.lineTo(-5, -4.5);
-      ctx.lineTo(-5, 4.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
+    ctx.stroke();
   }
 
   ctx.restore();

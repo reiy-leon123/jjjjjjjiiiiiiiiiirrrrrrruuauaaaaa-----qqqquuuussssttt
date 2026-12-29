@@ -39,8 +39,14 @@ bun run lint                                # biome check .
 bun run typecheck                           # tsc --noEmit
 bun run test                                # bun test (semua *.test.ts)
 bun test <path/to/file.test.ts>             # tes terarah 1 berkas
-bun run db:push                             # push skema Drizzle ke SQLite/Turso
-bun run db:seed                             # seed idempotent awal (Dojo + Soal + Shop)
+bun run db:push                             # push skema Drizzle ke SQLite lokal (.env.local)
+bun run db:seed                             # seed idempotent ke SQLite lokal (Dojo + Soal + Shop)
+bun run db:push:prod                        # push skema Drizzle ke Turso produksi (.env.turso)
+bun run db:seed:prod                        # seed idempotent ke Turso produksi (.env.turso)
+bun run assets:manifest                     # perbarui src/lib/asset-manifest.generated.json dari public/
+bun run r2:sync -- --bucket aruji-quest     # unggah aset produksi baru/berubah ke Cloudflare R2
+bun run paket:build --versi 0.1.0           # rakit paket standalone Windows (.zip tanpa Docker)
+bun run image:build --versi 0.1.0           # rakit paket standalone Linux/WSL 2 (Docker .tar)
 bun run audit:all                           # jalankan seluruh gerbang audit scripts/audit-*.ts
 bun run check:quick                         # lint + typecheck + test + audit:all
 bun run check                               # check:quick + next build
@@ -70,6 +76,9 @@ bun run check                               # check:quick + next build
 5. **PixiJS v8 SSR-Safe & Strict Cleanup:** Komponen kanvas wajib `"use client"`, diimpor lewat `next/dynamic(..., { ssr: false })`, dibersihkan ketat pada cleanup `useEffect` (`app.destroy(true, { children: true, texture: false })`) agar tahan React Strict Mode, berlangganan Zustand via `useGameStore.subscribe()` tanpa React re-render per frame, dan menjaga maksimal 1 konteks WebGPU/WebGL aktif.
 6. **UI, Aksesibilitas & Anti Double-Submit:** Semua modal/overlay dialog wajib memakai `<Modal>` bersama (`src/components/ui/Modal.tsx`) atau `<dialog>` native (membawa `role="dialog"`, `aria-modal`, Escape, focus trap); setiap kontrol form (`input`, `select`, `textarea`) wajib berlabel fungsi (`htmlFor`/`id`, `aria-label`, atau pembungkus `<label>`); setiap aksi mutasi di halaman/komponen form wajib dilindungi `isSubmittingRef = useRef(false)` yang dideklarasikan di atas seluruh early return.
 7. **Kualitas & Uji Otomatis:** Logika domain non-trivial (`combat.ts`, seleksi soal SRS, importer, validasi) wajib disertai minimal 1 unit test `bun:test`.
+8. **Sinkronisasi Aset R2 & Manifest:** Setiap path gambar/sprite/background/ikon/audio baru di `src/` wajib melewati `resolveAssetUrl()` (`src/lib/asset-url.ts`). Setiap penambahan/perubahan berkas di `public/` wajib diikuti `bun run assets:manifest` dan `bun run r2:sync -- --bucket aruji-quest` (karena 5 folder aset produksi dikecualikan di `.vercelignore`); bila menimpa nama berkas yang sama, lakukan Purge Cache di Cloudflare.
+9. **Sinkronisasi DB Lokal, Turso Produksi, & Standalone:** Setiap perubahan `src/db/schema.ts` atau tambahan data seed (`src/db/seed*.ts`, `src/db/questions/*`) wajib dijalankan ke lokal (`db:push` + `db:seed`) dan ke Turso produksi (`db:push:prod` + `db:seed:prod` memakai `.env.turso`). Untuk `mp-server/`, perubahan kode wajib di-deploy terpisah (`cd mp-server && bun run deploy`).
+10. **Invarian Build Dual-Mode (Vercel vs Standalone):** Sakelar `output: "standalone"` di `next.config.ts` wajib tetap berada di balik `ARUJI_BUILD_STANDALONE === "1"` (jangan aktifkan permanen); seluruh `deploy/*.sh` wajib LF murni; `Dockerfile`/`docker-compose.yml` dilarang memakai `:latest`; `deploy/.env.example` & `deploy/windows/.env.example` wajib 100% placeholder tanpa kredensial.
 
 ---
 
@@ -105,6 +114,7 @@ Buka **hanya** referensi yang sesuai dengan tugas saat ini:
 | Rapikan komentar & teks UI (Manual Only) | `.agents/skills/jalankan-antislop/SKILL.md` |
 | Audit keamanan/fitur berbasis bukti lalu perbaiki | `.agents/skills/audit-lalu-perbaiki/SKILL.md` |
 | Investigasi bug sampai akar masalah | `.agents/skills/debug-akar-masalah/SKILL.md` |
+| Sinkronisasi R2, DNS/Cache, Turso prod, & Build Standalone | `.agents/skills/deploy-r2-dan-standalone/SKILL.md` |
 
 <!-- BEGIN:nextjs-agent-rules -->
 

@@ -7,6 +7,7 @@ import type {
   StudyMode,
 } from "@/db/schema";
 import { unsealAnswerData } from "./challenge-token";
+import { resolveAvailableJaAudioFiles } from "./dojo-service";
 import {
   COOP_CATEGORIES,
   type CoopQuestionCategory,
@@ -16,6 +17,7 @@ import {
 import {
   buildDynamicLessonQuestion,
   type EngineLessonRecord,
+  resolveLessonAudioUrl,
 } from "./question-engine";
 
 export type { CoopQuestionCategory };
@@ -37,6 +39,7 @@ export interface MultiplayerInternalQuestion {
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   explanation: string;
+  audioUrl?: string | null;
 }
 
 function shuffle<T>(items: readonly T[], rng: () => number): T[] {
@@ -167,9 +170,12 @@ export async function selectMultiplayerQuestions(params: {
     );
     if (chosenLessons.length < 5) return [];
 
+    const availableAudio = resolveAvailableJaAudioFiles();
+    const isListeningCategory = category === "listening";
+
     const buildOneDynamic = (
       lesson: EngineLessonRecord,
-      dir: Exclude<StudyMode, "mixed" | "listening">,
+      dir: Exclude<StudyMode, "mixed">,
     ): MultiplayerInternalQuestion | null => {
       const built = buildDynamicLessonQuestion(
         lesson,
@@ -177,6 +183,7 @@ export async function selectMultiplayerQuestions(params: {
         dir,
         params.jlptLevel,
         rng,
+        availableAudio,
       );
       if (built?.options.length !== 4) return null;
       const unsealed = unsealAnswerData(built.sealedAnswer);
@@ -208,8 +215,27 @@ export async function selectMultiplayerQuestions(params: {
         ],
         correctIndex: safeIdx,
         explanation: unsealed.explanation,
+        audioUrl: built.audioUrl,
       };
     };
+
+    if (isListeningCategory) {
+      const withAudio = chosenLessons.filter(
+        (l) => resolveLessonAudioUrl(l.id, availableAudio) !== null,
+      );
+      const pool = withAudio.length > 0 ? withAudio : chosenLessons;
+      const out: MultiplayerInternalQuestion[] = [];
+      let cursor = 0;
+      const ordered = shuffle(pool, rng);
+      while (out.length < targetCount && cursor < targetCount * 4) {
+        const lesson = ordered[cursor % ordered.length];
+        cursor += 1;
+        if (!lesson) break;
+        const built = buildOneDynamic(lesson, "listening");
+        if (built) out.push(built);
+      }
+      return shuffle(out, rng);
+    }
 
     const staticCandidates: MultiplayerInternalQuestion[] = [];
     for (const row of linkedStaticRows) {
@@ -366,6 +392,76 @@ export async function selectMultiplayerQuestions(params: {
       correctIndex: safeIdx,
       explanation: row.explanation,
     });
+  }
+
+  // Kategori khusus Listening (Co-op & Friendly Duel): 100% soal audio dari materi Dojo dengan MP3 valid
+  if (category === "listening") {
+    const availableAudio = resolveAvailableJaAudioFiles();
+    const listeningLessons = allLessonRows.filter((lesson) => {
+      const levelMatch =
+        params.jlptLevel === "N5"
+          ? lesson.jlptLevel === "BASIC" || lesson.jlptLevel === "N5"
+          : lesson.jlptLevel === params.jlptLevel;
+      if (!levelMatch) return false;
+      return resolveLessonAudioUrl(lesson.id, availableAudio) !== null;
+    });
+
+    if (listeningLessons.length > 0) {
+      const ordered = shuffle(listeningLessons, rng);
+      const selectedListening: MultiplayerInternalQuestion[] = [];
+      let cursor = 0;
+      while (
+        selectedListening.length < targetCount &&
+        cursor < targetCount * 3
+      ) {
+        const lesson = ordered[cursor % ordered.length];
+        cursor += 1;
+        if (!lesson) break;
+        const built = buildDynamicLessonQuestion(
+          lesson,
+          allLessonRows,
+          "listening",
+          params.jlptLevel,
+          rng,
+          availableAudio,
+        );
+        if (built?.options.length !== 4) continue;
+        const unsealed = unsealAnswerData(built.sealedAnswer);
+        if (
+          unsealed?.format !== "mcq" ||
+          typeof unsealed.answerIndex !== "number"
+        ) {
+          continue;
+        }
+        const safeIdx = Math.max(0, Math.min(3, unsealed.answerIndex)) as
+          | 0
+          | 1
+          | 2
+          | 3;
+        selectedListening.push({
+          cardKey: built.cardKey,
+          sourceType: "lesson",
+          sourceId: lesson.id,
+          direction: built.direction,
+          jlptLevel: params.jlptLevel,
+          category: built.category,
+          prompt: built.prompt,
+          subPrompt: built.subPrompt,
+          options: [
+            built.options[0] as string,
+            built.options[1] as string,
+            built.options[2] as string,
+            built.options[3] as string,
+          ],
+          correctIndex: safeIdx,
+          explanation: unsealed.explanation,
+          audioUrl: built.audioUrl,
+        });
+      }
+      if (selectedListening.length > 0) {
+        return shuffle(selectedListening, rng);
+      }
+    }
   }
 
   // Bangun soal dinamis non-listening dari materi Dojo sesuai level JLPT

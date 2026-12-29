@@ -19,7 +19,7 @@ import {
   type LessonCategory,
   type LessonStatus,
 } from "@/db/schema";
-import { audioEngine } from "@/lib/audio";
+import { audioEngine, type SpeechFeedback } from "@/lib/audio";
 import {
   buildDojoQuizSession,
   type DojoQuizFocus,
@@ -78,6 +78,13 @@ export function DojoQuizPanel({
   const [finished, setFinished] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
+  const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
+    state: "idle",
+  });
+
+  useEffect(() => {
+    return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
+  }, []);
   const [savedOnce, setSavedOnce] = useState(false);
   const [promotedMastered, setPromotedMastered] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{
@@ -786,6 +793,13 @@ export function DojoQuizPanel({
               <span>Lambat (0.7×)</span>
             </button>
           </div>
+          {(speechFeedback.state === "error" ||
+            speechFeedback.state === "no_ja_voice") &&
+          speechFeedback.message ? (
+            <p role="status" className="text-center text-xs text-amber-200">
+              {speechFeedback.message}
+            </p>
+          ) : null}
         </div>
       </div>
 

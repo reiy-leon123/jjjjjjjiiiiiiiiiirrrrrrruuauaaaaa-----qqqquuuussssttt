@@ -7,6 +7,7 @@ import { parseStrokeDataJson } from "@/lib/srs";
 import { shopItemEffectSchema } from "@/lib/validators";
 import { SEED_HONOR_SHOP_ITEMS } from "./honor-shop-data";
 import { getKanjiJukugo } from "./lessons/kanji-jukugo";
+import { getKanjiReadingGuide } from "./lessons/kanji-readings";
 import { getKanjiTheme } from "./lessons/kanji-themes";
 import { JLPT_LEVELS } from "./schema";
 import { SEED_LESSONS, SEED_QUESTIONS, SEED_SHOP_ITEMS } from "./seed-data";
@@ -238,13 +239,70 @@ describe("seed-data integrity", () => {
     }
   });
 
-  test("setiap materi Dojo memiliki data urutan guratan valid", () => {
+  test("setiap materi Dojo memiliki data urutan guratan KanjiVG SVG valid", () => {
     for (const lesson of SEED_LESSONS) {
       const strokes = LESSON_STROKE_DATA[lesson.id];
       expect(strokes).toBeDefined();
       const parsed = parseStrokeDataJson(JSON.stringify(strokes));
       expect(parsed.length).toBeGreaterThanOrEqual(1);
       expect(parsed.length).toBe(strokes?.length);
+      for (const stroke of parsed) {
+        expect(typeof stroke).toBe("string");
+        if (typeof stroke === "string") {
+          expect(/^[Mm]/.test(stroke.trim())).toBe(true);
+        }
+      }
+    }
+  });
+
+  test("seluruh 667 Kanji memiliki panduan Kun'yomi & On'yomi lengkap dengan contoh kata dan kalimat natural", () => {
+    const allKanji = SEED_LESSONS.filter((l) => l.category === "kanji");
+    expect(allKanji.length).toBe(667);
+
+    const KUN_RE = /^[\u3040-\u309f.ー-]+$/;
+    const ON_RE = /^[\u30a0-\u30ffー-]+$/;
+
+    for (const kanji of allKanji) {
+      const guide = getKanjiReadingGuide(kanji.id);
+      expect(guide).not.toBeNull();
+      if (!guide) continue;
+
+      expect(guide.kunyomi.length + guide.onyomi.length).toBeGreaterThanOrEqual(
+        1,
+      );
+
+      const seenSentences = new Set<string>();
+      for (const item of guide.kunyomi) {
+        expect(KUN_RE.test(item.kana)).toBe(true);
+        expect(item.romaji.trim().length).toBeGreaterThan(0);
+        expect(item.examples.length).toBeGreaterThanOrEqual(1);
+        for (const ex of item.examples) {
+          expect(ex.word.trim().length).toBeGreaterThan(0);
+          expect(/[a-zA-Z()]/.test(ex.reading)).toBe(false);
+          expect(ex.meaning.trim().length).toBeGreaterThan(1);
+        }
+        expect(item.sentence.jp.includes(kanji.symbol)).toBe(true);
+        expect(/[a-zA-Z]/.test(item.sentence.reading)).toBe(false);
+        expect(item.sentence.meaning.trim().length).toBeGreaterThan(3);
+        expect(seenSentences.has(item.sentence.jp)).toBe(false);
+        seenSentences.add(item.sentence.jp);
+      }
+
+      for (const item of guide.onyomi) {
+        expect(ON_RE.test(item.kana)).toBe(true);
+        expect(item.romaji.trim().length).toBeGreaterThan(0);
+        expect(item.examples.length).toBeGreaterThanOrEqual(1);
+        for (const ex of item.examples) {
+          expect(ex.word.trim().length).toBeGreaterThan(0);
+          expect(/[a-zA-Z()]/.test(ex.reading)).toBe(false);
+          expect(ex.meaning.trim().length).toBeGreaterThan(1);
+        }
+        expect(item.sentence.jp.includes(kanji.symbol)).toBe(true);
+        expect(/[a-zA-Z]/.test(item.sentence.reading)).toBe(false);
+        expect(item.sentence.meaning.trim().length).toBeGreaterThan(3);
+        expect(seenSentences.has(item.sentence.jp)).toBe(false);
+        seenSentences.add(item.sentence.jp);
+      }
     }
   });
 

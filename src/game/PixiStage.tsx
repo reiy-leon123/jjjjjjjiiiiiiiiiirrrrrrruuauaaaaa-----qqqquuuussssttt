@@ -226,6 +226,7 @@ export function PixiStage({
             );
           } else if (state.phase === "GAME_OVER") {
             player.playHurt();
+            floatingText.spawn("HP HABIS!", playerX, floatY(118), 0xf43f5e, 24);
           }
         }
 

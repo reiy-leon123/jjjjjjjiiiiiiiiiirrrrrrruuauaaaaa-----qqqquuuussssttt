@@ -61,6 +61,13 @@ export interface SpeakOptions {
   rate?: number;
 }
 
+export type SpeechFeedbackState = "idle" | "playing" | "error" | "no_ja_voice";
+
+export interface SpeechFeedback {
+  state: SpeechFeedbackState;
+  message?: string;
+}
+
 /** Seluruh 74 nama dasar berkas audio hasil optimasi `bun run assets:game-audio` */
 export const GAME_AUDIO_EXPECTED_TRACKS: readonly string[] = [
   // 5 BGM
@@ -283,20 +290,56 @@ export function extractSpeakableJapanese(raw: string): string {
 }
 
 type PrefsListener = (prefs: AudioPreferences) => void;
+type SpeechFeedbackListener = (feedback: SpeechFeedback) => void;
+
+const NO_JA_VOICE_MESSAGE =
+  "Suara Jepang tidak tersedia di perangkat ini. Aktifkan paket suara bahasa Jepang (ja-JP) pada pengaturan OS atau browser.";
+const PLAY_ERROR_MESSAGE =
+  "Audio belum dapat diputar otomatis. Klik tombol Putar Audio untuk mendengarkan.";
+
+function pickPreferredJapaneseVoice(
+  voices: SpeechSynthesisVoice[],
+): SpeechSynthesisVoice | null {
+  const jaVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("ja"));
+  if (jaVoices.length === 0) return null;
+
+  const preferredPatterns = [
+    /google\s*日本語/i,
+    /nanami/i,
+    /haruka/i,
+    /kyoko/i,
+    /o-ren/i,
+    /ichiro/i,
+    /natural/i,
+  ];
+  for (const pattern of preferredPatterns) {
+    const match = jaVoices.find((v) => pattern.test(v.name));
+    if (match) return match;
+  }
+  return (
+    jaVoices.find((v) => v.lang.toLowerCase() === "ja-jp") ??
+    jaVoices[0] ??
+    null
+  );
+}
 
 class ArujiAudioEngine {
   private prefs: AudioPreferences = { ...DEFAULT_PREFS };
   private prefsLoaded = false;
   private listeners = new Set<PrefsListener>();
+  private speechFeedbackListeners = new Set<SpeechFeedbackListener>();
+  private speechFeedback: SpeechFeedback = { state: "idle" };
   private availableTracks = new Map<string, string>();
   private failedUrls = new Set<string>();
   private sfxCache = new Map<string, Howl>();
   private voiceCache = new Map<string, Howl>();
-  private speechCache = new Map<string, Howl>();
   private lastPickedIndex = new Map<string, number>();
 
-  private activeSpeechHowl: Howl | null = null;
+  private activeSpeechAudio: HTMLAudioElement | null = null;
   private activeVoiceHowl: Howl | null = null;
+  private speechCancelTimer: number | null = null;
+  private speechVoicesTimer: number | null = null;
+  private speechRequestId = 0;
 
   private bgmHowl: Howl | null = null;
   private activeBgmTrack: BgmTrack | null = null;
@@ -423,6 +466,21 @@ class ArujiAudioEngine {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  public subscribeSpeechFeedback(listener: SpeechFeedbackListener): () => void {
+    this.speechFeedbackListeners.add(listener);
+    listener(this.speechFeedback);
+    return () => {
+      this.speechFeedbackListeners.delete(listener);
+    };
+  }
+
+  private emitSpeechFeedback(feedback: SpeechFeedback): void {
+    this.speechFeedback = feedback;
+    for (const listener of this.speechFeedbackListeners) {
+      listener(feedback);
+    }
   }
 
   public registerAvailableTracks(filenames: string[]): void {
@@ -948,57 +1006,145 @@ class ArujiAudioEngine {
   }
 
   private stopActiveSpeech(): void {
-    if (this.activeSpeechHowl) {
-      this.activeSpeechHowl.stop();
-      this.activeSpeechHowl = null;
+    this.speechRequestId += 1;
+    if (typeof window !== "undefined") {
+      if (this.speechCancelTimer !== null) {
+        window.clearTimeout(this.speechCancelTimer);
+        this.speechCancelTimer = null;
+      }
+      if (this.speechVoicesTimer !== null) {
+        window.clearTimeout(this.speechVoicesTimer);
+        this.speechVoicesTimer = null;
+      }
+    }
+    if (this.activeSpeechAudio) {
+      const audio = this.activeSpeechAudio;
+      this.activeSpeechAudio = null;
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        // Abaikan jika elemen audio belum siap
+      }
     }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
-        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
       } catch {
         // Abaikan bila TTS tidak tersedia
       }
     }
   }
 
-  private speakViaWebSpeech(text: string, rate = 1): void {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  private getSpeechVolume(): number {
+    // Sengaja tetap berbunyi walau audio game sedang di-mute karena tombol belajar dipicu eksplisit.
+    return Math.max(0.75, this.prefs.volume > 0 ? this.prefs.volume : 0.85);
+  }
+
+  private speakViaWebSpeech(
+    text: string,
+    rate = 1,
+    requestId = this.speechRequestId,
+  ): void {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      this.emitSpeechFeedback({
+        state: "no_ja_voice",
+        message: NO_JA_VOICE_MESSAGE,
+      });
+      return;
+    }
+
     const synth = window.speechSynthesis;
     const clampedRate = Math.max(0.5, Math.min(1.5, rate * 0.92));
-    const speak = () => {
-      try {
-        synth.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = "ja-JP";
-        utterance.rate = clampedRate;
-        utterance.volume = Math.max(0.7, this.prefs.volume);
-        const jaVoice = synth
-          .getVoices()
-          .find((v) => v.lang.toLowerCase().startsWith("ja"));
-        if (jaVoice) utterance.voice = jaVoice;
-        this.applyDuck(true, 4500);
-        utterance.onend = () => this.applyDuck(false);
-        utterance.onerror = () => this.applyDuck(false);
-        synth.speak(utterance);
-      } catch {
-        this.applyDuck(false);
+
+    const runSpeak = () => {
+      if (requestId !== this.speechRequestId) return;
+      const voices = synth.getVoices();
+      const jaVoice = pickPreferredJapaneseVoice(voices);
+      const hasMissingJaVoice = voices.length > 0 && !jaVoice;
+
+      const dispatchUtterance = () => {
+        if (requestId !== this.speechRequestId) return;
+        try {
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = "ja-JP";
+          utterance.rate = clampedRate;
+          utterance.volume = this.getSpeechVolume();
+          if (jaVoice) utterance.voice = jaVoice;
+          this.applyDuck(true, 4500);
+          if (hasMissingJaVoice) {
+            this.emitSpeechFeedback({
+              state: "no_ja_voice",
+              message: NO_JA_VOICE_MESSAGE,
+            });
+          } else {
+            this.emitSpeechFeedback({ state: "playing" });
+          }
+          utterance.onend = () => {
+            if (requestId !== this.speechRequestId) return;
+            this.applyDuck(false);
+            if (!hasMissingJaVoice) {
+              this.emitSpeechFeedback({ state: "idle" });
+            }
+          };
+          utterance.onerror = () => {
+            if (requestId !== this.speechRequestId) return;
+            this.applyDuck(false);
+            this.emitSpeechFeedback({
+              state: hasMissingJaVoice ? "no_ja_voice" : "error",
+              message: hasMissingJaVoice
+                ? NO_JA_VOICE_MESSAGE
+                : PLAY_ERROR_MESSAGE,
+            });
+          };
+          synth.speak(utterance);
+        } catch {
+          this.applyDuck(false);
+          this.emitSpeechFeedback({
+            state: "error",
+            message: PLAY_ERROR_MESSAGE,
+          });
+        }
+      };
+
+      // Fix bug Chromium: beri jeda singkat setelah synth.cancel() agar speak() tidak tertelan.
+      if (synth.speaking || synth.pending) {
+        try {
+          synth.cancel();
+        } catch {
+          // Abaikan
+        }
+        this.speechCancelTimer = window.setTimeout(() => {
+          this.speechCancelTimer = null;
+          dispatchUtterance();
+        }, 60);
+      } else {
+        dispatchUtterance();
       }
     };
 
     if (synth.getVoices().length > 0) {
-      speak();
+      runSpeak();
       return;
     }
 
-    const onVoices = () => {
-      synth.removeEventListener("voiceschanged", onVoices);
-      speak();
+    let fired = false;
+    const onceRun = () => {
+      if (fired) return;
+      fired = true;
+      synth.removeEventListener("voiceschanged", onceRun);
+      if (this.speechVoicesTimer !== null) {
+        window.clearTimeout(this.speechVoicesTimer);
+        this.speechVoicesTimer = null;
+      }
+      runSpeak();
     };
-    synth.addEventListener("voiceschanged", onVoices);
-    window.setTimeout(() => {
-      synth.removeEventListener("voiceschanged", onVoices);
-      speak();
-    }, 250);
+    synth.addEventListener("voiceschanged", onceRun);
+    this.speechVoicesTimer = window.setTimeout(onceRun, 300);
   }
 
   public speakJapanese(
@@ -1019,6 +1165,7 @@ class ArujiAudioEngine {
     // Prioritaskan pelafalan belajar bahasa Jepang: hentikan voice/announcer yang sedang aktif
     this.stopActiveVoice();
     this.stopActiveSpeech();
+    const requestId = this.speechRequestId;
 
     const resolvedAudioUrl = audioUrl ? resolveAssetUrl(audioUrl) : null;
 
@@ -1027,44 +1174,64 @@ class ArujiAudioEngine {
       isAllowedAssetAudioUrl(resolvedAudioUrl) &&
       !this.failedUrls.has(resolvedAudioUrl)
     ) {
-      let howl = this.speechCache.get(resolvedAudioUrl);
-      const releaseDuck = () => {
-        if (this.activeSpeechHowl === howl) {
-          this.activeSpeechHowl = null;
+      const audio = new Audio(resolvedAudioUrl);
+      audio.preload = "auto";
+      audio.playbackRate = rate;
+      audio.volume = this.getSpeechVolume();
+      this.activeSpeechAudio = audio;
+      this.applyDuck(true, 4500);
+      this.emitSpeechFeedback({ state: "playing" });
+
+      const cleanup = () => {
+        if (this.activeSpeechAudio === audio) {
+          this.activeSpeechAudio = null;
           this.applyDuck(false);
         }
       };
 
-      if (!howl) {
-        howl = new Howl({
-          src: [resolvedAudioUrl],
-          volume: Math.max(0.7, this.prefs.volume),
-          onend: releaseDuck,
-          onstop: releaseDuck,
-          onloaderror: () => {
-            this.failedUrls.add(resolvedAudioUrl);
-            this.speechCache.delete(resolvedAudioUrl);
-            releaseDuck();
-            if (cleanText) this.speakViaWebSpeech(cleanText, rate);
-          },
-          onplayerror: () => {
-            releaseDuck();
-            if (cleanText) this.speakViaWebSpeech(cleanText, rate);
-          },
+      const handleFailure = (isAutoplayBlocked: boolean) => {
+        if (requestId !== this.speechRequestId) return;
+        cleanup();
+        if (!isAutoplayBlocked) {
+          this.failedUrls.add(resolvedAudioUrl);
+        }
+        if (!isAutoplayBlocked && cleanText) {
+          this.speakViaWebSpeech(cleanText, rate, requestId);
+          return;
+        }
+        this.emitSpeechFeedback({
+          state: "error",
+          message: PLAY_ERROR_MESSAGE,
         });
-        this.speechCache.set(resolvedAudioUrl, howl);
-      } else {
-        howl.volume(Math.max(0.7, this.prefs.volume));
+      };
+
+      audio.onended = () => {
+        if (requestId !== this.speechRequestId) return;
+        cleanup();
+        this.emitSpeechFeedback({ state: "idle" });
+      };
+      audio.onerror = () => {
+        handleFailure(false);
+      };
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch((err: unknown) => {
+          const isBlocked =
+            err instanceof Error && err.name === "NotAllowedError";
+          handleFailure(isBlocked);
+        });
       }
-      howl.rate(rate);
-      this.activeSpeechHowl = howl;
-      this.applyDuck(true, 4500);
-      howl.play();
       return;
     }
 
     if (cleanText) {
-      this.speakViaWebSpeech(cleanText, rate);
+      this.speakViaWebSpeech(cleanText, rate, requestId);
+    } else {
+      this.emitSpeechFeedback({
+        state: "error",
+        message: PLAY_ERROR_MESSAGE,
+      });
     }
   }
 }

@@ -1,6 +1,12 @@
 export type StrokePoint = [number, number];
 export type StrokePath = StrokePoint[];
-export type LessonStrokeData = StrokePath[];
+/** String = SVG path KanjiVG (viewBox 0..109), StrokePath = polyline lama (0..100). */
+export type StrokeEntry = string | StrokePath;
+export type LessonStrokeData = StrokeEntry[];
+
+export function isSvgStrokePath(entry: StrokeEntry): entry is string {
+  return typeof entry === "string";
+}
 
 export type SrsBucket = "weak_due" | "dojo_learning" | "unseen" | "review_pool";
 
@@ -179,6 +185,13 @@ export function parseStrokeDataJson(raw: string | null): LessonStrokeData {
 
     const strokes: LessonStrokeData = [];
     for (const rawStroke of parsed) {
+      if (typeof rawStroke === "string") {
+        const trimmed = rawStroke.trim();
+        if (trimmed.length >= 3 && /^[Mm]/.test(trimmed)) {
+          strokes.push(trimmed);
+        }
+        continue;
+      }
       if (!Array.isArray(rawStroke)) continue;
       const points: StrokePath = [];
       for (const rawPoint of rawStroke) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, RotateCcw, Skull } from "lucide-react";
+import { BookOpen, Home, RotateCcw, Skull } from "lucide-react";
 import Link from "next/link";
 import { Modal } from "@/components/ui/Modal";
 import type { WrongQuestionItem } from "@/stores/useGameStore";
@@ -9,6 +9,10 @@ interface GameOverModalProps {
   open: boolean;
   respawning: boolean;
   checkpointNumber: number;
+  jlptLevel?: string;
+  monstersDefeated?: number;
+  questionsCorrect?: number;
+  questionsWrong?: number;
   wrongQuestions: WrongQuestionItem[];
   onRespawn: () => void;
 }
@@ -17,6 +21,10 @@ export function GameOverModal({
   open,
   respawning,
   checkpointNumber,
+  jlptLevel,
+  monstersDefeated = 0,
+  questionsCorrect = 0,
+  questionsWrong = 0,
   wrongQuestions,
   onRespawn,
 }: GameOverModalProps) {
@@ -25,7 +33,7 @@ export function GameOverModal({
       open={open}
       onClose={onRespawn}
       title="Pertarungan Berakhir"
-      description="Tenang — seluruh EXP, Level, dan riwayat belajar Anda tetap tersimpan aman."
+      description="Tenang — seluruh EXP, Level, Koin, Item, dan progres SRS Anda tetap tersimpan aman."
       dismissible={false}
       maxWidthClass="max-w-xl"
     >
@@ -34,8 +42,37 @@ export function GameOverModal({
           <Skull className="h-5 w-5 shrink-0 text-rose-400" />
           <span>
             Anda dapat bangkit kembali dengan HP penuh di{" "}
-            <strong>Checkpoint {checkpointNumber}</strong>.
+            <strong>
+              Checkpoint {checkpointNumber}
+              {jlptLevel ? ` (${jlptLevel})` : ""}
+            </strong>{" "}
+            tanpa kehilangan progres.
           </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl border border-slate-800 bg-night-950/90 px-2 py-2.5">
+            <p className="text-[11px] font-medium text-slate-400">Monster</p>
+            <p className="mt-0.5 text-base font-bold text-slate-100">
+              {monstersDefeated}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-800 bg-night-950/90 px-2 py-2.5">
+            <p className="text-[11px] font-medium text-slate-400">
+              Benar / Salah
+            </p>
+            <p className="mt-0.5 text-base font-bold">
+              <span className="text-emerald-400">{questionsCorrect}</span>
+              <span className="mx-1 text-slate-500">/</span>
+              <span className="text-rose-400">{questionsWrong}</span>
+            </p>
+          </div>
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2 py-2.5">
+            <p className="text-[11px] font-medium text-emerald-300">
+              Progres & Koin
+            </p>
+            <p className="mt-0.5 text-base font-bold text-emerald-200">Aman</p>
+          </div>
         </div>
 
         {wrongQuestions.length > 0 ? (
@@ -65,7 +102,15 @@ export function GameOverModal({
           </div>
         ) : null}
 
-        <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:flex-wrap sm:justify-end">
+          <Link
+            href="/hub"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-night-950 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:text-white"
+          >
+            <Home className="h-4 w-4" />
+            <span>Kembali ke Hub</span>
+          </Link>
+
           <Link
             href="/dojo"
             className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20"

@@ -20,7 +20,7 @@ import { motion } from "motion/react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getShopItemIcon } from "@/lib/assets";
-import { audioEngine } from "@/lib/audio";
+import { audioEngine, type SpeechFeedback } from "@/lib/audio";
 import { isReadingQuestionPrompt } from "@/lib/dojo-audio";
 import {
   isContinueShortcut,
@@ -120,9 +120,16 @@ export function QuizModal({
   const [remainingMs, setRemainingMs] = useState(
     (question.timeLimitSec + bonusTimeSec) * 1000,
   );
+  const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
+    state: "idle",
+  });
 
   onSubmitRef.current = onSubmitAnswer;
   onContinueRef.current = onContinue;
+
+  useEffect(() => {
+    return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
+  }, []);
 
   const isSentenceBuilder = question.questionFormat === "sentence_builder";
   const isBossRage = question.isBossRage || question.difficulty === "boss_rage";
@@ -443,27 +450,38 @@ export function QuizModal({
       <div className="mt-2.5 text-center">
         <p className="text-sm font-medium text-slate-300">{question.prompt}</p>
         {question.direction === "listening" && !question.subPrompt ? (
-          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-3.5 py-2.5">
-            <button
-              type="button"
-              onClick={() =>
-                audioEngine.speakJapanese("", question.audioUrl, { rate: 1 })
-              }
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-4 py-1.5 text-sm font-bold text-gold-300 transition hover:bg-gold-500/25"
-            >
-              <Volume2 className="h-4 w-4" />
-              <span>Putar Audio (1×)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                audioEngine.speakJapanese("", question.audioUrl, { rate: 0.7 })
-              }
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-700 bg-night-900 px-4 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
-            >
-              <Volume2 className="h-4 w-4" />
-              <span>Lambat (0.7×)</span>
-            </button>
+          <div className="mt-1.5 flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  audioEngine.speakJapanese("", question.audioUrl, { rate: 1 })
+                }
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-4 py-1.5 text-sm font-bold text-gold-300 transition hover:bg-gold-500/25"
+              >
+                <Volume2 className="h-4 w-4" />
+                <span>Putar Audio (1×)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  audioEngine.speakJapanese("", question.audioUrl, {
+                    rate: 0.7,
+                  })
+                }
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-700 bg-night-900 px-4 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
+              >
+                <Volume2 className="h-4 w-4" />
+                <span>Lambat (0.7×)</span>
+              </button>
+            </div>
+            {(speechFeedback.state === "error" ||
+              speechFeedback.state === "no_ja_voice") &&
+            speechFeedback.message ? (
+              <p role="status" className="text-xs text-amber-200">
+                {speechFeedback.message}
+              </p>
+            ) : null}
           </div>
         ) : question.subPrompt ? (
           <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-3.5 py-2">

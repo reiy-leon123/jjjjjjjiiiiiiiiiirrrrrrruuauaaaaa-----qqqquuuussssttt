@@ -8,12 +8,15 @@ import {
   Clock,
   Eye,
   Lightbulb,
+  MessageSquareText,
   RotateCcw,
   Volume2,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
+import type { KanjiReadingItem } from "@/db/lessons/kanji-readings-types";
 import type { LessonStatus } from "@/db/schema";
-import { audioEngine } from "@/lib/audio";
+import { audioEngine, type SpeechFeedback } from "@/lib/audio";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
 import { PronunciationPractice } from "./PronunciationPractice";
 import { WritingCanvas } from "./WritingCanvas";
@@ -46,6 +49,123 @@ const STATUS_BADGE: Record<LessonStatus, { label: string; className: string }> =
     },
   };
 
+function ReadingItemCard({
+  item,
+  accent,
+  lessonId,
+}: {
+  item: KanjiReadingItem;
+  accent: "emerald" | "indigo";
+  lessonId: string;
+}) {
+  const badgeClass =
+    accent === "emerald"
+      ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
+      : "border-indigo-500/45 bg-indigo-500/15 text-indigo-200";
+  const boxClass =
+    accent === "emerald"
+      ? "border-emerald-500/25 bg-night-950/75"
+      : "border-indigo-500/25 bg-night-950/75";
+
+  return (
+    <div className={`space-y-2.5 rounded-xl border p-3 ${boxClass}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={`font-jp rounded-lg border px-2.5 py-0.5 text-sm font-bold ${badgeClass}`}
+        >
+          {item.kana}
+        </span>
+        <span className="text-xs font-semibold text-slate-300">
+          {item.romaji}
+        </span>
+      </div>
+
+      {/* Contoh Kata */}
+      <div className="space-y-1.5">
+        {item.examples.map((ex) => (
+          <div
+            key={`${lessonId}-${item.kana}-${ex.word}`}
+            className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-night-900/75 px-2.5 py-1.5"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="font-jp text-sm font-bold text-slate-50">
+                  {ex.word}
+                </span>
+                <span className="font-jp text-xs font-semibold text-gold-300">
+                  {ex.reading}
+                </span>
+              </div>
+              <p className="text-xs text-slate-300">{ex.meaning}</p>
+            </div>
+            <button
+              type="button"
+              aria-label={`Dengarkan kata ${ex.word}`}
+              onClick={() =>
+                audioEngine.speakJapanese(ex.reading, ex.audioUrl ?? null, {
+                  rate: 1,
+                })
+              }
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-night-950 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
+            >
+              <Volume2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* Contoh Kalimat Pendek */}
+      <div className="rounded-lg border border-slate-800 bg-night-900/50 p-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 space-y-0.5">
+            <p className="flex items-center gap-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+              <MessageSquareText className="h-3 w-3" />
+              <span>Contoh Kalimat</span>
+            </p>
+            <p className="font-jp text-sm leading-relaxed font-semibold text-slate-50">
+              {item.sentence.jp}
+            </p>
+            <p className="font-jp text-xs text-gold-300/90">
+              {item.sentence.reading}
+            </p>
+            <p className="text-xs text-slate-300">{item.sentence.meaning}</p>
+          </div>
+          <div className="flex shrink-0 flex-col gap-1">
+            <button
+              type="button"
+              aria-label={`Dengarkan kalimat ${item.sentence.jp}`}
+              onClick={() =>
+                audioEngine.speakJapanese(
+                  item.sentence.reading,
+                  item.sentence.audioUrl ?? null,
+                  { rate: 1 },
+                )
+              }
+              className="inline-flex h-7 w-9 items-center justify-center rounded-lg border border-gold-400/45 bg-gold-500/10 text-[10px] font-bold text-gold-300 transition hover:bg-gold-500/20"
+            >
+              1×
+            </button>
+            <button
+              type="button"
+              aria-label={`Dengarkan kalimat lambat ${item.sentence.jp}`}
+              onClick={() =>
+                audioEngine.speakJapanese(
+                  item.sentence.reading,
+                  item.sentence.audioUrl ?? null,
+                  { rate: 0.7 },
+                )
+              }
+              className="inline-flex h-7 w-9 items-center justify-center rounded-lg border border-slate-700 bg-night-950 text-[10px] font-semibold text-slate-300 transition hover:border-gold-400/60 hover:text-gold-300"
+            >
+              0.7×
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function LessonDetailModal({
   lesson,
   isSaving,
@@ -57,7 +177,16 @@ export function LessonDetailModal({
   onUpdateStatus,
   onCompletePractice,
 }: LessonDetailModalProps) {
+  const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
+    state: "idle",
+  });
+
+  useEffect(() => {
+    return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
+  }, []);
+
   const statusInfo = lesson ? STATUS_BADGE[lesson.status] : null;
+  const readingGuide = lesson?.readingGuide ?? null;
 
   return (
     <Modal
@@ -70,13 +199,13 @@ export function LessonDetailModal({
       }
       description={
         lesson
-          ? "Pelajari trik hafal cepat, lalu latih coretan Anda di kanvas."
+          ? "Pelajari trik hafal cepat, bacaan Kun'yomi/On'yomi, lalu latih coretan Anda di kanvas."
           : undefined
       }
-      maxWidthClass="max-w-3xl"
+      maxWidthClass="max-w-4xl"
     >
       {lesson && statusInfo ? (
-        <div className="max-h-[76vh] space-y-5 overflow-y-auto pr-1">
+        <div className="max-h-[78vh] space-y-5 overflow-y-auto pr-1">
           {feedback ? (
             <div
               role={feedback.type === "error" ? "alert" : "status"}
@@ -87,6 +216,17 @@ export function LessonDetailModal({
               }`}
             >
               {feedback.message}
+            </div>
+          ) : null}
+
+          {(speechFeedback.state === "error" ||
+            speechFeedback.state === "no_ja_voice") &&
+          speechFeedback.message ? (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-100"
+            >
+              {speechFeedback.message}
             </div>
           ) : null}
 
@@ -116,6 +256,26 @@ export function LessonDetailModal({
                     {lesson.reading}
                   </p>
                   <p className="text-sm text-slate-200">{lesson.meaning}</p>
+                  {readingGuide ? (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {readingGuide.kunyomi.length > 0 ? (
+                        <span className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
+                          Kun:{" "}
+                          <span className="font-jp">
+                            {readingGuide.kunyomi.map((r) => r.kana).join("・")}
+                          </span>
+                        </span>
+                      ) : null}
+                      {readingGuide.onyomi.length > 0 ? (
+                        <span className="rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-200">
+                          On:{" "}
+                          <span className="font-jp">
+                            {readingGuide.onyomi.map((r) => r.kana).join("・")}
+                          </span>
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
                       type="button"
@@ -171,7 +331,62 @@ export function LessonDetailModal({
                 </p>
               </div>
 
-              {lesson.jukugo.length > 0 ? (
+              {readingGuide ? (
+                <div className="space-y-4 rounded-2xl border border-slate-800 bg-night-900/70 p-4">
+                  <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-slate-200 uppercase">
+                    <BookOpen className="h-4 w-4 text-gold-400" />
+                    <span>Cara Baca: Kun'yomi &amp; On'yomi</span>
+                  </div>
+
+                  {readingGuide.kunyomi.length > 0 ? (
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-xs font-bold text-emerald-300">
+                          Kun'yomi (訓読み)
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          Bacaan asli Jepang — sering dipakai berdiri sendiri
+                          atau diikuti okurigana.
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        {readingGuide.kunyomi.map((item) => (
+                          <ReadingItemCard
+                            key={`${lesson.id}-kun-${item.kana}`}
+                            item={item}
+                            accent="emerald"
+                            lessonId={lesson.id}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {readingGuide.onyomi.length > 0 ? (
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-xs font-bold text-indigo-300">
+                          On'yomi (音読み)
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          Bacaan serapan Tionghoa — sering dipakai pada kata
+                          gabungan (jukugo).
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        {readingGuide.onyomi.map((item) => (
+                          <ReadingItemCard
+                            key={`${lesson.id}-on-${item.kana}`}
+                            item={item}
+                            accent="indigo"
+                            lessonId={lesson.id}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : lesson.jukugo.length > 0 ? (
                 <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-4">
                   <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-indigo-300 uppercase">
                     <BookOpen className="h-4 w-4" />

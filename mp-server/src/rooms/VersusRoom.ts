@@ -210,6 +210,8 @@ export class VersusRoom implements DurableObject {
       timeLimitMs: state.roundTimeLimitMs,
       endsAt: state.roundEndsAt,
       isSuddenDeath: state.isSuddenDeath,
+      audioUrl: q.audioUrl ?? null,
+      direction: q.direction,
     };
   }
 
@@ -373,7 +375,10 @@ export class VersusRoom implements DurableObject {
       state.mode === "versus_friendly" &&
       state.friendlyConfig?.modifier === "kanji_only"
         ? "kanji"
-        : "mixed";
+        : state.mode === "versus_friendly" &&
+            state.friendlyConfig?.modifier === "listening"
+          ? "listening"
+          : "mixed";
     const payload: Record<string, unknown> = {
       jlptLevel: state.jlptLevel,
       category,

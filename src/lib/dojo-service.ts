@@ -7,6 +7,10 @@ import {
   type KanjiJukugoExample,
 } from "@/db/lessons/kanji-jukugo";
 import {
+  getKanjiReadingGuide,
+  type KanjiReadingGuide,
+} from "@/db/lessons/kanji-readings";
+import {
   getKanjiTheme,
   KANJI_THEME_LABELS,
   type KanjiThemeId,
@@ -16,6 +20,8 @@ import type {
   LessonJlptLevel,
   LessonStatus,
 } from "@/db/schema";
+import staticManifest from "./asset-manifest.generated.json";
+import { getAssetBaseUrl } from "./asset-url";
 import { buildLessonSpeechText, getLessonAudioPath } from "./dojo-audio";
 import { type LessonStrokeData, parseStrokeDataJson } from "./srs";
 
@@ -28,12 +34,19 @@ const JA_AUDIO_DIR = path.join(
 );
 
 export function resolveAvailableJaAudioFiles(): Set<string> {
-  if (!fs.existsSync(JA_AUDIO_DIR)) return new Set();
+  // Saat memakai Cloudflare R2 atau folder lokal dikecualikan (Vercel prod),
+  // gunakan manifest statis hasil `bun run assets:manifest`.
+  if (getAssetBaseUrl() || !fs.existsSync(JA_AUDIO_DIR)) {
+    return new Set(staticManifest.jaAudioFiles);
+  }
   const files = new Set<string>();
   for (const entry of fs.readdirSync(JA_AUDIO_DIR, { withFileTypes: true })) {
     if (!entry.isFile()) continue;
     if (!entry.name.toLowerCase().endsWith(".mp3")) continue;
     files.add(entry.name);
+  }
+  if (files.size === 0) {
+    return new Set(staticManifest.jaAudioFiles);
   }
   return files;
 }
@@ -53,6 +66,7 @@ export interface DojoLessonDTO {
   theme: KanjiThemeId | null;
   themeLabel: string | null;
   jukugo: KanjiJukugoExample[];
+  readingGuide: KanjiReadingGuide | null;
   orderIndex: number;
   status: LessonStatus;
   practiceCount: number;
@@ -159,6 +173,8 @@ export async function getDojoLessonsForCharacter(
       theme,
       themeLabel: theme ? KANJI_THEME_LABELS[theme] : null,
       jukugo: getKanjiJukugo(lesson.id),
+      readingGuide:
+        lesson.category === "kanji" ? getKanjiReadingGuide(lesson.id) : null,
       orderIndex: lesson.orderIndex,
       status,
       practiceCount: progress?.practiceCount ?? 0,

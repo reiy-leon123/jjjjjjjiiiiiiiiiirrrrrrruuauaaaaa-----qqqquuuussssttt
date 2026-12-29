@@ -65,6 +65,7 @@ const VERSUS_MODIFIER_LABELS: Record<MpVersusModifier, string> = {
   sudden_death: "Sudden Death (20 HP)",
   blitz_5s: "Blitz 5 Detik",
   kanji_only: "Kanji Only",
+  listening: "Listening (Audio)",
 };
 
 const CATEGORY_LABELS: Record<CoopQuestionCategory, string> = {
@@ -73,6 +74,7 @@ const CATEGORY_LABELS: Record<CoopQuestionCategory, string> = {
   kanji: "Kanji",
   vocab: "Kosakata",
   grammar: "Tata Bahasa",
+  listening: "Listening (Audio)",
 };
 
 function wsToHttpBase(wsUrl: string): string {

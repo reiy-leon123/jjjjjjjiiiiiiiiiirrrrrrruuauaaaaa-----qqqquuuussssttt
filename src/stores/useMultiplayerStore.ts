@@ -61,6 +61,8 @@ export interface MpActiveRoundView {
   category: string;
   timeLimitMs: number;
   endsAt: number;
+  audioUrl?: string | null;
+  direction?: string;
 }
 
 export interface MpRoundRevealOutcome {
@@ -151,7 +153,7 @@ export interface MpVisualCue {
 
 export type MpVersusMode = "versus_ranked" | "versus_friendly";
 export type MpVersusModifier =
-  "normal" | "sudden_death" | "blitz_5s" | "kanji_only";
+  "normal" | "sudden_death" | "blitz_5s" | "kanji_only" | "listening";
 export type MpVersusPhase =
   | "LOBBY"
   | "WAITING_OPPONENT"

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import staticManifest from "./asset-manifest.generated.json";
 import {
   extractSpeakableJapanese,
   GAME_AUDIO_EXPECTED_TRACKS,
@@ -9,6 +10,7 @@ import {
   resolveSfxVariantBaseNames,
   resolveVoiceVariantBaseNames,
 } from "./audio";
+import { resolveAvailableJaAudioFiles } from "./dojo-service";
 import { resolveAvailableAudioTracks } from "./sprite-manifest";
 
 const AUDIO_DIR = path.join(process.cwd(), "public", "assets", "audio");
@@ -54,5 +56,17 @@ describe("game-audio manifest & helpers", () => {
   test("extractSpeakableJapanese membersihkan placeholder kosong dan teks latin dalam kurung", () => {
     expect(extractSpeakableJapanese("猫 (neko)")).toBe("猫");
     expect(extractSpeakableJapanese("(___) です")).toBe("です");
+  });
+
+  test("asset-manifest.generated.json memuat seluruh 713 file jaAudioFiles terpisah dari audioTracks", () => {
+    expect(staticManifest.jaAudioFiles.length).toBeGreaterThanOrEqual(713);
+    expect(staticManifest.jaAudioFiles.includes("kana-a.mp3")).toBe(true);
+    expect(staticManifest.jaAudioFiles.includes("lesson-kanji-hi.mp3")).toBe(
+      true,
+    );
+    const available = resolveAvailableJaAudioFiles();
+    expect(available.size).toBeGreaterThanOrEqual(713);
+    expect(available.has("kana-a.mp3")).toBe(true);
+    expect(available.has("lesson-kanji-hi.mp3")).toBe(true);
   });
 });

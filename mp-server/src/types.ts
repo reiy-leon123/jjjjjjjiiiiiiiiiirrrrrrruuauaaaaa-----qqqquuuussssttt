@@ -1,5 +1,6 @@
 export type JlptLevel = "N5" | "N4" | "N3" | "N2" | "N1";
-export type CoopCategory = "mixed" | "kana" | "kanji" | "vocab" | "grammar";
+export type CoopCategory =
+  "mixed" | "kana" | "kanji" | "vocab" | "grammar" | "listening";
 export type CharacterGender = "male" | "female";
 export type CoopRoomPhase =
   "LOBBY" | "COUNTDOWN" | "ROUND_ACTIVE" | "ROUND_REVEAL" | "MATCH_ENDED";
@@ -57,6 +58,7 @@ export interface InternalQuestionItem {
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   explanation: string;
+  audioUrl?: string | null;
 }
 
 export interface VerifiedMistakeItem {
@@ -131,6 +133,8 @@ export interface ActiveRoundView {
   category: string;
   timeLimitMs: number;
   endsAt: number;
+  audioUrl?: string | null;
+  direction?: string;
 }
 
 export interface RoundRevealPlayerOutcome {
@@ -252,7 +256,7 @@ export type ServerToClientMessage =
 
 export type VersusMode = "versus_ranked" | "versus_friendly";
 export type VersusModifier =
-  "normal" | "sudden_death" | "blitz_5s" | "kanji_only";
+  "normal" | "sudden_death" | "blitz_5s" | "kanji_only" | "listening";
 export type VersusRoomPhase =
   | "LOBBY"
   | "WAITING_OPPONENT"

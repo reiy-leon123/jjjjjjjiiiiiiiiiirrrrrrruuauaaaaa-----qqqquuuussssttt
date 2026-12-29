@@ -47,10 +47,15 @@ Selalu konfirmasi target jumlah Kanji sesuai konsensus JLPT modern (JEES/Japan F
    ```powershell
    bun run assets:audio; if ($LASTEXITCODE -eq 0) { bun run assets:audio }
    ```
+   Lalu perbarui manifest statis dan unggah audio baru ke Cloudflare R2 (wajib karena `public/assets/audio/` dikecualikan di `.vercelignore`):
+   ```powershell
+   bun run assets:manifest
+   bun run r2:sync -- --bucket aruji-quest
+   ```
 6. **Seed DB lokal 2× (idempoten) & rapikan Biome:**
    ```powershell
    bun run db:seed; if ($LASTEXITCODE -eq 0) { bun run db:seed }
    bunx biome check --write src/
    ```
 7. **Gerbang kualitas penuh:** Jalankan `bun run check` hingga exit code `0` (`biome`, `tsc`, `bun test`, `6/6 audit:all`, `next build`).
-8. **Catat & Ingatkan Deploy Turso:** Perbarui `docs/project_progress_tracker.md` (tanpa path absolut lokal). Ingatkan user bahwa Turso produksi **tidak perlu di-reset/hapus** — cukup deploy kode + `public/assets/audio/ja/*.mp3` lalu jalankan `bun run db:seed` sekali ke Turso produksi.
+8. **Catat & Sinkronkan Turso Produksi:** Perbarui `docs/project_progress_tracker.md` (tanpa path absolut lokal). Pastikan audio baru sudah terunggah ke R2 (`bun run r2:sync -- --bucket aruji-quest`), lalu jalankan `bun run db:seed:prod` (memakai `.env.turso`; **jangan pernah menghapus/reset database Turso**) dan push kode ke GitHub/Vercel.

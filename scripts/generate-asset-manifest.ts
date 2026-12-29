@@ -37,6 +37,7 @@ interface StaticAssetManifestFile {
     Pick<AdventureAssetManifest, "monsters" | "boss" | "backgrounds">
   >;
   audioTracks: string[];
+  jaAudioFiles: string[];
   productionSummary: {
     fileCount: number;
     totalBytes: number;
@@ -165,6 +166,17 @@ export function buildStaticAssetManifest(
   }
   audioTracks.sort(naturalCompare);
 
+  const jaAudioDir = path.join(audioDir, "ja");
+  const jaAudioFiles: string[] = [];
+  if (fs.existsSync(jaAudioDir)) {
+    for (const entry of fs.readdirSync(jaAudioDir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      if (path.extname(entry.name).toLowerCase() !== ".mp3") continue;
+      jaAudioFiles.push(entry.name);
+    }
+  }
+  jaAudioFiles.sort(naturalCompare);
+
   const prodAssets = collectProductionAssets(publicRoot);
   const totalBytes = prodAssets.reduce((sum, item) => sum + item.sizeBytes, 0);
 
@@ -172,6 +184,7 @@ export function buildStaticAssetManifest(
     character,
     zones,
     audioTracks,
+    jaAudioFiles,
     productionSummary: {
       fileCount: prodAssets.length,
       totalBytes,
@@ -194,6 +207,6 @@ if (import.meta.main) {
     2,
   );
   console.log(
-    `Manifest aset statis ditulis ke src/lib/asset-manifest.generated.json (${manifest.productionSummary.fileCount} berkas produksi, ${totalMb} MB, ${manifest.audioTracks.length} track audio game).`,
+    `Manifest aset statis ditulis ke src/lib/asset-manifest.generated.json (${manifest.productionSummary.fileCount} berkas produksi, ${totalMb} MB, ${manifest.audioTracks.length} track audio game, ${manifest.jaAudioFiles.length} audio Jepang).`,
   );
 }

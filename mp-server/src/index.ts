@@ -24,12 +24,14 @@ const VALID_CAT = new Set<CoopCategory>([
   "kanji",
   "vocab",
   "grammar",
+  "listening",
 ]);
 const VALID_MODIFIERS = new Set<VersusModifier>([
   "normal",
   "sudden_death",
   "blitz_5s",
   "kanji_only",
+  "listening",
 ]);
 const VALID_ROUNDS = new Set<number>([5, 8, 10]);
 const VALID_TIMERS = new Set<number>([5, 10, 12]);

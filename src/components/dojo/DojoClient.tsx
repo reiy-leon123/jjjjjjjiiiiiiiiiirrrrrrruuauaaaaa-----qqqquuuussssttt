@@ -170,6 +170,20 @@ export function DojoClient({
               j.word.toLowerCase().includes(q) ||
               j.reading.toLowerCase().includes(q) ||
               j.meaning.toLowerCase().includes(q),
+          ) ||
+          Boolean(
+            item.readingGuide &&
+              [...item.readingGuide.kunyomi, ...item.readingGuide.onyomi].some(
+                (r) =>
+                  r.kana.toLowerCase().includes(q) ||
+                  r.romaji.toLowerCase().includes(q) ||
+                  r.examples.some(
+                    (ex) =>
+                      ex.word.toLowerCase().includes(q) ||
+                      ex.reading.toLowerCase().includes(q) ||
+                      ex.meaning.toLowerCase().includes(q),
+                  ),
+              ),
           )
         );
       }

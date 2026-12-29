@@ -11,6 +11,7 @@ import {
 } from "../deploy/windows/siapkan.mjs";
 import { imagePendukung, isiNamaImage, versiSah } from "./build-images";
 import { alamatLoopbackPolos, berkasTerlarang } from "./build-paket";
+import { parseTursoProdEnv } from "./db-prod";
 import {
   collectProductionAssets,
   isExcludedRawPublicPath,
@@ -236,5 +237,24 @@ describe("konfigurasi standalone Windows/Linux & persiapan Cloudflare R2", () =>
     expect(Array.isArray(cors.rules)).toBe(true);
     expect(cors.rules?.[0]?.allowed?.methods).toContain("GET");
     expect(cors.rules?.[0]?.allowed?.methods).toContain("HEAD");
+  });
+
+  test("parseTursoProdEnv mewajibkan URL libsql:// & token valid serta menangani BOM", () => {
+    const valid = parseTursoProdEnv(
+      '\uFEFFTURSO_DATABASE_URL="libsql://aruji-prod.turso.io"\r\nTURSO_AUTH_TOKEN="eyJhbGciOiJFZERTQSJ9.demo"\r\n',
+    );
+    expect(valid.url).toBe("libsql://aruji-prod.turso.io");
+    expect(valid.hostLabel).toBe("aruji-prod.turso.io");
+
+    expect(() =>
+      parseTursoProdEnv(
+        'TURSO_DATABASE_URL="file:./aruji-quest.db"\nTURSO_AUTH_TOKEN="abc"',
+      ),
+    ).toThrow("libsql://");
+    expect(() =>
+      parseTursoProdEnv(
+        'TURSO_DATABASE_URL="libsql://aruji-prod.turso.io"\nTURSO_AUTH_TOKEN=""',
+      ),
+    ).toThrow("TURSO_AUTH_TOKEN");
   });
 });

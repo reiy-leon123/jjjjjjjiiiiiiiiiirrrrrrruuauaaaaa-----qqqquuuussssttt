@@ -61,6 +61,7 @@ const MODIFIER_LABELS: Record<MpVersusModifier, string> = {
   sudden_death: "Sudden Death (20 HP)",
   blitz_5s: "Blitz 5 Detik",
   kanji_only: "Kanji Only",
+  listening: "Listening (Audio)",
 };
 
 export function VersusArenaClient({

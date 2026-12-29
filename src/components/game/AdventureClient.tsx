@@ -956,6 +956,10 @@ export function AdventureClient({
         open={phase === "GAME_OVER"}
         respawning={respawning}
         checkpointNumber={currentCheckpoint}
+        jlptLevel={jlptLevel}
+        monstersDefeated={sessionStats.monstersDefeated}
+        questionsCorrect={sessionStats.questionsCorrect}
+        questionsWrong={sessionStats.questionsWrong}
         wrongQuestions={sessionStats.wrongQuestionsList}
         onRespawn={() => void handleRespawn()}
       />

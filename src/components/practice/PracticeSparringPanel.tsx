@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import type { CharacterGender } from "@/db/schema";
-import { audioEngine } from "@/lib/audio";
+import { audioEngine, type SpeechFeedback } from "@/lib/audio";
 import { gradeFromAdventureAnswer } from "@/lib/fsrs";
 import type { PracticeQuestionDTO } from "@/lib/question-engine";
 import {
@@ -70,6 +70,13 @@ export function PracticeSparringPanel({
     rating: FsrsRatingValue;
   } | null>(null);
   const [hitSeq, setHitSeq] = useState(0);
+  const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
+    state: "idle",
+  });
+
+  useEffect(() => {
+    return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
+  }, []);
 
   const timeRatio = Math.max(0, Math.min(1, remainingMs / totalMs));
   const isCritZone = timeRatio >= 0.7;
@@ -366,18 +373,49 @@ export function PracticeSparringPanel({
           <p className="text-sm text-slate-300">{item.prompt}</p>
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-4 py-4">
             {item.hideSymbolUntilAnswered && !result ? (
-              <button
-                type="button"
-                onClick={() =>
-                  audioEngine.speakJapanese(item.speechText, item.audioUrl, {
-                    rate: 1,
-                  })
-                }
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-4 py-2 text-sm font-bold text-gold-300"
-              >
-                <Volume2 className="h-5 w-5" />
-                <span>Putar Audio</span>
-              </button>
+              <div className="flex flex-col items-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      audioEngine.speakJapanese(
+                        item.speechText,
+                        item.audioUrl,
+                        {
+                          rate: 1,
+                        },
+                      )
+                    }
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-4 py-2 text-sm font-bold text-gold-300"
+                  >
+                    <Volume2 className="h-5 w-5" />
+                    <span>Putar Audio (1×)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      audioEngine.speakJapanese(
+                        item.speechText,
+                        item.audioUrl,
+                        {
+                          rate: 0.7,
+                        },
+                      )
+                    }
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-700 bg-night-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-gold-400/60"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                    <span>Lambat (0.7×)</span>
+                  </button>
+                </div>
+                {(speechFeedback.state === "error" ||
+                  speechFeedback.state === "no_ja_voice") &&
+                speechFeedback.message ? (
+                  <p role="status" className="text-xs text-amber-200">
+                    {speechFeedback.message}
+                  </p>
+                ) : null}
+              </div>
             ) : (
               <p className="font-jp text-3xl font-bold text-slate-50 sm:text-4xl">
                 {result ? item.symbol : (item.subPrompt ?? item.symbol)}

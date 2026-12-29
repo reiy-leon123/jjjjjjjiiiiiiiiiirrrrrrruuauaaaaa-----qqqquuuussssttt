@@ -65,6 +65,7 @@ const CATEGORY_LABELS: Record<CoopQuestionCategory, string> = {
   kanji: "Kanji",
   vocab: "Kosakata",
   grammar: "Tata Bahasa",
+  listening: "Listening (Audio)",
 };
 
 export function CoopArenaClient({

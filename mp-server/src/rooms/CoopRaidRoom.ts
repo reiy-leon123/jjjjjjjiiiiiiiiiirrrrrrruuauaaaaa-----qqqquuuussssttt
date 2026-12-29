@@ -204,6 +204,8 @@ export class CoopRaidRoom implements DurableObject {
       category: q.category,
       timeLimitMs: state.roundTimeLimitMs,
       endsAt: state.roundEndsAt,
+      audioUrl: q.audioUrl ?? null,
+      direction: q.direction,
     };
   }
 

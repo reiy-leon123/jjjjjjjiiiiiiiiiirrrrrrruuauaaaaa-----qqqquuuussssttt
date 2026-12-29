@@ -1,7 +1,17 @@
 "use client";
 
-import { Clock, Flame, Shield, Sparkles, Swords, Wifi } from "lucide-react";
+import {
+  Clock,
+  Flame,
+  Headphones,
+  Shield,
+  Sparkles,
+  Swords,
+  Volume2,
+  Wifi,
+} from "lucide-react";
 import { useEffect, useState } from "react";
+import { audioEngine, type SpeechFeedback } from "@/lib/audio";
 import { getRankByMmr } from "@/lib/mp-ranking";
 import type {
   MpEmoteEvent,
@@ -31,6 +41,7 @@ const MODIFIER_BADGE: Record<MpVersusModifier, string> = {
   sudden_death: "Sudden Death (20 HP)",
   blitz_5s: "Blitz 5 Detik",
   kanji_only: "Kanji Only",
+  listening: "Listening (Audio)",
 };
 
 const CLASH_BADGE: Record<
@@ -73,6 +84,13 @@ export function VersusHUD({
   onSubmitAnswer,
 }: VersusHUDProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
+    state: "idle",
+  });
+
+  useEffect(() => {
+    return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
+  }, []);
 
   useEffect(() => {
     if (!activeRound) return;
@@ -80,6 +98,22 @@ export function VersusHUD({
     const id = window.setInterval(() => setNowMs(Date.now()), 100);
     return () => window.clearInterval(id);
   }, [activeRound]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: putar ulang audio setiap roundId baru aktif
+  useEffect(() => {
+    if (
+      activeRound?.direction === "listening" &&
+      activeRound.audioUrl &&
+      !roundReveal
+    ) {
+      audioEngine.speakJapanese("", activeRound.audioUrl, { rate: 1 });
+    }
+  }, [
+    activeRound?.roundId,
+    activeRound?.direction,
+    activeRound?.audioUrl,
+    roundReveal,
+  ]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -314,7 +348,46 @@ export function VersusHUD({
             <p className="text-sm font-semibold text-slate-200">
               {activeRound.prompt}
             </p>
-            {activeRound.subPrompt ? (
+            {activeRound.direction === "listening" && activeRound.audioUrl ? (
+              <div className="mt-2 flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-4 py-4">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-gold-400/40 bg-gold-500/10">
+                  <Headphones className="h-7 w-7 text-gold-400" />
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      audioEngine.speakJapanese("", activeRound.audioUrl, {
+                        rate: 1,
+                      })
+                    }
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-gold-400/50 bg-gold-500/15 px-3.5 py-1.5 text-xs font-bold text-gold-300 transition hover:bg-gold-500/25"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                    <span>Putar Audio (1×)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      audioEngine.speakJapanese("", activeRound.audioUrl, {
+                        rate: 0.7,
+                      })
+                    }
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-700 bg-night-900 px-3.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                    <span>Lambat (0.7×)</span>
+                  </button>
+                </div>
+                {(speechFeedback.state === "error" ||
+                  speechFeedback.state === "no_ja_voice") &&
+                speechFeedback.message ? (
+                  <p role="status" className="text-xs text-amber-200">
+                    {speechFeedback.message}
+                  </p>
+                ) : null}
+              </div>
+            ) : activeRound.subPrompt ? (
               <p className="font-jp mt-2 text-2xl font-bold text-slate-50 sm:text-3xl">
                 {activeRound.subPrompt}
               </p>
