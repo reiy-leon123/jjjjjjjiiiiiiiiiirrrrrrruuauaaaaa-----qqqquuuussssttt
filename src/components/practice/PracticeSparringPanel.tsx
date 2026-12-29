@@ -9,6 +9,11 @@ import { audioEngine } from "@/lib/audio";
 import { gradeFromAdventureAnswer } from "@/lib/fsrs";
 import type { PracticeQuestionDTO } from "@/lib/question-engine";
 import {
+  isContinueShortcut,
+  OPTION_SHORTCUT_KEYS,
+  resolveOptionShortcutIndex,
+} from "@/lib/quiz-shortcuts";
+import {
   FSRS_RATING_META,
   type FsrsRatingValue,
   STUDY_MODE_SHORT_LABELS,
@@ -152,24 +157,17 @@ export function PracticeSparringPanel({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLTextAreaElement ||
-        event.target instanceof HTMLSelectElement
-      ) {
-        return;
-      }
       if (result) {
-        if (event.key === "Enter" || event.key === " ") {
+        if (isContinueShortcut(event)) {
           event.preventDefault();
           handleNext();
         }
         return;
       }
-      const num = ["1", "2", "3", "4"].indexOf(event.key);
-      if (num !== -1 && item.options[num]) {
+      const idx = resolveOptionShortcutIndex(event, item.options.length);
+      if (idx !== -1 && item.options[idx]) {
         event.preventDefault();
-        finishTurn(item.options[num].key, false);
+        finishTurn(item.options[idx].key, false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -220,27 +218,29 @@ export function PracticeSparringPanel({
 
           {/* Popup Damage */}
           {result ? (
-            <motion.div
-              key={`dmg-${hitSeq}`}
-              initial={{ opacity: 0, y: 12, scale: 0.85 }}
-              animate={{ opacity: 1, y: -26, scale: 1.05 }}
-              transition={{ duration: 0.45 }}
-              className={`pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 text-center font-black tracking-wide ${
-                result.isCorrect
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-4">
+              <motion.div
+                key={`dmg-${hitSeq}`}
+                initial={{ opacity: 0, scale: 0.72, y: 10 }}
+                animate={{ opacity: 1, scale: 1.06, y: 0 }}
+                transition={{ duration: 0.35 }}
+                className={`text-center font-black tracking-wide drop-shadow-[0_4px_14px_rgba(0,0,0,0.85)] ${
+                  result.isCorrect
+                    ? result.isCrit
+                      ? "text-2xl text-gold-400 sm:text-3xl"
+                      : "text-xl text-emerald-300 sm:text-2xl"
+                    : "text-xl text-rose-400 sm:text-2xl"
+                }`}
+              >
+                {result.isCorrect
                   ? result.isCrit
-                    ? "text-2xl text-gold-400"
-                    : "text-xl text-emerald-300"
-                  : "text-lg text-rose-400"
-              }`}
-            >
-              {result.isCorrect
-                ? result.isCrit
-                  ? `CRITICAL -${result.damage}!`
-                  : `TEBAS -${result.damage}!`
-                : result.isTimeout
-                  ? "WAKTU HABIS!"
-                  : "MELESET!"}
-            </motion.div>
+                    ? `CRITICAL -${result.damage}!`
+                    : `TEBAS -${result.damage}!`
+                  : result.isTimeout
+                    ? "WAKTU HABIS!"
+                    : "MELESET!"}
+              </motion.div>
+            </div>
           ) : null}
 
           {/* Boneka Kayu Dojo (木人) */}
@@ -410,7 +410,7 @@ export function PracticeSparringPanel({
                 className={`flex min-h-[52px] items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${cls}`}
               >
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-current/30 bg-black/25 font-mono text-xs font-bold">
-                  {idx + 1}
+                  {OPTION_SHORTCUT_KEYS[idx] ?? String(idx + 1)}
                 </span>
                 <span className="font-jp flex-1 text-base">{opt.label}</span>
               </button>
@@ -443,10 +443,20 @@ export function PracticeSparringPanel({
                 ? "Menyimpan..."
                 : index + 1 >= total
                   ? "Selesai"
-                  : "Lanjut"}
+                  : "Lanjut"}{" "}
+              {!saving ? (
+                <span className="ml-1 font-mono text-xs opacity-80">
+                  [Enter]
+                </span>
+              ) : null}
             </button>
           </div>
-        ) : null}
+        ) : (
+          <p className="mt-3 text-center text-[11px] text-slate-500">
+            Shortcut: Q / W / E / R (atau 1–4) untuk jawab · Enter / Spasi untuk
+            lanjut.
+          </p>
+        )}
       </section>
     </div>
   );

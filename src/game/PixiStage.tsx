@@ -78,7 +78,7 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
       disposeGenerated = assets.disposeGenerated;
 
       const stageW = Math.max(320, app.screen.width);
-      const stageH = Math.max(240, app.screen.height);
+      const stageH = Math.max(180, app.screen.height);
 
       const parallax = new ParallaxController(
         assets.parallaxTextures,
@@ -112,16 +112,17 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
       let playerX = Math.max(92, stageW * 0.22);
       let monsterX = Math.min(stageW - 92, stageW * 0.74);
       let groundY = parallax.getGroundTopY(stageH);
+      const floatY = (offset: number) => Math.max(34, groundY - offset);
 
       const syncLayout = () => {
         const w = Math.max(320, app.screen.width);
-        const h = Math.max(240, app.screen.height);
+        const h = Math.max(180, app.screen.height);
         parallax.resize(w, h);
         groundY = parallax.getGroundTopY(h);
         playerX = Math.max(88, Math.min(240, w * 0.22));
         monsterX = Math.min(w - 88, Math.max(w * 0.68, playerX + 180));
-        const charH = Math.max(122, Math.min(182, h * 0.56));
-        const monsterH = Math.max(106, Math.min(156, h * 0.48));
+        const charH = Math.max(96, Math.min(138, h * 0.62));
+        const monsterH = Math.max(88, Math.min(126, h * 0.56));
         player.setBasePosition(playerX, groundY, charH);
         monster.setLayout(w, monsterX, groundY, monsterH);
 
@@ -174,9 +175,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
               floatingText.spawn(
                 "BOSS MUNCUL!",
                 monsterX,
-                groundY - 210,
+                floatY(126),
                 0xfbbf24,
-                26,
+                22,
               );
             }
           } else if (state.phase === "SHORTCUT_GATE") {
@@ -192,9 +193,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               "CHECKPOINT!",
               monsterX - 12,
-              groundY - 140,
+              floatY(108),
               0xfbbf24,
-              22,
+              20,
             );
           } else if (state.phase === "STAGE_CLEAR") {
             toriiSprite.visible = false;
@@ -204,9 +205,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               "STAGE CLEAR!",
               stageW * 0.5,
-              groundY - 180,
+              floatY(118),
               0xfbbf24,
-              30,
+              26,
             );
           } else if (state.phase === "GAME_OVER") {
             player.playHurt();
@@ -224,9 +225,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               `-${cue.value ?? 0}`,
               monsterX,
-              groundY - (isBoss ? 176 : 128),
+              floatY(isBoss ? 116 : 96),
               0xf8fafc,
-              24,
+              22,
             );
           } else if (cue.kind === "player_crit") {
             player.playAttack(true);
@@ -235,9 +236,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               `CRIT -${cue.value ?? 0}!`,
               monsterX,
-              groundY - (isBoss ? 190 : 142),
+              floatY(isBoss ? 124 : 108),
               0xfbbf24,
-              28,
+              24,
             );
           } else if (cue.kind === "player_hurt") {
             monster.playAttack();
@@ -246,9 +247,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               `-${cue.value ?? 0}`,
               playerX,
-              groundY - 146,
+              floatY(110),
               0xf43f5e,
-              24,
+              22,
             );
           } else if (cue.kind === "player_jump") {
             player.playJump();
@@ -256,18 +257,18 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               cue.label ?? "LOMPAT +35%!",
               playerX + 40,
-              groundY - 160,
+              floatY(116),
               0x34d399,
-              22,
+              20,
             );
           } else if (cue.kind === "monster_defeat") {
             monster.playDefeat();
             floatingText.spawn(
               cue.label ?? "KALAH!",
               monsterX,
-              groundY - 102,
+              floatY(86),
               0x34d399,
-              20,
+              18,
             );
           } else if (cue.kind === "boss_defeat") {
             monster.playDefeat();
@@ -275,9 +276,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               cue.label ?? "BOSS KALAH!",
               monsterX,
-              groundY - 180,
+              floatY(120),
               0xfbbf24,
-              30,
+              26,
             );
           } else if (cue.kind === "boss_rage_start") {
             monster.setRageMode(true);
@@ -286,9 +287,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               cue.label ?? "暴走モード! BOSS RAGE!",
               stageW * 0.5,
-              groundY - 210,
+              floatY(126),
               0xf43f5e,
-              28,
+              24,
             );
           } else if (cue.kind === "rage_break") {
             player.playAttack(true);
@@ -298,9 +299,9 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               cue.label ?? `RAGE BREAK -${cue.value ?? 0}!`,
               monsterX,
-              groundY - 196,
+              floatY(124),
               0xfbbf24,
-              30,
+              26,
             );
           } else if (cue.kind === "boss_siphon") {
             monster.playAttack();
@@ -309,25 +310,25 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
             floatingText.spawn(
               cue.label ?? "BOSS SIPHON!",
               monsterX,
-              groundY - 186,
+              floatY(120),
               0xf43f5e,
-              26,
+              22,
             );
           } else if (cue.kind === "heal") {
             floatingText.spawn(
               `+${cue.value ?? 0} HP`,
               playerX,
-              groundY - 166,
+              floatY(118),
               0x34d399,
-              24,
+              22,
             );
           } else if (cue.kind === "level_up") {
             floatingText.spawn(
               cue.label ?? "LEVEL UP!",
               playerX,
-              groundY - 178,
+              floatY(124),
               0xfbbf24,
-              26,
+              24,
             );
           }
         }
@@ -451,7 +452,7 @@ export function PixiStage({ jlptLevel, gender, manifest }: PixiStageProps) {
       <div
         ref={containerRef}
         role="img"
-        className="h-[270px] w-full sm:h-[330px]"
+        className="h-[190px] w-full sm:h-[220px]"
         aria-label={`Kanvas petualangan 2D zona JLPT ${jlptLevel}`}
       />
 

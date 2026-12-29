@@ -4,7 +4,7 @@ import { CHARACTER_ASSETS } from "@/lib/assets";
 
 interface CharacterAvatarProps {
   gender: CharacterGender;
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
   className?: string;
 }
 
@@ -12,7 +12,8 @@ const SIZE_CLASSES: Record<
   NonNullable<CharacterAvatarProps["size"]>,
   string
 > = {
-  sm: "h-16 w-16",
+  xs: "h-12 w-12",
+  sm: "h-20 w-20",
   md: "h-24 w-24",
   lg: "h-48 w-full",
 };
@@ -38,8 +39,14 @@ export function CharacterAvatar({
           src={profile.portrait}
           alt={`Ilustrasi karakter ${profile.codeName} (${profile.genderLabel})`}
           fill
-          sizes={size === "lg" ? "(max-width: 768px) 100vw, 320px" : "96px"}
-          className="object-contain object-bottom p-1 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+          sizes={
+            size === "lg"
+              ? "(max-width: 768px) 100vw, 320px"
+              : size === "xs"
+                ? "48px"
+                : "96px"
+          }
+          className="object-contain object-bottom p-0.5 drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
           priority={size === "lg"}
         />
       ) : (

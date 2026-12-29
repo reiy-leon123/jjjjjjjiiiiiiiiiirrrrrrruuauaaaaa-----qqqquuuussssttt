@@ -6,6 +6,12 @@ import { useCallback, useEffect, useState } from "react";
 import { audioEngine } from "@/lib/audio";
 import type { PracticeQuestionDTO } from "@/lib/question-engine";
 import {
+  isContinueShortcut,
+  OPTION_SHORTCUT_KEYS,
+  resolveFsrsRatingShortcut,
+  resolveOptionShortcutIndex,
+} from "@/lib/quiz-shortcuts";
+import {
   FSRS_RATING_META,
   type FsrsRatingValue,
   STUDY_MODE_SHORT_LABELS,
@@ -70,26 +76,33 @@ export function PracticeDrillPanel({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLTextAreaElement ||
-        event.target instanceof HTMLSelectElement
-      ) {
+      if (!answered) {
+        const idx = resolveOptionShortcutIndex(event, item.options.length);
+        if (idx !== -1) {
+          const option = item.options[idx];
+          if (option) {
+            event.preventDefault();
+            handleChoose(option.key);
+          }
+        }
         return;
       }
-      const num = ["1", "2", "3", "4"].indexOf(event.key);
-      if (num === -1) return;
-      event.preventDefault();
-      if (!answered) {
-        const option = item.options[num];
-        if (option) handleChoose(option.key);
-      } else {
-        handleRate((num + 1) as FsrsRatingValue);
+
+      const rating = resolveFsrsRatingShortcut(event);
+      if (rating !== null) {
+        event.preventDefault();
+        handleRate(rating);
+        return;
+      }
+
+      if (isContinueShortcut(event)) {
+        event.preventDefault();
+        handleRate(suggestedRating);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [answered, item.options, handleChoose, handleRate]);
+  }, [answered, item.options, handleChoose, handleRate, suggestedRating]);
 
   return (
     <motion.div
@@ -189,7 +202,7 @@ export function PracticeDrillPanel({
               className={`flex min-h-[54px] items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-semibold transition disabled:cursor-default ${cls}`}
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-current/30 bg-black/25 font-mono text-xs font-bold">
-                {idx + 1}
+                {OPTION_SHORTCUT_KEYS[idx] ?? String(idx + 1)}
               </span>
               <span className="font-jp flex-1 text-base">{opt.label}</span>
               {answered && isAnswer ? (
@@ -251,7 +264,8 @@ export function PracticeDrillPanel({
 
           <div>
             <p className="mb-2 text-[11px] font-semibold text-slate-400">
-              Seberapa cepat kamu mengingat kartu ini? (Shortcut tombol 1–4):
+              Seberapa cepat kamu mengingat kartu ini? (Shortcut tombol 1–4,
+              atau Enter untuk rekomendasi):
             </p>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {([1, 2, 3, 4] as const).map((rating) => {
@@ -281,8 +295,8 @@ export function PracticeDrillPanel({
         </div>
       ) : (
         <p className="mt-4 text-center text-[11px] text-slate-500">
-          Tekan angka 1–4 untuk memilih jawaban, lalu 1–4 lagi untuk menilai
-          ingatan (AnkiDroid FSRS).
+          Shortcut: Q / W / E / R (atau 1–4) untuk memilih jawaban, lalu 1–4
+          (atau Enter) untuk menilai ingatan (AnkiDroid FSRS).
         </p>
       )}
     </motion.div>

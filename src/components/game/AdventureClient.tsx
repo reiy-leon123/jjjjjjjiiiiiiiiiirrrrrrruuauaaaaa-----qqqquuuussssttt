@@ -29,7 +29,7 @@ const PixiStage = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[270px] w-full flex-col items-center justify-center rounded-2xl border border-slate-800 bg-night-950 sm:h-[330px]">
+      <div className="flex h-[190px] w-full flex-col items-center justify-center rounded-2xl border border-slate-800 bg-night-950 sm:h-[220px]">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-gold-400 border-t-transparent" />
         <p className="mt-3 text-xs font-medium text-slate-400">
           Menyiapkan panggung petualangan PixiJS v8...
@@ -61,6 +61,7 @@ export function AdventureClient({
   const sessionVoicePlayedRef = useRef<string | null>(null);
   const lastEncounterSoundKeyRef = useRef<string | null>(null);
   const audioTimersRef = useRef<number[]>([]);
+  const quizWrapperRef = useRef<HTMLDivElement>(null);
 
   const phase = useGameStore((s) => s.phase);
   const isPaused = useGameStore((s) => s.isPaused);
@@ -828,8 +829,21 @@ export function AdventureClient({
     setPhase("EXPLORING");
   }
 
+  useEffect(() => {
+    if (phase !== "COMBAT_TURN" || !activeQuestion) return;
+    const node = quizWrapperRef.current;
+    if (!node) return;
+    const raf = window.requestAnimationFrame(() => {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > window.innerHeight - 8) {
+        node.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [phase, activeQuestion]);
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5">
       <AdventureHUD
         studyMode={studyMode}
         updatingStudyMode={updatingStudyMode}
@@ -846,25 +860,27 @@ export function AdventureClient({
 
       {/* Panel Kuis Tersemat di bawah kanvas agar animasi combat tetap terlihat */}
       {phase === "COMBAT_TURN" && activeQuestion ? (
-        <QuizModal
-          key={activeQuestion.id}
-          question={activeQuestion}
-          submitting={submittingAnswer}
-          feedback={quizFeedback}
-          errorMessage={quizError}
-          bonusTimeSec={bonusTimeSec}
-          furiganaHint={activeFuriganaHint}
-          consumables={consumables}
-          usingItem={usingItem}
-          canHeal={playerStats.hp < playerStats.maxHp}
-          usedTimeScroll={usedTimeScrollThisTurn}
-          usedFurigana={usedFuriganaThisTurn}
-          overridingSrs={overridingSrs}
-          onUseConsumable={(itemId) => void handleUseConsumable(itemId)}
-          onSrsOverride={handleSrsOverride}
-          onSubmitAnswer={handleSubmitAnswer}
-          onContinue={handleContinueAfterFeedback}
-        />
+        <div ref={quizWrapperRef}>
+          <QuizModal
+            key={activeQuestion.id}
+            question={activeQuestion}
+            submitting={submittingAnswer}
+            feedback={quizFeedback}
+            errorMessage={quizError}
+            bonusTimeSec={bonusTimeSec}
+            furiganaHint={activeFuriganaHint}
+            consumables={consumables}
+            usingItem={usingItem}
+            canHeal={playerStats.hp < playerStats.maxHp}
+            usedTimeScroll={usedTimeScrollThisTurn}
+            usedFurigana={usedFuriganaThisTurn}
+            overridingSrs={overridingSrs}
+            onUseConsumable={(itemId) => void handleUseConsumable(itemId)}
+            onSrsOverride={handleSrsOverride}
+            onSubmitAnswer={handleSubmitAnswer}
+            onContinue={handleContinueAfterFeedback}
+          />
+        </div>
       ) : (
         <div className="flex min-h-[104px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-night-900/60 px-4 py-5 text-center">
           {quizError ? (

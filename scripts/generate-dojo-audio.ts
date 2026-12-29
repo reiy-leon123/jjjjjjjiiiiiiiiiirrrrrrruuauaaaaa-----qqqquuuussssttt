@@ -6,19 +6,47 @@ import {
   getLessonAudioPath,
 } from "../src/lib/dojo-audio";
 
-const VOICE = "ja-JP-NanamiNeural";
-const RATE = "-6%";
+type TtsProvider = "azure" | "voicevox";
+
+const FORCE = process.argv.includes("--force");
+const DRY_RUN = process.argv.includes("--dry-run");
 const CONCURRENCY = 4;
 const MIN_VALID_BYTES = 500;
-const FORCE = process.argv.includes("--force");
 const PUBLIC_ROOT = path.resolve(import.meta.dir, "..", "public");
 const OUTPUT_DIR = path.join(PUBLIC_ROOT, "assets", "audio", "ja");
+
+const DEFAULT_AZURE_VOICE = "ja-JP-NanamiNeural";
+const DEFAULT_AZURE_REGION = "japaneast";
+const DEFAULT_AZURE_RATE = "-6%";
+const DEFAULT_VOICEVOX_URL = "http://127.0.0.1:50021";
+const DEFAULT_VOICEVOX_SPEAKER = "2";
+const VOICEVOX_SPEED_SCALE = 0.94;
 
 interface AudioJob {
   audioPath: string;
   outFile: string;
   speechText: string;
   label: string;
+}
+
+function parseProvider(): TtsProvider {
+  const arg = process.argv.find((item) => item.startsWith("--provider="));
+  const raw = (arg?.split("=")[1] ?? "azure").trim().toLowerCase();
+  if (raw === "azure" || raw === "voicevox") {
+    return raw;
+  }
+  throw new Error(
+    `Provider TTS tidak dikenal: "${raw}". Gunakan --provider=azure atau --provider=voicevox.`,
+  );
+}
+
+function escapeXml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
 }
 
 function buildJobs(): AudioJob[] {
@@ -61,33 +89,103 @@ async function runProcess(cmd: string[]): Promise<{
   return { exitCode, stderr };
 }
 
-async function generateOne(job: AudioJob): Promise<"generated" | "skipped"> {
-  if (!FORCE && fs.existsSync(job.outFile)) {
-    const stat = fs.statSync(job.outFile);
-    if (stat.size > MIN_VALID_BYTES) {
-      return "skipped";
-    }
+function shouldSkip(outFile: string): boolean {
+  if (FORCE || !fs.existsSync(outFile)) return false;
+  return fs.statSync(outFile).size > MIN_VALID_BYTES;
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function synthesizeWithAzure(job: AudioJob): Promise<void> {
+  const key = process.env.AZURE_SPEECH_KEY?.trim();
+  const region =
+    process.env.AZURE_SPEECH_REGION?.trim() || DEFAULT_AZURE_REGION;
+  const voice = process.env.AZURE_SPEECH_VOICE?.trim() || DEFAULT_AZURE_VOICE;
+
+  if (!key) {
+    throw new Error(
+      "AZURE_SPEECH_KEY belum diatur. Isi AZURE_SPEECH_KEY & AZURE_SPEECH_REGION (Azure AI Speech Free Tier F0) atau jalankan dengan --provider=voicevox.",
+    );
   }
 
-  const tmpFile = `${job.outFile}.raw.mp3`;
+  const endpoint = `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`;
+  const ssml = `<speak version="1.0" xml:lang="ja-JP"><voice name="${escapeXml(voice)}"><prosody rate="${DEFAULT_AZURE_RATE}">${escapeXml(job.speechText)}</prosody></voice></speak>`;
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Ocp-Apim-Subscription-Key": key,
+        "Content-Type": "application/ssml+xml",
+        "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+        "User-Agent": "aruji-quest-audio-builder",
+      },
+      body: ssml,
+    });
+
+    if (res.ok) {
+      const audioBytes = new Uint8Array(await res.arrayBuffer());
+      if (audioBytes.byteLength <= MIN_VALID_BYTES) {
+        throw new Error(
+          `Audio Azure terlalu kecil (${audioBytes.byteLength}B): ${job.audioPath}`,
+        );
+      }
+      fs.writeFileSync(job.outFile, audioBytes);
+      return;
+    }
+
+    if ((res.status === 429 || res.status === 503) && attempt < 3) {
+      await sleep(attempt * 1500);
+      continue;
+    }
+
+    const detail = await res.text().catch(() => "");
+    throw new Error(
+      `Azure Speech gagal (${res.status}) untuk ${job.audioPath}: ${detail.slice(0, 200)}`,
+    );
+  }
+}
+
+async function synthesizeWithVoicevox(job: AudioJob): Promise<void> {
+  const baseUrl = (
+    process.env.VOICEVOX_URL?.trim() || DEFAULT_VOICEVOX_URL
+  ).replace(/\/+$/, "");
+  const speaker =
+    process.env.VOICEVOX_SPEAKER?.trim() || DEFAULT_VOICEVOX_SPEAKER;
+  const tmpWav = `${job.outFile}.raw.wav`;
+
   try {
-    const ttsRes = await runProcess([
-      "python",
-      "-m",
-      "edge_tts",
-      "--voice",
-      VOICE,
-      `--rate=${RATE}`,
-      "--text",
-      job.speechText,
-      "--write-media",
-      tmpFile,
-    ]);
-    if (ttsRes.exitCode !== 0) {
+    const queryRes = await fetch(
+      `${baseUrl}/audio_query?text=${encodeURIComponent(job.speechText)}&speaker=${encodeURIComponent(speaker)}`,
+      { method: "POST" },
+    );
+    if (!queryRes.ok) {
       throw new Error(
-        `edge_tts gagal untuk ${job.audioPath} (${job.speechText}): ${ttsRes.stderr.trim()}`,
+        `VOICEVOX audio_query gagal (${queryRes.status}) untuk ${job.audioPath}. Pastikan VOICEVOX Engine aktif di ${baseUrl}.`,
       );
     }
+
+    const queryJson = (await queryRes.json()) as Record<string, unknown>;
+    queryJson.speedScale = VOICEVOX_SPEED_SCALE;
+
+    const synthRes = await fetch(
+      `${baseUrl}/synthesis?speaker=${encodeURIComponent(speaker)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(queryJson),
+      },
+    );
+    if (!synthRes.ok) {
+      throw new Error(
+        `VOICEVOX synthesis gagal (${synthRes.status}) untuk ${job.audioPath}.`,
+      );
+    }
+
+    const wavBytes = new Uint8Array(await synthRes.arrayBuffer());
+    fs.writeFileSync(tmpWav, wavBytes);
 
     const ffRes = await runProcess([
       "ffmpeg",
@@ -95,7 +193,7 @@ async function generateOne(job: AudioJob): Promise<"generated" | "skipped"> {
       "-loglevel",
       "error",
       "-i",
-      tmpFile,
+      tmpWav,
       "-ac",
       "1",
       "-ar",
@@ -109,25 +207,67 @@ async function generateOne(job: AudioJob): Promise<"generated" | "skipped"> {
         `ffmpeg gagal untuk ${job.audioPath}: ${ffRes.stderr.trim()}`,
       );
     }
-
-    const stat = fs.statSync(job.outFile);
-    if (stat.size <= MIN_VALID_BYTES) {
-      throw new Error(
-        `File audio terlalu kecil (${stat.size}B): ${job.audioPath}`,
-      );
-    }
-
-    return "generated";
   } finally {
-    if (fs.existsSync(tmpFile)) {
-      fs.unlinkSync(tmpFile);
+    if (fs.existsSync(tmpWav)) {
+      fs.unlinkSync(tmpWav);
     }
   }
 }
 
+async function generateOne(
+  job: AudioJob,
+  provider: TtsProvider,
+): Promise<"generated" | "skipped"> {
+  if (shouldSkip(job.outFile)) {
+    return "skipped";
+  }
+
+  if (provider === "azure") {
+    await synthesizeWithAzure(job);
+  } else {
+    await synthesizeWithVoicevox(job);
+  }
+
+  const stat = fs.statSync(job.outFile);
+  if (stat.size <= MIN_VALID_BYTES) {
+    throw new Error(
+      `File audio terlalu kecil (${stat.size}B): ${job.audioPath}`,
+    );
+  }
+
+  return "generated";
+}
+
 async function main() {
-  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+  const provider = parseProvider();
   const jobs = buildJobs();
+  const pendingJobs = jobs.filter((job) => !shouldSkip(job.outFile));
+  const totalChars = pendingJobs.reduce(
+    (sum, job) => sum + job.speechText.length,
+    0,
+  );
+  const allChars = jobs.reduce((sum, job) => sum + job.speechText.length, 0);
+
+  if (DRY_RUN) {
+    console.log(
+      [
+        `[dry-run] Provider: ${provider}`,
+        `[dry-run] Total materi unik : ${jobs.length} file (${allChars} karakter)`,
+        `[dry-run] Akan dibuat       : ${pendingJobs.length} file (${totalChars} karakter)`,
+        `[dry-run] Dilewati (ada)    : ${jobs.length - pendingJobs.length} file`,
+        `[dry-run] Untuk ganti semua : bun run assets:audio -- --provider=${provider} --force`,
+      ].join("\n"),
+    );
+    return;
+  }
+
+  if (provider === "azure" && !process.env.AZURE_SPEECH_KEY?.trim()) {
+    throw new Error(
+      "AZURE_SPEECH_KEY belum diatur. Isi AZURE_SPEECH_KEY & AZURE_SPEECH_REGION di environment (Azure AI Speech Free Tier F0) atau gunakan --provider=voicevox.",
+    );
+  }
+
+  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
   let generated = 0;
   let skipped = 0;
@@ -140,12 +280,12 @@ async function main() {
       const job = jobs[idx];
       if (!job) break;
 
-      const status = await generateOne(job);
+      const status = await generateOne(job, provider);
       if (status === "generated") {
         generated += 1;
         if (generated % 20 === 0 || generated === 1) {
           console.log(
-            `[audio] Generated ${generated}/${jobs.length}: ${job.label} -> ${path.basename(job.outFile)}`,
+            `[audio:${provider}] Generated ${generated}/${pendingJobs.length}: ${job.label} -> ${path.basename(job.outFile)}`,
           );
         }
       } else {
@@ -176,8 +316,13 @@ async function main() {
 
   const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
   console.log(
-    `Selesai: ${jobs.length} file audio lokal (${generated} baru, ${skipped} dilewati), total ${totalMb} MB di public/assets/audio/ja/.`,
+    `Selesai (${provider}): ${jobs.length} file audio lokal (${generated} baru, ${skipped} dilewati), total ${totalMb} MB di public/assets/audio/ja/.`,
   );
+  if (provider === "voicevox") {
+    console.log(
+      "Catatan lisensi VOICEVOX: wajib cantumkan kredit 'VOICEVOX:<Nama Karakter>' pada halaman kredit aplikasi.",
+    );
+  }
 }
 
 main().catch((err: unknown) => {

@@ -22,6 +22,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getShopItemIcon } from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
 import { isReadingQuestionPrompt } from "@/lib/dojo-audio";
+import {
+  isContinueShortcut,
+  isEditableShortcutTarget,
+  OPTION_SHORTCUT_KEYS,
+  resolveOptionShortcutIndex,
+} from "@/lib/quiz-shortcuts";
 import type { OwnedConsumableDTO } from "@/lib/shop-service";
 import { FSRS_RATING_META, type FsrsRatingValue } from "@/lib/study-modes";
 import type { ActiveQuestion } from "@/stores/useGameStore";
@@ -274,16 +280,12 @@ export function QuizModal({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLTextAreaElement ||
-        event.target instanceof HTMLSelectElement
-      ) {
+      if (isEditableShortcutTarget(event.target)) {
         return;
       }
 
       if (feedback) {
-        if (event.key === "Enter" || event.key === " ") {
+        if (isContinueShortcut(event)) {
           event.preventDefault();
           onContinueRef.current();
         }
@@ -293,25 +295,36 @@ export function QuizModal({
       if (submitting) return;
 
       if (isSentenceBuilder) {
-        const idx = ["1", "2", "3", "4", "5", "6"].indexOf(event.key);
-        if (idx !== -1 && idx < question.options.length) {
+        const idx = resolveOptionShortcutIndex(event, question.options.length);
+        if (idx !== -1) {
           event.preventDefault();
           handleToggleToken(idx);
           return;
         }
-        if (event.key === "Backspace") {
+        if (
+          event.key === "Backspace" &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey
+        ) {
           event.preventDefault();
           setSelectedTokenIndices((prev) => prev.slice(0, -1));
           return;
         }
-        if (event.key === "Enter" && selectedTokenIndices.length > 0) {
+        if (
+          event.key === "Enter" &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          selectedTokenIndices.length === question.options.length
+        ) {
           event.preventDefault();
           void handleSubmitSentence();
         }
         return;
       }
 
-      const index = ["1", "2", "3", "4"].indexOf(event.key);
+      const index = resolveOptionShortcutIndex(event, question.options.length);
       if (index !== -1) {
         event.preventDefault();
         void handleChoose(index);
@@ -342,7 +355,7 @@ export function QuizModal({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22 }}
       aria-label="Kuis pertarungan"
-      className={`rounded-2xl border bg-night-900/95 p-5 shadow-2xl sm:p-6 ${
+      className={`rounded-2xl border bg-night-900/95 p-3.5 shadow-2xl sm:p-4 ${
         isBossRage
           ? "border-rose-400/90 shadow-rose-900/60 ring-1 ring-rose-500/50"
           : "border-slate-700/90 shadow-black/50"
@@ -350,7 +363,7 @@ export function QuizModal({
     >
       {/* Banner Boss Rage Mode */}
       {isBossRage ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/60 bg-gradient-to-r from-crimson-600/35 via-rose-600/20 to-amber-500/20 px-3.5 py-2 text-xs">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/60 bg-gradient-to-r from-crimson-600/35 via-rose-600/20 to-amber-500/20 px-3 py-1.5 text-xs">
           <div className="flex items-center gap-2 font-black text-rose-100">
             <Flame className="h-4 w-4 animate-pulse text-amber-300" />
             <span>暴走モード — BOSS RAGE!</span>
@@ -413,7 +426,7 @@ export function QuizModal({
       </div>
 
       {/* Bar Timer */}
-      <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-night-950">
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-night-950">
         <div
           className={`h-full rounded-full transition-all duration-75 ${
             isCritZone
@@ -427,18 +440,18 @@ export function QuizModal({
       </div>
 
       {/* Prompt & Teks Jepang / Audio Listening */}
-      <div className="mt-4 text-center">
+      <div className="mt-2.5 text-center">
         <p className="text-sm font-medium text-slate-300">{question.prompt}</p>
         {question.direction === "listening" && !question.subPrompt ? (
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-4 py-4">
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-3.5 py-2.5">
             <button
               type="button"
               onClick={() =>
                 audioEngine.speakJapanese("", question.audioUrl, { rate: 1 })
               }
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-4 py-2 text-sm font-bold text-gold-300 transition hover:bg-gold-500/25"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-4 py-1.5 text-sm font-bold text-gold-300 transition hover:bg-gold-500/25"
             >
-              <Volume2 className="h-5 w-5" />
+              <Volume2 className="h-4 w-4" />
               <span>Putar Audio (1×)</span>
             </button>
             <button
@@ -446,19 +459,19 @@ export function QuizModal({
               onClick={() =>
                 audioEngine.speakJapanese("", question.audioUrl, { rate: 0.7 })
               }
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-700 bg-night-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-700 bg-night-900 px-4 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
             >
               <Volume2 className="h-4 w-4" />
               <span>Lambat (0.7×)</span>
             </button>
           </div>
         ) : question.subPrompt ? (
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-4 py-3">
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-night-950/90 px-3.5 py-2">
             <p
               className={`font-jp font-bold tracking-wide text-slate-50 ${
                 isLongSubPrompt
                   ? "text-left text-base leading-relaxed sm:text-lg"
-                  : "text-2xl sm:text-4xl"
+                  : "text-2xl sm:text-3xl"
               }`}
             >
               {question.subPrompt}
@@ -505,7 +518,7 @@ export function QuizModal({
       ) : null}
 
       {!feedback && consumables.length > 0 && onUseConsumable ? (
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
           {consumables.map((item) => {
             const eff = item.effect.consumableEffect;
             const disabled =
@@ -559,16 +572,18 @@ export function QuizModal({
 
       {/* Konten Jawaban: Sentence Builder vs 4 Pilihan Ganda */}
       {isSentenceBuilder ? (
-        <div className="mt-4 space-y-3">
-          <div className="min-h-[60px] rounded-xl border border-dashed border-gold-400/45 bg-night-950/90 p-3">
-            <p className="mb-2 text-[11px] font-semibold text-slate-400">
+        <div className="mt-3 space-y-2.5">
+          <div className="min-h-[54px] rounded-xl border border-dashed border-gold-400/45 bg-night-950/90 p-2.5">
+            <p className="mb-1.5 text-[11px] font-semibold text-slate-400">
               Susunan Kalimatmu ({selectedTokenIndices.length}/
               {question.options.length}):
             </p>
             {selectedTokenIndices.length === 0 ? (
               <p className="text-xs text-slate-500">
-                Ketuk potongan frasa di bawah secara berurutan (atau tekan angka
-                1–{question.options.length}).
+                Ketuk potongan frasa di bawah secara berurutan (atau tekan Q–
+                {OPTION_SHORTCUT_KEYS[question.options.length - 1] ??
+                  question.options.length}{" "}
+                / 1–{question.options.length}).
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -607,7 +622,7 @@ export function QuizModal({
                   }`}
                 >
                   <span className="font-mono text-[11px] text-slate-400">
-                    {idx + 1}
+                    {OPTION_SHORTCUT_KEYS[idx] ?? String(idx + 1)}
                   </span>
                   <span>{token}</span>
                 </button>
@@ -642,7 +657,7 @@ export function QuizModal({
           ) : null}
         </div>
       ) : (
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {question.options.map((option, idx) => {
             const isPicked = selectedIndex === idx;
             const isServerCorrect = feedback?.correctIndex === idx;
@@ -668,10 +683,10 @@ export function QuizModal({
                 type="button"
                 disabled={Boolean(feedback) || submitting}
                 onClick={() => void handleChoose(idx)}
-                className={`flex min-h-[52px] items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-gold-400 disabled:cursor-default ${stateStyle}`}
+                className={`flex min-h-[46px] items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-gold-400 disabled:cursor-default ${stateStyle}`}
               >
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-current/30 bg-black/25 font-mono text-xs font-bold">
-                  {idx + 1}
+                  {OPTION_SHORTCUT_KEYS[idx] ?? String(idx + 1)}
                 </span>
                 <span className="flex-1 leading-snug">{option}</span>
                 {feedback && isServerCorrect ? (
@@ -689,7 +704,7 @@ export function QuizModal({
       {/* Ringkasan Feedback Setelah Verifikasi Server */}
       {feedback ? (
         <div
-          className={`mt-4 flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${
+          className={`mt-3 flex flex-col gap-3 rounded-2xl border p-3.5 sm:flex-row sm:items-center sm:justify-between ${
             feedback.isCorrect
               ? "border-emerald-500/40 bg-emerald-500/10"
               : "border-rose-500/40 bg-rose-500/10"
@@ -830,14 +845,15 @@ export function QuizModal({
               ? "Lihat Ringkasan"
               : feedback.monsterDefeated
                 ? "Lanjut Jalan"
-                : "Lanjut"}
+                : "Lanjut"}{" "}
+            <span className="ml-1 font-mono text-xs opacity-80">[Enter]</span>
           </button>
         </div>
       ) : (
-        <p className="mt-3 text-center text-[11px] text-slate-500">
+        <p className="mt-2 text-center text-[11px] text-slate-500">
           {isSentenceBuilder
-            ? `Tips: tekan 1–${question.options.length} untuk memilih frasa, Backspace hapus, Enter kirim.`
-            : "Tips: tekan tombol angka 1–4 pada keyboard untuk menjawab lebih cepat."}
+            ? `Shortcut: Q–${OPTION_SHORTCUT_KEYS[question.options.length - 1] ?? question.options.length} (atau 1–${question.options.length}) pilih frasa · Backspace hapus · Enter kirim.`
+            : "Shortcut: Q / W / E / R (atau 1–4) untuk jawab · Enter / Spasi untuk lanjut."}
         </p>
       )}
     </motion.section>

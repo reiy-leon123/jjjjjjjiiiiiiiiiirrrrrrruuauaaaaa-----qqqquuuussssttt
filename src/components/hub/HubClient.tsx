@@ -671,8 +671,56 @@ export function HubClient({
         </section>
       </main>
 
-      <footer className="mt-10 border-t border-slate-800/70 pt-4 text-center text-[11px] text-slate-500">
-        Audio: PeriTune (CC-BY 4.0) · MaouDamashii · Sound Effect Lab
+      <footer className="mt-10 space-y-1 border-t border-slate-800/70 pt-4 text-center text-[11px] text-slate-500">
+        <p>
+          Visual: Monster &amp; Boss oleh{" "}
+          <a
+            href="https://www.akashics.moe/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-400 underline decoration-slate-700 underline-offset-2 transition hover:text-gold-400"
+          >
+            Ækashics
+          </a>{" "}
+          · Background &amp; Ikon oleh{" "}
+          <a
+            href="https://craftpix.net/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-400 underline decoration-slate-700 underline-offset-2 transition hover:text-gold-400"
+          >
+            CraftPix
+          </a>
+        </p>
+        <p>
+          Audio:{" "}
+          <a
+            href="https://peritune.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-400 underline decoration-slate-700 underline-offset-2 transition hover:text-gold-400"
+          >
+            PeriTune
+          </a>{" "}
+          (CC-BY 4.0) ·{" "}
+          <a
+            href="https://soundeffect-lab.info/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-400 underline decoration-slate-700 underline-offset-2 transition hover:text-gold-400"
+          >
+            Sound Effect Lab
+          </a>{" "}
+          ·{" "}
+          <a
+            href="https://maou.audio/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-400 underline decoration-slate-700 underline-offset-2 transition hover:text-gold-400"
+          >
+            MaouDamashii
+          </a>
+        </p>
       </footer>
 
       <Modal

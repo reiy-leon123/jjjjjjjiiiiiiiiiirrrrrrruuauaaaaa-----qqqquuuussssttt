@@ -28,6 +28,11 @@ import {
   type DojoQuizType,
 } from "@/lib/dojo-quiz";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
+import {
+  isContinueShortcut,
+  OPTION_SHORTCUT_KEYS,
+  resolveOptionShortcutIndex,
+} from "@/lib/quiz-shortcuts";
 
 export interface UpdatedLessonProgressItem {
   lessonId: string;
@@ -305,29 +310,22 @@ export function DojoQuizPanel({
     }
   }, [currentIndex, pickedOptionId, sessionItems]);
 
-  // Shortcut keyboard 1-4 dan Enter/Space
+  // Shortcut keyboard Q-Y / 1-4 dan Enter/Space
   useEffect(() => {
     if (!currentItem || finished) return;
 
     function onKeyDown(event: KeyboardEvent) {
-      if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLSelectElement ||
-        event.target instanceof HTMLTextAreaElement
-      ) {
-        return;
-      }
-
       if (pickedOptionId !== null) {
-        if (event.key === "Enter" || event.key === " ") {
+        if (isContinueShortcut(event)) {
           event.preventDefault();
           handleNext();
         }
         return;
       }
 
-      const idx = ["1", "2", "3", "4"].indexOf(event.key);
-      if (idx !== -1 && currentItem) {
+      if (!currentItem) return;
+      const idx = resolveOptionShortcutIndex(event, currentItem.options.length);
+      if (idx !== -1) {
         const target = currentItem.options[idx];
         if (target) {
           event.preventDefault();
@@ -536,8 +534,9 @@ export function DojoQuizPanel({
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-slate-400">
-            Tips: tekan tombol angka <strong>1–4</strong> untuk menjawab dan{" "}
-            <strong>Enter</strong> untuk soal berikutnya.
+            Tips: tekan <strong>Q / W / E / R</strong> (atau angka{" "}
+            <strong>1–4</strong>) untuk menjawab dan <strong>Enter</strong>{" "}
+            untuk soal berikutnya.
           </p>
           <button
             type="button"
@@ -816,7 +815,7 @@ export function DojoQuizPanel({
               className={`flex min-h-[58px] items-center gap-3 rounded-xl border px-4 py-3 text-left transition focus-visible:outline-2 focus-visible:outline-gold-400 disabled:cursor-default ${style}`}
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-current/30 bg-black/25 font-mono text-xs font-bold">
-                {idx + 1}
+                {OPTION_SHORTCUT_KEYS[idx] ?? String(idx + 1)}
               </span>
               <div className="min-w-0 flex-1">
                 <span
@@ -884,7 +883,11 @@ export function DojoQuizPanel({
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
-      ) : null}
+      ) : (
+        <p className="text-center text-[11px] text-slate-500">
+          Shortcut: Q / W / E / R (atau 1–4) untuk jawab · Enter / Spasi lanjut.
+        </p>
+      )}
     </div>
   );
 }
