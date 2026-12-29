@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
+import { COIN_ICON_ASSET, getShopItemIcon } from "@/lib/assets";
 import { parseStrokeDataJson } from "@/lib/srs";
 import { shopItemEffectSchema } from "@/lib/validators";
 import { getKanjiJukugo } from "./lessons/kanji-jukugo";
@@ -319,5 +322,16 @@ describe("seed-data integrity", () => {
       expect(item.price).toBeGreaterThan(0);
       expect(shopItemEffectSchema.safeParse(item.effect).success).toBe(true);
     }
+  });
+
+  test("setiap item Shop dan ikon koin memiliki aset WebP lokal di public/items/", () => {
+    const publicDir = path.join(process.cwd(), "public");
+    for (const item of SEED_SHOP_ITEMS) {
+      const iconPath = getShopItemIcon(item.id);
+      expect(iconPath).toBe(`/items/${item.id}.webp`);
+      expect(fs.existsSync(path.join(publicDir, iconPath ?? ""))).toBe(true);
+    }
+    expect(COIN_ICON_ASSET).toBe("/items/coin.webp");
+    expect(fs.existsSync(path.join(publicDir, COIN_ICON_ASSET))).toBe(true);
   });
 });

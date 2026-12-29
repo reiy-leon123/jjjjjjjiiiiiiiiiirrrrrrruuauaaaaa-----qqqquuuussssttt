@@ -73,3 +73,13 @@ public/backgrounds/*.url
 public/backgrounds/COUPON.png
 public/backgrounds/license.txt
 public/backgrounds/readme.txt
+
+# Raw item asset packs & generated sources (keep only optimized public/items/*.webp)
+public/items/book/
+public/items/currency/
+public/items/fantasy/
+public/items/katana/
+public/items/potions/
+public/items/weapon/
+public/items/weapon-armor-dark-fantasy/
+public/items/generated/

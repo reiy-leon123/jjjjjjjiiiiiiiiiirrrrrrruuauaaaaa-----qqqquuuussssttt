@@ -14,7 +14,9 @@ import {
   Zap,
 } from "lucide-react";
 import { motion } from "motion/react";
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getShopItemIcon } from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
 import { isReadingQuestionPrompt } from "@/lib/dojo-audio";
 import type { OwnedConsumableDTO } from "@/lib/shop-service";
@@ -318,6 +320,7 @@ export function QuizModal({
               (eff === "reveal_furigana" && usedFurigana);
             const Icon =
               eff === "heal_hp" ? Heart : eff === "add_time" ? Clock : Eye;
+            const iconSrc = getShopItemIcon(item.id);
             return (
               <button
                 key={item.id}
@@ -326,7 +329,18 @@ export function QuizModal({
                 onClick={() => onUseConsumable(item.id)}
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-950/90 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-400 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <Icon className="h-3.5 w-3.5 text-gold-400" />
+                {iconSrc ? (
+                  <Image
+                    src={iconSrc}
+                    alt=""
+                    aria-hidden="true"
+                    width={20}
+                    height={20}
+                    className="h-5 w-5 shrink-0 object-contain"
+                  />
+                ) : (
+                  <Icon className="h-3.5 w-3.5 text-gold-400" />
+                )}
                 <span>{item.name}</span>
                 <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
                   ×{item.quantity}

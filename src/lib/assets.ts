@@ -343,3 +343,25 @@ export const JLPT_STAGE_PALETTES: Record<JlptLevel, StagePalette> = {
     accentHex: "#c084fc",
   },
 };
+
+/** Path ikon aset item Toko & koin yang telah dioptimasi ke public/items/*.webp */
+export const ITEM_ICON_ASSETS: Record<string, string> = {
+  "item-weapon-bokken": "/items/item-weapon-bokken.webp",
+  "item-weapon-wakizashi": "/items/item-weapon-wakizashi.webp",
+  "item-weapon-katana": "/items/item-weapon-katana.webp",
+  "item-weapon-masamune": "/items/item-weapon-masamune.webp",
+  "item-armor-haori": "/items/item-armor-haori.webp",
+  "item-armor-do": "/items/item-armor-do.webp",
+  "item-armor-yoroi": "/items/item-armor-yoroi.webp",
+  "item-armor-shogun": "/items/item-armor-shogun.webp",
+  "item-consumable-onigiri": "/items/item-consumable-onigiri.webp",
+  "item-consumable-time-scroll": "/items/item-consumable-time-scroll.webp",
+  "item-consumable-furigana-glasses":
+    "/items/item-consumable-furigana-glasses.webp",
+};
+
+export const COIN_ICON_ASSET = "/items/coin.webp";
+
+export function getShopItemIcon(itemId: string): string | null {
+  return ITEM_ICON_ASSETS[itemId] ?? null;
+}

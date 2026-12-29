@@ -2,14 +2,15 @@
 
 import {
   CheckCircle2,
-  Coins,
   Package,
   Shield,
   ShoppingBag,
   Sword,
 } from "lucide-react";
+import Image from "next/image";
 import { useMemo, useRef, useState } from "react";
 import type { ShopItemType } from "@/db/schema";
+import { COIN_ICON_ASSET, getShopItemIcon } from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
 import type { ShopCatalogDTO, ShopCatalogItemDTO } from "@/lib/shop-service";
 
@@ -155,7 +156,14 @@ export function ShopClient({
           </div>
 
           <div className="inline-flex items-center gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5">
-            <Coins className="h-5 w-5 text-gold-400" />
+            <Image
+              src={COIN_ICON_ASSET}
+              alt=""
+              aria-hidden="true"
+              width={28}
+              height={28}
+              className="h-7 w-7 object-contain"
+            />
             <div>
               <p className="text-[10px] font-semibold tracking-wider text-amber-200 uppercase">
                 Saldo Koin
@@ -182,9 +190,25 @@ export function ShopClient({
                   : ""}
               </span>
             </div>
-            <p className="mt-1.5 text-sm font-bold text-slate-100">
-              {catalog.bonuses.equippedWeaponName ?? "Belum ada senjata"}
-            </p>
+            <div className="mt-2 flex items-center gap-2.5">
+              {catalog.bonuses.equippedWeaponId &&
+              getShopItemIcon(catalog.bonuses.equippedWeaponId) ? (
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-crimson-500/30 bg-night-900/95 p-1">
+                  <Image
+                    src={
+                      getShopItemIcon(catalog.bonuses.equippedWeaponId) ?? ""
+                    }
+                    alt={catalog.bonuses.equippedWeaponName ?? "Senjata"}
+                    width={36}
+                    height={36}
+                    className="h-9 w-9 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.65)]"
+                  />
+                </div>
+              ) : null}
+              <p className="text-sm font-bold text-slate-100">
+                {catalog.bonuses.equippedWeaponName ?? "Belum ada senjata"}
+              </p>
+            </div>
           </div>
 
           <div className="rounded-2xl border border-sky-500/30 bg-night-950/80 p-4">
@@ -200,9 +224,23 @@ export function ShopClient({
                   : ""}
               </span>
             </div>
-            <p className="mt-1.5 text-sm font-bold text-slate-100">
-              {catalog.bonuses.equippedArmorName ?? "Belum ada zirah"}
-            </p>
+            <div className="mt-2 flex items-center gap-2.5">
+              {catalog.bonuses.equippedArmorId &&
+              getShopItemIcon(catalog.bonuses.equippedArmorId) ? (
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-500/30 bg-night-900/95 p-1">
+                  <Image
+                    src={getShopItemIcon(catalog.bonuses.equippedArmorId) ?? ""}
+                    alt={catalog.bonuses.equippedArmorName ?? "Zirah"}
+                    width={36}
+                    height={36}
+                    className="h-9 w-9 object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.65)]"
+                  />
+                </div>
+              ) : null}
+              <p className="text-sm font-bold text-slate-100">
+                {catalog.bonuses.equippedArmorName ?? "Belum ada zirah"}
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -263,6 +301,7 @@ export function ShopClient({
                 : item.type === "armor"
                   ? Shield
                   : Package;
+            const iconSrc = getShopItemIcon(item.id);
 
             return (
               <div
@@ -276,8 +315,18 @@ export function ShopClient({
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-night-900 text-gold-400">
-                        <Icon className="h-5 w-5" />
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-slate-700/90 bg-night-900/95 p-1.5 text-gold-400">
+                        {iconSrc ? (
+                          <Image
+                            src={iconSrc}
+                            alt={item.name}
+                            width={48}
+                            height={48}
+                            className="h-11 w-11 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.65)]"
+                          />
+                        ) : (
+                          <Icon className="h-6 w-6" />
+                        )}
                       </div>
                       <div>
                         <h2 className="text-base font-bold text-slate-50">
@@ -312,7 +361,14 @@ export function ShopClient({
 
                 <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-800/80 pt-3">
                   <span className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-amber-300">
-                    <Coins className="h-4 w-4 text-gold-400" />
+                    <Image
+                      src={COIN_ICON_ASSET}
+                      alt=""
+                      aria-hidden="true"
+                      width={18}
+                      height={18}
+                      className="h-[18px] w-[18px] object-contain"
+                    />
                     {item.price}
                   </span>
 
