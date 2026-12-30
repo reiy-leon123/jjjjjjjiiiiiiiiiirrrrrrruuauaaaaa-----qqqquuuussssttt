@@ -12,7 +12,11 @@ import {
   resolveSfxVariantBaseNames,
   resolveVoiceVariantBaseNames,
 } from "./audio";
-import { JAPANESE_VOICE_PACK_IDS } from "./dojo-audio";
+import {
+  BASIC_KANA_AUDIO_SLUGS,
+  getBasicKanaAudioPaths,
+  JAPANESE_VOICE_PACK_IDS,
+} from "./dojo-audio";
 import { resolveAvailableJaAudioFiles } from "./dojo-service";
 import { resolveAvailableAudioTracks } from "./sprite-manifest";
 
@@ -230,9 +234,35 @@ describe("game-audio manifest & helpers", () => {
       });
       expect(fetchCount).toBe(countAfterLoad);
       expect(playedRates).toEqual([0.7, 1]);
+
+      // preloadJapaneseAudio mengisi cache lebih awal (dedup + instan saat speakJapanese dipanggil)
+      const countBeforePreload = fetchCount;
+      const preloaded = await audioEngine.preloadJapaneseAudio(
+        "/assets/audio/ja/kana-ta.mp3",
+        1500,
+      );
+      expect(preloaded).toBe(true);
+      expect(fetchCount).toBe(countBeforePreload + 1);
+      const countAfterPreload = fetchCount;
+      audioEngine.speakJapanese("", "/assets/audio/ja/kana-ta.mp3", {
+        rate: 1,
+      });
+      expect(fetchCount).toBe(countAfterPreload);
+      expect(playedRates).toEqual([0.7, 1, 1]);
     } finally {
       globalThis.fetch = origFetch;
       (globalThis as unknown as { window: unknown }).window = origWindow;
+    }
+  });
+
+  test("getBasicKanaAudioPaths mengembalikan tepat 46 path audio Kana valid di manifest", () => {
+    const paths = getBasicKanaAudioPaths();
+    expect(BASIC_KANA_AUDIO_SLUGS.length).toBe(46);
+    expect(paths.length).toBe(46);
+    const available = resolveAvailableJaAudioFiles();
+    for (const p of paths) {
+      expect(p.startsWith("/assets/audio/ja/kana-")).toBe(true);
+      expect(available.has(path.basename(p))).toBe(true);
     }
   });
 });

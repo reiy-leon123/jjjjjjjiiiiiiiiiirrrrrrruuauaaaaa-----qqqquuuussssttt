@@ -8,6 +8,7 @@ import {
   Eye,
   Flame,
   Heart,
+  Loader2,
   RotateCcw,
   Send,
   Sparkles,
@@ -459,8 +460,17 @@ export function QuizModal({
                 }
                 className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-gold-400/50 bg-gold-500/15 px-4 py-1.5 text-sm font-bold text-gold-300 transition hover:bg-gold-500/25"
               >
-                <Volume2 className="h-4 w-4" />
-                <span>Putar Audio (1×)</span>
+                {speechFeedback.state === "loading" ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Memuat audio...</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-4 w-4" />
+                    <span>Putar Audio (1×)</span>
+                  </>
+                )}
               </button>
               <button
                 type="button"

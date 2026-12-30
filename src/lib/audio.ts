@@ -72,7 +72,8 @@ export interface SpeakOptions {
   rate?: number;
 }
 
-export type SpeechFeedbackState = "idle" | "playing" | "error" | "no_ja_voice";
+export type SpeechFeedbackState =
+  "idle" | "loading" | "playing" | "error" | "no_ja_voice";
 
 export interface SpeechFeedback {
   state: SpeechFeedbackState;
@@ -409,6 +410,7 @@ class ArujiAudioEngine {
   private sfxCache = new Map<string, Howl>();
   private voiceCache = new Map<string, Howl>();
   private speechBufferCache = new Map<string, AudioBuffer>();
+  private speechInflightPrefetch = new Map<string, Promise<boolean>>();
   private lastPickedIndex = new Map<string, number>();
 
   private activeSpeechAudio: HTMLAudioElement | null = null;
@@ -1160,20 +1162,112 @@ class ArujiAudioEngine {
     return Math.max(0.75, this.prefs.volume > 0 ? this.prefs.volume : 0.85);
   }
 
-  private getSpeechAudioContext(): AudioContext | null {
+  private getSpeechAudioContext(autoResume = true): AudioContext | null {
     if (typeof window === "undefined") return null;
     const howlerCtx = Howler.ctx as AudioContext | null | undefined;
     if (howlerCtx && howlerCtx.state !== "closed") {
-      if (howlerCtx.state === "suspended") {
+      if (autoResume && howlerCtx.state === "suspended") {
         void howlerCtx.resume().catch(() => {});
       }
       return howlerCtx;
     }
-    const synthCtx = this.getSynthContext();
-    if (synthCtx && synthCtx.state !== "closed") {
-      return synthCtx;
+    if (!this.synthCtx) {
+      const Ctx =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!Ctx) return null;
+      this.synthCtx = new Ctx();
     }
-    return null;
+    if (this.synthCtx.state === "closed") return null;
+    if (autoResume && this.synthCtx.state === "suspended") {
+      void this.synthCtx.resume().catch(() => {});
+    }
+    return this.synthCtx;
+  }
+
+  public async preloadJapaneseAudio(
+    audioUrl: string | null | undefined,
+    timeoutMs = 2500,
+  ): Promise<boolean> {
+    this.ensurePrefsLoaded();
+    if (typeof window === "undefined" || !audioUrl) return false;
+    if (typeof fetch !== "function") return false;
+
+    const candidateUrls = buildSpeechCandidateUrls(
+      audioUrl,
+      this.prefs.speechVoice,
+      this.failedUrls,
+    );
+    const primaryUrl = candidateUrls[0];
+    if (!primaryUrl) return false;
+    if (this.speechBufferCache.has(primaryUrl)) return true;
+
+    const inflightKey = `${this.prefs.speechVoice}:${primaryUrl}`;
+    const existing = this.speechInflightPrefetch.get(inflightKey);
+    if (existing) return existing;
+
+    const ctx = this.getSpeechAudioContext(false);
+    if (!ctx) return false;
+
+    const task = (async (): Promise<boolean> => {
+      const controller = new AbortController();
+      const safeTimeout = Math.max(400, Math.min(10_000, timeoutMs));
+      const timer = window.setTimeout(() => controller.abort(), safeTimeout);
+      try {
+        for (const targetUrl of candidateUrls) {
+          if (controller.signal.aborted) return false;
+          const result = await this.fetchSpeechBuffer(
+            targetUrl,
+            ctx,
+            controller.signal,
+          );
+          if ("buffer" in result) {
+            return true;
+          }
+          if (result.permanent) {
+            this.failedUrls.add(targetUrl);
+          }
+        }
+        return false;
+      } finally {
+        window.clearTimeout(timer);
+        this.speechInflightPrefetch.delete(inflightKey);
+      }
+    })();
+
+    this.speechInflightPrefetch.set(inflightKey, task);
+    return task;
+  }
+
+  public preloadJapaneseAudioBatch(
+    audioUrls: readonly string[],
+    concurrency = 3,
+  ): void {
+    this.ensurePrefsLoaded();
+    if (typeof window === "undefined" || audioUrls.length === 0) return;
+
+    const unique = [
+      ...new Set(audioUrls.map((u) => u.trim()).filter(Boolean)),
+    ].slice(0, SPEECH_BUFFER_CACHE_LIMIT - 8);
+    if (unique.length === 0) return;
+
+    const workerCount = Math.max(1, Math.min(4, concurrency, unique.length));
+    let cursor = 0;
+
+    const runWorker = async () => {
+      while (cursor < unique.length) {
+        const idx = cursor;
+        cursor += 1;
+        const url = unique[idx];
+        if (!url) break;
+        await this.preloadJapaneseAudio(url, 5000);
+      }
+    };
+
+    for (let i = 0; i < workerCount; i += 1) {
+      void runWorker();
+    }
   }
 
   private cacheSpeechBuffer(url: string, buffer: AudioBuffer): void {
@@ -1507,7 +1601,7 @@ class ArujiAudioEngine {
 
         const controller = new AbortController();
         this.speechAbortController = controller;
-        this.emitSpeechFeedback({ state: "playing" });
+        this.emitSpeechFeedback({ state: "loading" });
 
         void (async () => {
           if (ctx.state === "suspended") {

@@ -17,6 +17,7 @@ import { AudioToggle } from "@/components/ui/AudioToggle";
 import { Modal } from "@/components/ui/Modal";
 import { type CharacterGender, JLPT_LEVELS, type JlptLevel } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
+import { getBasicKanaAudioPaths, getLessonAudioPath } from "@/lib/dojo-audio";
 import {
   type CoopQuestionCategory,
   getValidCoopCategories,
@@ -116,6 +117,25 @@ export function CoopArenaClient({
       setStartingMatch(false);
     }
   }, [roomPhase, errorMessage]);
+
+  // Preload ringan audio saat lobby/countdown kategori Listening agar ronde pertama instan
+  useEffect(() => {
+    if (
+      (roomPhase !== "LOBBY" && roomPhase !== "COUNTDOWN") ||
+      category !== "listening"
+    ) {
+      return;
+    }
+    if (customLessonIds.length >= 5 && customLessonIds.length <= 50) {
+      audioEngine.preloadJapaneseAudioBatch(
+        customLessonIds.map((id) => getLessonAudioPath(id)),
+      );
+      return;
+    }
+    if (jlptLevel === "N5") {
+      audioEngine.preloadJapaneseAudioBatch(getBasicKanaAudioPaths());
+    }
+  }, [roomPhase, category, jlptLevel, customLessonIds]);
 
   const sendWs = useCallback((payload: unknown) => {
     const socket = wsRef.current;

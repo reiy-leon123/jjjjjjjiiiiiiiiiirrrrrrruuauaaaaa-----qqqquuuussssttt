@@ -9,6 +9,7 @@ import type {
   StudyMode,
 } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
+import { getBasicKanaAudioPaths } from "@/lib/dojo-audio";
 import type { EquippedBonuses, OwnedConsumableDTO } from "@/lib/shop-service";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
 import { type ActiveQuestion, useGameStore } from "@/stores/useGameStore";
@@ -59,6 +60,7 @@ export function AdventureClient({
   slashAuraColor = null,
 }: AdventureClientProps) {
   const isSubmittingRef = useRef(false);
+  const mountedRef = useRef(true);
   const autoCheckpointFiredRef = useRef(false);
   const sessionVoicePlayedRef = useRef<string | null>(null);
   const lastEncounterSoundKeyRef = useRef<string | null>(null);
@@ -111,6 +113,7 @@ export function AdventureClient({
   const clearMonster = useGameStore((s) => s.clearMonster);
 
   const [fetchingQuestion, setFetchingQuestion] = useState(false);
+  const [preloadingAudio, setPreloadingAudio] = useState(false);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
   const [usingItem, setUsingItem] = useState(false);
   const [updatingStudyMode, setUpdatingStudyMode] = useState(false);
@@ -183,7 +186,9 @@ export function AdventureClient({
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       for (const timerId of audioTimersRef.current) {
         window.clearTimeout(timerId);
       }
@@ -193,6 +198,15 @@ export function AdventureClient({
       audioEngine.stopSfx("time_warning");
     };
   }, []);
+
+  // Preload ringan 46 audio Kana saat memasuki zona N5 (total ~110 KB) agar soal listening instan
+  useEffect(() => {
+    if (jlptLevel !== "N5") return;
+    const timer = window.setTimeout(() => {
+      audioEngine.preloadJapaneseAudioBatch(getBasicKanaAudioPaths());
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [jlptLevel]);
 
   // Sinkronkan ambience zona & suara awal karakter per sesi stage
   useEffect(() => {
@@ -280,6 +294,12 @@ export function AdventureClient({
           ...json.question,
           challengeToken: json.challengeToken,
         };
+        if (q.direction === "listening" && q.audioUrl) {
+          setPreloadingAudio(true);
+          await audioEngine.preloadJapaneseAudio(q.audioUrl, 2500);
+          if (!mountedRef.current) return;
+          setPreloadingAudio(false);
+        }
         if (q.isBossRage || q.difficulty === "boss_rage") {
           recordBossRageTriggered();
           audioEngine.playSfx("boss_intro");
@@ -298,7 +318,10 @@ export function AdventureClient({
       } catch {
         setQuizError("Koneksi terputus saat mengambil soal.");
       } finally {
-        setFetchingQuestion(false);
+        if (mountedRef.current) {
+          setFetchingQuestion(false);
+          setPreloadingAudio(false);
+        }
       }
     },
     [
@@ -888,9 +911,11 @@ export function AdventureClient({
         <div className="flex min-h-[104px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-night-900/60 px-4 py-5 text-center">
           {quizError ? (
             <p className="text-sm font-medium text-rose-300">{quizError}</p>
-          ) : fetchingQuestion ? (
+          ) : fetchingQuestion || preloadingAudio ? (
             <p className="text-sm font-medium text-gold-400">
-              Menyiapkan soal pertempuran...
+              {preloadingAudio
+                ? "Menyiapkan audio soal..."
+                : "Menyiapkan soal pertempuran..."}
             </p>
           ) : phase === "EXPLORING" ? (
             <>

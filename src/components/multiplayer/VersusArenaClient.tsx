@@ -17,6 +17,7 @@ import { AudioToggle } from "@/components/ui/AudioToggle";
 import { Modal } from "@/components/ui/Modal";
 import { type CharacterGender, JLPT_LEVELS, type JlptLevel } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
+import { getBasicKanaAudioPaths, getLessonAudioPath } from "@/lib/dojo-audio";
 import {
   type MpVersusModifier,
   useMultiplayerStore,
@@ -111,6 +112,27 @@ export function VersusArenaClient({
       setSummaryOpen(false);
     }
   }, [versusPhase, errorMessage]);
+
+  // Preload ringan audio saat lobby/countdown Friendly Listening agar ronde pertama instan
+  useEffect(() => {
+    if (
+      (versusPhase !== "LOBBY" && versusPhase !== "COUNTDOWN") ||
+      versusMode !== "versus_friendly" ||
+      friendlyConfig?.modifier !== "listening"
+    ) {
+      return;
+    }
+    const customIds = friendlyConfig.customLessonIds ?? [];
+    if (customIds.length >= 5 && customIds.length <= 50) {
+      audioEngine.preloadJapaneseAudioBatch(
+        customIds.map((id) => getLessonAudioPath(id)),
+      );
+      return;
+    }
+    if (jlptLevel === "N5") {
+      audioEngine.preloadJapaneseAudioBatch(getBasicKanaAudioPaths());
+    }
+  }, [versusPhase, versusMode, friendlyConfig, jlptLevel]);
 
   const sendWs = useCallback((payload: unknown) => {
     const socket = wsRef.current;

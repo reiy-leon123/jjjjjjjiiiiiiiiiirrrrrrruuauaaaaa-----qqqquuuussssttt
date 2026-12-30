@@ -4,6 +4,7 @@ import {
   Clock,
   Flame,
   Headphones,
+  Loader2,
   Shield,
   Sparkles,
   Swords,
@@ -363,8 +364,17 @@ export function VersusHUD({
                     }
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-gold-400/50 bg-gold-500/15 px-3.5 py-1.5 text-xs font-bold text-gold-300 transition hover:bg-gold-500/25"
                   >
-                    <Volume2 className="h-4 w-4" />
-                    <span>Putar Audio (1×)</span>
+                    {speechFeedback.state === "loading" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Memuat...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-4 w-4" />
+                        <span>Putar Audio (1×)</span>
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
