@@ -1,6 +1,17 @@
 import { generateRoomCode } from "../lib/room-code";
 import { postInternalApi } from "../lib/s2s";
 import { verifyTicketJwt } from "../lib/security";
+import {
+  claimVoiceSession,
+  getVoiceMonthKey,
+  isMonthlyVoiceCapReached,
+  parseActiveVoiceSessions,
+  pruneStaleVoiceSessions,
+  recordVoiceUsage,
+  releaseVoiceSession,
+  resolveMonthlyCapBytes,
+  type VoiceQuotaState,
+} from "../lib/voice-policy";
 import type {
   Env,
   GhostOpponentProfile,
@@ -44,6 +55,12 @@ interface MatchmakerState {
   rankedQueue: Record<string, QueuedPlayerRecord>;
 }
 
+type VoiceMonthlyUsageRow = {
+  month_key: string;
+  estimated_bytes: number;
+  active_sessions_json: string;
+};
+
 function normalizeSession(entry: ActiveSessionEntry | undefined): {
   roomType: "coop" | "versus";
   roomCode: string;
@@ -63,10 +80,74 @@ export class Matchmaker implements DurableObject {
   private readonly ctx: DurableObjectState;
   private readonly env: Env;
   private state: MatchmakerState | null = null;
+  private voiceSchemaReady = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
     this.env = env;
+  }
+
+  private ensureVoiceSchema(): void {
+    if (this.voiceSchemaReady) return;
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS voice_monthly_usage (
+        month_key TEXT PRIMARY KEY,
+        estimated_bytes INTEGER NOT NULL DEFAULT 0,
+        active_sessions_json TEXT NOT NULL DEFAULT '{}'
+      )
+    `);
+    this.voiceSchemaReady = true;
+  }
+
+  private loadVoiceQuotaState(nowMs: number): VoiceQuotaState {
+    this.ensureVoiceSchema();
+    const monthKey = getVoiceMonthKey(nowMs);
+    const currentRows = this.ctx.storage.sql
+      .exec<VoiceMonthlyUsageRow>(
+        "SELECT month_key, estimated_bytes, active_sessions_json FROM voice_monthly_usage WHERE month_key = ? LIMIT 1",
+        monthKey,
+      )
+      .toArray();
+    const current = currentRows[0];
+    if (current) {
+      return {
+        monthKey,
+        estimatedBytes: Math.max(0, Math.floor(current.estimated_bytes)),
+        activeSessions: pruneStaleVoiceSessions(
+          parseActiveVoiceSessions(current.active_sessions_json),
+          nowMs,
+        ),
+      };
+    }
+
+    const latestRows = this.ctx.storage.sql
+      .exec<VoiceMonthlyUsageRow>(
+        "SELECT month_key, estimated_bytes, active_sessions_json FROM voice_monthly_usage ORDER BY month_key DESC LIMIT 1",
+      )
+      .toArray();
+    const previousSessions = latestRows[0]
+      ? parseActiveVoiceSessions(latestRows[0].active_sessions_json)
+      : {};
+
+    return {
+      monthKey,
+      estimatedBytes: 0,
+      activeSessions: pruneStaleVoiceSessions(previousSessions, nowMs),
+    };
+  }
+
+  private saveVoiceQuotaState(state: VoiceQuotaState): void {
+    this.ensureVoiceSchema();
+    this.ctx.storage.sql.exec(
+      `INSERT INTO voice_monthly_usage (month_key, estimated_bytes, active_sessions_json)
+       VALUES (?, ?, ?)
+       ON CONFLICT(month_key) DO UPDATE SET
+         estimated_bytes = excluded.estimated_bytes,
+         active_sessions_json = excluded.active_sessions_json`,
+      state.monthKey,
+      Math.max(0, Math.floor(state.estimatedBytes)),
+      JSON.stringify(state.activeSessions),
+    );
   }
 
   private async loadState(): Promise<MatchmakerState> {
@@ -391,6 +472,170 @@ export class Matchmaker implements DurableObject {
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 30);
       return Response.json({ rooms });
+    }
+
+    if (url.pathname === "/voice-status" && request.method === "GET") {
+      const voiceState = this.loadVoiceQuotaState(nowMs);
+      const capBytes = resolveMonthlyCapBytes(
+        this.env.VOICE_MONTHLY_EGRESS_CAP_GB,
+      );
+      return Response.json({
+        monthKey: voiceState.monthKey,
+        estimatedBytes: voiceState.estimatedBytes,
+        capBytes,
+        capReached: isMonthlyVoiceCapReached(
+          voiceState.estimatedBytes,
+          capBytes,
+        ),
+        activeSessionCount: Object.keys(voiceState.activeSessions).length,
+      });
+    }
+
+    if (url.pathname === "/voice-claim" && request.method === "POST") {
+      const body = (await request.json()) as {
+        characterId?: string;
+        roomType?: "coop" | "versus";
+        roomCode?: string;
+        sfuSessionId?: string;
+      };
+      if (
+        !body.characterId ||
+        !body.roomCode ||
+        (body.roomType !== "coop" && body.roomType !== "versus")
+      ) {
+        return Response.json(
+          { allowed: false, reason: "invalid_request" },
+          { status: 400 },
+        );
+      }
+
+      const capBytes = resolveMonthlyCapBytes(
+        this.env.VOICE_MONTHLY_EGRESS_CAP_GB,
+      );
+      const current = this.loadVoiceQuotaState(nowMs);
+      const result = claimVoiceSession(current, {
+        characterId: body.characterId,
+        roomType: body.roomType,
+        roomCode: body.roomCode,
+        sfuSessionId: body.sfuSessionId,
+        capBytes,
+        nowMs,
+      });
+      this.saveVoiceQuotaState(result.nextState);
+
+      const capReached = isMonthlyVoiceCapReached(
+        result.nextState.estimatedBytes,
+        capBytes,
+      );
+      if (!result.allowed) {
+        return Response.json({
+          allowed: false,
+          reason: result.reason,
+          ...(result.reason === "session_already_active"
+            ? {
+                activeRoomCode: result.activeRoomCode,
+                activeRoomType: result.activeRoomType,
+              }
+            : {}),
+          monthKey: result.nextState.monthKey,
+          estimatedBytes: result.nextState.estimatedBytes,
+          capBytes,
+          capReached,
+        });
+      }
+
+      return Response.json({
+        allowed: true,
+        previousSfuSessionId: result.previousSfuSessionId,
+        monthKey: result.nextState.monthKey,
+        estimatedBytes: result.nextState.estimatedBytes,
+        capBytes,
+        capReached,
+      });
+    }
+
+    if (url.pathname === "/voice-usage" && request.method === "POST") {
+      const body = (await request.json()) as {
+        characterId?: string;
+        roomType?: "coop" | "versus";
+        roomCode?: string;
+        durationSec?: number;
+        activeListeners?: number;
+      };
+      if (
+        typeof body.durationSec !== "number" ||
+        typeof body.activeListeners !== "number"
+      ) {
+        return Response.json(
+          { ok: false, reason: "invalid_request" },
+          { status: 400 },
+        );
+      }
+
+      const capBytes = resolveMonthlyCapBytes(
+        this.env.VOICE_MONTHLY_EGRESS_CAP_GB,
+      );
+      const current = this.loadVoiceQuotaState(nowMs);
+      const result = recordVoiceUsage(current, {
+        characterId: body.characterId,
+        roomType: body.roomType,
+        roomCode: body.roomCode,
+        durationSec: body.durationSec,
+        activeListeners: body.activeListeners,
+        capBytes,
+        nowMs,
+      });
+      this.saveVoiceQuotaState(result.nextState);
+
+      return Response.json({
+        ok: true,
+        addedBytes: result.addedBytes,
+        monthKey: result.nextState.monthKey,
+        estimatedBytes: result.nextState.estimatedBytes,
+        capBytes,
+        capReached: result.capReached,
+      });
+    }
+
+    if (url.pathname === "/voice-release" && request.method === "POST") {
+      const body = (await request.json()) as {
+        characterId?: string;
+        roomType?: "coop" | "versus";
+        roomCode?: string;
+        durationSec?: number;
+        activeListeners?: number;
+      };
+      if (!body.characterId) {
+        return Response.json(
+          { ok: false, reason: "invalid_request" },
+          { status: 400 },
+        );
+      }
+
+      const capBytes = resolveMonthlyCapBytes(
+        this.env.VOICE_MONTHLY_EGRESS_CAP_GB,
+      );
+      const current = this.loadVoiceQuotaState(nowMs);
+      const result = releaseVoiceSession(current, {
+        characterId: body.characterId,
+        roomType: body.roomType,
+        roomCode: body.roomCode,
+        durationSec: body.durationSec,
+        activeListeners: body.activeListeners,
+        capBytes,
+        nowMs,
+      });
+      this.saveVoiceQuotaState(result.nextState);
+
+      return Response.json({
+        ok: true,
+        released: result.released,
+        addedBytes: result.addedBytes,
+        monthKey: result.nextState.monthKey,
+        estimatedBytes: result.nextState.estimatedBytes,
+        capBytes,
+        capReached: result.capReached,
+      });
     }
 
     if (url.pathname === "/check-create-limit" && request.method === "POST") {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import {
   adventureLogs,
   type CharacterGender,
@@ -44,6 +44,69 @@ export interface ChatSanctionDTO {
   lastReason: string | null;
   updatedByEmail: string | null;
   updatedAt: number;
+}
+
+export interface CharacterVoicePolicyDTO {
+  blockedCharacterIds: string[];
+  mutedUntil: number | null;
+  isPermanentBan: boolean;
+}
+
+export async function getVoicePoliciesForCharacters(
+  characterIds: readonly string[],
+  nowMs = Date.now(),
+): Promise<Record<string, CharacterVoicePolicyDTO>> {
+  const uniqueIds = [
+    ...new Set(characterIds.map((id) => id.trim()).filter(Boolean)),
+  ].slice(0, 8);
+  if (uniqueIds.length === 0) return {};
+
+  const policies: Record<string, CharacterVoicePolicyDTO> = {};
+  for (const id of uniqueIds) {
+    policies[id] = {
+      blockedCharacterIds: [],
+      mutedUntil: null,
+      isPermanentBan: false,
+    };
+  }
+
+  const [blockRows, sanctionRows] = await Promise.all([
+    db
+      .select({
+        blockerCharacterId: chatUserBlocks.blockerCharacterId,
+        blockedCharacterId: chatUserBlocks.blockedCharacterId,
+      })
+      .from(chatUserBlocks)
+      .where(inArray(chatUserBlocks.blockerCharacterId, uniqueIds))
+      .limit(uniqueIds.length * MAX_BLOCKED_USERS_PER_CHARACTER),
+    db
+      .select({
+        characterId: chatSanctions.characterId,
+        mutedUntil: chatSanctions.mutedUntil,
+        isPermanentBan: chatSanctions.isPermanentBan,
+      })
+      .from(chatSanctions)
+      .where(inArray(chatSanctions.characterId, uniqueIds))
+      .limit(uniqueIds.length),
+  ]);
+
+  for (const row of blockRows) {
+    const entry = policies[row.blockerCharacterId];
+    if (!entry) continue;
+    if (entry.blockedCharacterIds.length < MAX_BLOCKED_USERS_PER_CHARACTER) {
+      entry.blockedCharacterIds.push(row.blockedCharacterId);
+    }
+  }
+
+  for (const row of sanctionRows) {
+    const entry = policies[row.characterId];
+    if (!entry) continue;
+    entry.mutedUntil =
+      row.mutedUntil !== null && row.mutedUntil > nowMs ? row.mutedUntil : null;
+    entry.isPermanentBan = Boolean(row.isPermanentBan);
+  }
+
+  return policies;
 }
 
 export async function getCharacterChatStatus(

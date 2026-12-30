@@ -21,3 +21,6 @@ new_sqlite_classes = ["VersusRoom"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["GlobalChatRoom"]
+
+[vars]
+VOICE_MONTHLY_EGRESS_CAP_GB = "800"

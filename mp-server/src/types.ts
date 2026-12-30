@@ -15,6 +15,34 @@ export interface Env {
   MULTIPLAYER_SECRET?: string;
   APP_ORIGIN?: string;
   VERCEL_APP_URL?: string;
+  CF_REALTIME_APP_ID?: string;
+  CF_REALTIME_API_TOKEN?: string;
+  CF_TURN_KEY_ID?: string;
+  CF_TURN_API_TOKEN?: string;
+  VOICE_MONTHLY_EGRESS_CAP_GB?: string;
+}
+
+export type VoiceRoomType = "coop" | "versus_friendly" | "versus_ranked";
+
+export interface VoiceIceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface VoiceActiveSession {
+  characterId: string;
+  roomType: "coop" | "versus";
+  roomCode: string;
+  sfuSessionId: string;
+  claimedAt: number;
+  lastSeenAt: number;
+}
+
+export interface VoicePolicySnapshot {
+  blockedCharacterIds: string[];
+  mutedUntil: number | null;
+  isPermanentBan: boolean;
 }
 
 export interface MultiplayerChatClaims {
