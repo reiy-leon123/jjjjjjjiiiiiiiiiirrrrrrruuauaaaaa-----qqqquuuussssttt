@@ -29,6 +29,7 @@ export interface SealedAnswerData {
 }
 
 export interface ChallengeTokenPayload {
+  challengeId?: string;
   characterId: string;
   questionId: string;
   jlptLevel: JlptLevel;
@@ -39,12 +40,36 @@ export interface ChallengeTokenPayload {
 }
 
 const TOKEN_GRACE_MS = 35_000;
+const MIN_PRODUCTION_SECRET_LENGTH = 32;
 const DEV_FALLBACK_SECRET = "aruji-quest-dev-fallback-secret-change-in-env";
 
+export function resolveChallengeSecret(
+  secretOverride?: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const direct = (secretOverride ?? env.BETTER_AUTH_SECRET ?? "").trim();
+  if (direct.length > 0) {
+    if (
+      env.NODE_ENV === "production" &&
+      !secretOverride &&
+      direct.length < MIN_PRODUCTION_SECRET_LENGTH
+    ) {
+      throw new Error(
+        "BETTER_AUTH_SECRET pada produksi wajib minimal 32 karakter.",
+      );
+    }
+    return direct;
+  }
+  if (env.NODE_ENV === "production") {
+    throw new Error(
+      "BETTER_AUTH_SECRET wajib dikonfigurasi di lingkungan produksi.",
+    );
+  }
+  return DEV_FALLBACK_SECRET;
+}
+
 function resolveSecret(secretOverride?: string): string {
-  return (
-    secretOverride ?? process.env.BETTER_AUTH_SECRET ?? DEV_FALLBACK_SECRET
-  );
+  return resolveChallengeSecret(secretOverride);
 }
 
 function deriveAesKey(secret: string): Buffer {
@@ -162,6 +187,10 @@ export function verifyChallengeToken(
       typeof payload.difficulty !== "string" ||
       typeof payload.issuedAt !== "number" ||
       typeof payload.timeLimitMs !== "number" ||
+      (payload.challengeId !== undefined &&
+        (typeof payload.challengeId !== "string" ||
+          payload.challengeId.length < 8 ||
+          payload.challengeId.length > 80)) ||
       !Number.isFinite(payload.issuedAt) ||
       !Number.isFinite(payload.timeLimitMs) ||
       payload.timeLimitMs <= 0

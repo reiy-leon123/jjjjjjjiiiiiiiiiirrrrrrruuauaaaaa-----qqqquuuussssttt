@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { getHistorySummaryForCharacter } from "@/lib/history-service";
 
@@ -7,5 +7,5 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   const summary = await getHistorySummaryForCharacter(auth.character.id);
-  return NextResponse.json(summary);
+  return noStoreJson(summary);
 }

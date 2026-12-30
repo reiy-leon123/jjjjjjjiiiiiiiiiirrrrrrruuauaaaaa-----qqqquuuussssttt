@@ -1,5 +1,5 @@
-import { and, asc, eq } from "drizzle-orm";
-import { db, lessonProgress, lessons, questions } from "@/db";
+import { eq } from "drizzle-orm";
+import { db, lessonProgress } from "@/db";
 import {
   getKanjiTheme,
   KANJI_THEME_LABELS,
@@ -21,6 +21,10 @@ import {
 } from "./combat";
 import { resolveAvailableJaAudioFiles } from "./dojo-service";
 import { resolveLessonAudioUrl } from "./question-engine";
+import {
+  getCachedLessonsLight,
+  getCachedQuestionsByJlpt,
+} from "./static-catalog-cache";
 
 export interface CurriculumLessonInput {
   id: string;
@@ -331,20 +335,7 @@ export async function getStageBriefingData(params: {
 }): Promise<StageBriefingData> {
   const safeStage = Math.max(1, Math.floor(params.stage));
   const [allLessons, progressRows] = await Promise.all([
-    db
-      .select({
-        id: lessons.id,
-        category: lessons.category,
-        jlptLevel: lessons.jlptLevel,
-        symbol: lessons.symbol,
-        reading: lessons.reading,
-        meaning: lessons.meaning,
-        mnemonicTrick: lessons.mnemonicTrick,
-        orderIndex: lessons.orderIndex,
-      })
-      .from(lessons)
-      .orderBy(asc(lessons.orderIndex))
-      .limit(2000),
+    getCachedLessonsLight(),
     db
       .select({
         lessonId: lessonProgress.lessonId,
@@ -385,26 +376,11 @@ export async function getStageBriefingData(params: {
 
   // Fallback kaya materi untuk N1 (yang saat ini baru memiliki 2 Kanji Dojo + 200+ soal statis)
   if (items.length < 6) {
-    const staticRows = await db
-      .select({
-        id: questions.id,
-        category: questions.category,
-        prompt: questions.prompt,
-        subPrompt: questions.subPrompt,
-        optionsJson: questions.optionsJson,
-        correctIndex: questions.correctIndex,
-        explanation: questions.explanation,
-        lessonId: questions.lessonId,
-      })
-      .from(questions)
-      .where(
-        and(
-          eq(questions.jlptLevel, params.jlptLevel),
-          eq(questions.difficulty, "normal"),
-        ),
-      )
-      .orderBy(asc(questions.id))
-      .limit(200);
+    const allLevelQuestions = await getCachedQuestionsByJlpt(params.jlptLevel);
+    const staticRows = allLevelQuestions
+      .filter((row) => row.difficulty === "normal")
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .slice(0, 200);
 
     const perStageBatch = slice.isBossExamStage ? 16 : 10;
     const offset =
@@ -474,20 +450,7 @@ export async function getStageQuestionCurriculum(
   reviewLessonIds: Set<string>;
   preferredCategories: Set<QuestionCategory>;
 }> {
-  const allLessons = await db
-    .select({
-      id: lessons.id,
-      category: lessons.category,
-      jlptLevel: lessons.jlptLevel,
-      symbol: lessons.symbol,
-      reading: lessons.reading,
-      meaning: lessons.meaning,
-      mnemonicTrick: lessons.mnemonicTrick,
-      orderIndex: lessons.orderIndex,
-    })
-    .from(lessons)
-    .orderBy(asc(lessons.orderIndex))
-    .limit(2000);
+  const allLessons = await getCachedLessonsLight();
 
   const levelLessons = allLessons.filter((l) =>
     jlptLevel === "N5"

@@ -192,6 +192,7 @@ interface GameStoreState {
     currentHp: number;
   }) => void;
   clearMonster: () => void;
+  syncServerMonsterHp: (hp: number) => void;
   setActiveQuestion: (question: ActiveQuestion | null) => void;
   setBossRageActive: (active: boolean) => void;
   recordBossRageTriggered: () => void;
@@ -425,6 +426,22 @@ export const useGameStore = create<GameStoreState>((set) => ({
       bossRageActive: false,
       bossRageCountUsed: 0,
       turnsSinceLastRage: 0,
+    }),
+
+  syncServerMonsterHp: (hp) =>
+    set((state) => {
+      if (!state.currentMonster) return {};
+      const clamped = Math.max(
+        0,
+        Math.min(state.currentMonster.maxHp, Math.round(hp)),
+      );
+      if (state.currentMonster.hp === clamped) return {};
+      return {
+        currentMonster: {
+          ...state.currentMonster,
+          hp: clamped,
+        },
+      };
     }),
 
   setActiveQuestion: (activeQuestion) =>

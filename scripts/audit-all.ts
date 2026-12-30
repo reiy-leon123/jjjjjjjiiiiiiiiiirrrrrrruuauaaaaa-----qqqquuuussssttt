@@ -6,6 +6,10 @@ import path from "node:path";
 const GATES = [
   "audit-route-auth.ts",
   "audit-route-guard.ts",
+  "audit-page-guard.ts",
+  "audit-body-limit.ts",
+  "audit-list-bound.ts",
+  "audit-silent-catch.ts",
   "audit-anti-cheat.ts",
   "audit-ui-guard.ts",
   "audit-dialog.ts",

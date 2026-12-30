@@ -138,13 +138,13 @@ export class Matchmaker implements DurableObject {
       try {
         ws.send(raw);
       } catch {
-        // Socket tertutup
+        // Koneksi WebSocket antrean sudah terputus sebelum pesan terkirim
       }
       if (closeAfter) {
         try {
           ws.close(closeAfter.code, closeAfter.reason);
         } catch {
-          // Socket tertutup
+          // Koneksi WebSocket antrean sudah tertutup lebih dulu oleh klien
         }
       }
     }
@@ -522,7 +522,7 @@ export class Matchmaker implements DurableObject {
           try {
             oldWs.close(4001, "QUEUE_REPLACED");
           } catch {
-            // Abaikan
+            // Koneksi WebSocket antrean lama sudah terputus sebelum diganti sesi baru
           }
         }
       }

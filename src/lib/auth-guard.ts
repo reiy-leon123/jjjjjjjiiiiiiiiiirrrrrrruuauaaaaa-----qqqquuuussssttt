@@ -3,9 +3,14 @@ import { headers } from "next/headers";
 import type { NextResponse } from "next/server";
 import { type Character, characters, db } from "@/db";
 import { apiError } from "./api-response";
-import { type AuthSession, auth } from "./auth";
+import { type AuthSession, auth, isProductionAuthSecretValid } from "./auth";
 
 export async function getCurrentSession(): Promise<AuthSession | null> {
+  if (!isProductionAuthSecretValid()) {
+    throw new Error(
+      "BETTER_AUTH_SECRET pada produksi wajib dikonfigurasi minimal 32 karakter.",
+    );
+  }
   const requestHeaders = await headers();
   return auth.api.getSession({ headers: requestHeaders });
 }
@@ -24,6 +29,16 @@ export type RequireSessionResult =
 export async function requireSession(
   request?: Request,
 ): Promise<RequireSessionResult> {
+  if (!isProductionAuthSecretValid()) {
+    return {
+      ok: false,
+      response: apiError(
+        500,
+        "INTERNAL_ERROR",
+        "Konfigurasi rahasia autentikasi server belum valid.",
+      ),
+    };
+  }
   const hdrs = request ? request.headers : await headers();
   const result = await auth.api.getSession({ headers: hdrs });
 

@@ -108,7 +108,7 @@ describe("konfigurasi standalone Windows/Linux & persiapan Cloudflare R2", () =>
     expect(caddyfile).toContain('respond "" 404');
 
     const wafSnippet = read("deploy/snippets/site-waf.caddy");
-    expect(wafSnippet).toContain("max_size 12MB");
+    expect(wafSnippet).toContain("max_size 2MB");
     expect(wafSnippet).toContain('respond "" 403');
   });
 

@@ -7,7 +7,7 @@ import { AdventureClient } from "@/components/game/AdventureClient";
 import { db, JLPT_LEVELS, stageProgress } from "@/db";
 import { requireCharacterPage } from "@/lib/character-service";
 import { getHighestUnlockedStage } from "@/lib/combat";
-import { getCharacterMultiplayerSummary } from "@/lib/mp-service";
+import { getEquippedAuraColorHex } from "@/lib/mp-service";
 import { getEquippedBonuses, getOwnedConsumables } from "@/lib/shop-service";
 import { resolveAdventureAssetManifest } from "@/lib/sprite-manifest";
 import { getStageBriefingData } from "@/lib/stage-curriculum";
@@ -63,14 +63,17 @@ export default async function AdventureZonePage({
     getHighestUnlockedStage(stage?.highestCheckpoint ?? 0),
   );
 
-  const [manifest, bonuses, consumables, mpSummary, initialBriefing] =
+  const [manifest, bonuses, consumables, slashAuraColor, initialBriefing] =
     await Promise.all([
       Promise.resolve(
         resolveAdventureAssetManifest(character.gender, jlptLevel),
       ),
       getEquippedBonuses(character.id),
       getOwnedConsumables(character.id),
-      getCharacterMultiplayerSummary(character.id).catch(() => null),
+      getEquippedAuraColorHex(character.id).catch((err) => {
+        console.error("[AdventureZonePage] gagal memuat warna aura:", err);
+        return null;
+      }),
       getStageBriefingData({
         characterId: character.id,
         jlptLevel,
@@ -116,7 +119,7 @@ export default async function AdventureZonePage({
           initialBonuses={bonuses}
           initialConsumables={consumables}
           initialBriefing={initialBriefing}
-          slashAuraColor={mpSummary?.cosmetics.auraColorHex ?? null}
+          slashAuraColor={slashAuraColor}
         />
       ) : null}
     </main>

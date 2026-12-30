@@ -72,26 +72,37 @@ export function resolveTrustedOrigins(
 function collectAllowedOrigins(
   request: Request,
   trustedOrigin?: string,
+  env: Record<string, string | undefined> = process.env,
 ): Set<string> {
   const allowed = new Set<string>();
 
   const reqOrigin = parseOrigin(request.url);
   if (reqOrigin) allowed.add(reqOrigin);
 
-  const host =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  // Hanya percayai x-forwarded-host bila berada di platform yang menimpanya
+  // secara otoritatif (Vercel) atau diizinkan eksplisit oleh operator proxy.
+  const trustForwardedHost =
+    env.VERCEL === "1" || env.ARUJI_TRUST_FORWARDED_HOST === "1";
+  const host = trustForwardedHost
+    ? (request.headers.get("x-forwarded-host") ?? request.headers.get("host"))
+    : request.headers.get("host");
   if (host) {
-    const proto =
-      request.headers.get("x-forwarded-proto") ??
-      (reqOrigin?.startsWith("https://") ? "https" : "http");
+    const proto = trustForwardedHost
+      ? (request.headers.get("x-forwarded-proto") ??
+        (reqOrigin?.startsWith("https://") ? "https" : "http"))
+      : reqOrigin?.startsWith("https://")
+        ? "https"
+        : "http";
     const hostOrigin = parseOrigin(`${proto}://${host}`);
     if (hostOrigin) allowed.add(hostOrigin);
   }
 
-  const configured = parseOrigin(
-    trustedOrigin ?? process.env.BETTER_AUTH_URL ?? null,
-  );
-  if (configured) allowed.add(configured);
+  const configuredBase = trustedOrigin ?? env.BETTER_AUTH_URL ?? "";
+  if (configuredBase) {
+    for (const origin of resolveTrustedOrigins(configuredBase, env)) {
+      allowed.add(origin);
+    }
+  }
 
   return allowed;
 }
@@ -99,8 +110,9 @@ function collectAllowedOrigins(
 export function isSameOriginMutation(
   request: Request,
   trustedOrigin?: string,
+  env: Record<string, string | undefined> = process.env,
 ): boolean {
-  const allowed = collectAllowedOrigins(request, trustedOrigin);
+  const allowed = collectAllowedOrigins(request, trustedOrigin, env);
   if (allowed.size === 0) return false;
 
   const originHeader = request.headers.get("origin");

@@ -20,11 +20,19 @@ import {
 } from "./lib/scan";
 
 const SRC_DIR = path.join(ROOT_DIR, "src");
+const MP_SRC_DIR = path.join(ROOT_DIR, "mp-server/src");
 
 heading("Audit Anti-Cheat & Keamanan Game");
 
 const sourceFiles = collectFiles(
   SRC_DIR,
+  (p) =>
+    (p.endsWith(".ts") || p.endsWith(".tsx")) &&
+    !p.endsWith(".test.ts") &&
+    !p.endsWith(".test.tsx"),
+);
+const mpSourceFiles = collectFiles(
+  MP_SRC_DIR,
   (p) =>
     (p.endsWith(".ts") || p.endsWith(".tsx")) &&
     !p.endsWith(".test.ts") &&
@@ -92,6 +100,28 @@ for (const abs of sourceFiles) {
     }
   }
 
+  if (
+    file.startsWith("src/app/api/adventure/") &&
+    file.endsWith("/route.ts") &&
+    /\bmonsterRemainingHp\b/.test(masked)
+  ) {
+    violations.push(
+      `${file} — dilarang membaca monsterRemainingHp dari klien (wajib state server adventure_encounters)`,
+    );
+  }
+
+  if (file === "src/lib/validators.ts") {
+    const answerBlock = raw.match(/submitAnswerSchema\s*=[\s\S]{0,700}/);
+    if (
+      answerBlock &&
+      /challengeToken[\s\S]{0,120}\.optional\s*\(/.test(answerBlock[0])
+    ) {
+      violations.push(
+        `${file} — challengeToken pada submitAnswerSchema dilarang bersifat .optional()`,
+      );
+    }
+  }
+
   if (file === "src/stores/useMultiplayerStore.ts") {
     if (/\bcorrectIndex\b/.test(masked)) {
       violations.push(
@@ -108,7 +138,17 @@ for (const abs of sourceFiles) {
   }
 }
 
-console.log(`  Berkas dipindai : ${sourceFiles.length}`);
+for (const abs of mpSourceFiles) {
+  const raw = fs.readFileSync(abs, "utf8");
+  const file = relPath(abs);
+  if (/DEV_FALLBACK_MP_SECRET/.test(raw)) {
+    violations.push(
+      `${file} — mp-server dilarang memiliki fallback secret hardcoded (wajib fail-closed)`,
+    );
+  }
+}
+
+console.log(`  Berkas dipindai : ${sourceFiles.length + mpSourceFiles.length}`);
 console.log(`  Pelanggaran     : ${violations.length}`);
 
 if (violations.length > 0) {

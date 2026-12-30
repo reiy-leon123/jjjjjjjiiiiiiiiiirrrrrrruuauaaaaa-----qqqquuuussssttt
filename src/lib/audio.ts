@@ -1129,7 +1129,7 @@ class ArujiAudioEngine {
       try {
         this.activeSpeechGain.disconnect();
       } catch {
-        // Abaikan
+        // Node WebAudio mungkin sudah terputus lebih dulu saat audio selesai
       }
       this.activeSpeechGain = null;
     }
@@ -1348,7 +1348,7 @@ class ArujiAudioEngine {
           source.disconnect();
           gain.disconnect();
         } catch {
-          // Abaikan
+          // Node sumber WebAudio sudah terputus otomatis oleh browser saat onended
         }
         if (requestId === this.speechRequestId) {
           this.emitSpeechFeedback({ state: "idle" });
@@ -1436,7 +1436,7 @@ class ArujiAudioEngine {
         try {
           synth.cancel();
         } catch {
-          // Abaikan
+          // Beberapa browser melempar galat saat speechSynthesis belum siap dibatalkan
         }
         this.speechCancelTimer = window.setTimeout(() => {
           this.speechCancelTimer = null;

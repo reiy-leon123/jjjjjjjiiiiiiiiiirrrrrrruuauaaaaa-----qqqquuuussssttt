@@ -7,6 +7,8 @@ import { generateRoomCode, isValidRoomCode } from "./lib/room-code";
 import {
   buildCorsHeaders,
   isAllowedOrigin,
+  MP_MAX_JSON_BODY_BYTES,
+  readBoundedJson,
   verifyTicketJwt,
 } from "./lib/security";
 import type {
@@ -50,6 +52,9 @@ function jsonWithCors(
     status,
     headers: {
       "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
       ...corsHeaders,
     },
   });
@@ -86,6 +91,13 @@ export default {
     }
 
     if (url.pathname === "/public-rooms" && request.method === "GET") {
+      if (!isAllowedOrigin(origin, env.APP_ORIGIN)) {
+        return jsonWithCors(
+          { error: "Origin tidak diizinkan." },
+          403,
+          corsHeaders,
+        );
+      }
       const mm = env.MATCHMAKER.get(env.MATCHMAKER.idFromName("global"));
       const res = await mm.fetch("https://internal/public-rooms");
       const data = await res.json();
@@ -108,8 +120,13 @@ export default {
       const verified = await verifyTicketJwt(token, env.MULTIPLAYER_SECRET);
       if (!verified.valid) {
         return jsonWithCors(
-          { error: "Tiket sesi multiplayer tidak valid." },
-          401,
+          {
+            error:
+              verified.reason === "missing_secret"
+                ? "Konfigurasi rahasia multiplayer belum siap."
+                : "Tiket sesi multiplayer tidak valid.",
+          },
+          verified.reason === "missing_secret" ? 500 : 401,
           corsHeaders,
         );
       }
@@ -128,18 +145,21 @@ export default {
         );
       }
 
-      let body: {
+      const parsedBody = await readBoundedJson<{
         jlptLevel?: JlptLevel;
         category?: CoopCategory;
         difficulty?: MpDifficulty;
         isPublic?: boolean;
         customLessonIds?: string[];
-      } = {};
-      try {
-        body = (await request.json()) as typeof body;
-      } catch {
-        // Default config bila body kosong
+      }>(request, MP_MAX_JSON_BODY_BYTES);
+      if (!parsedBody.ok) {
+        return jsonWithCors(
+          { error: parsedBody.error },
+          parsedBody.status,
+          corsHeaders,
+        );
       }
+      const body = parsedBody.data;
 
       const customResult = sanitizeCustomLessonIds(body.customLessonIds);
       if (!customResult.ok) {
@@ -244,8 +264,13 @@ export default {
       const verified = await verifyTicketJwt(token, env.MULTIPLAYER_SECRET);
       if (!verified.valid) {
         return jsonWithCors(
-          { error: "Tiket sesi multiplayer tidak valid." },
-          401,
+          {
+            error:
+              verified.reason === "missing_secret"
+                ? "Konfigurasi rahasia multiplayer belum siap."
+                : "Tiket sesi multiplayer tidak valid.",
+          },
+          verified.reason === "missing_secret" ? 500 : 401,
           corsHeaders,
         );
       }
@@ -264,12 +289,18 @@ export default {
         );
       }
 
-      let body: Partial<VersusFriendlyConfig> = {};
-      try {
-        body = (await request.json()) as Partial<VersusFriendlyConfig>;
-      } catch {
-        // Gunakan default bila body kosong
+      const parsedBody = await readBoundedJson<Partial<VersusFriendlyConfig>>(
+        request,
+        MP_MAX_JSON_BODY_BYTES,
+      );
+      if (!parsedBody.ok) {
+        return jsonWithCors(
+          { error: parsedBody.error },
+          parsedBody.status,
+          corsHeaders,
+        );
       }
+      const body = parsedBody.data;
 
       const jlptLevel: JlptLevel =
         body.jlptLevel && VALID_JLPT.has(body.jlptLevel)

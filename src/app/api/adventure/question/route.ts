@@ -1,14 +1,28 @@
-import { and, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
-import { db, lessonProgress, srsCards, stageProgress } from "@/db";
-import type { QuestionDifficulty } from "@/db/schema";
-import { apiError } from "@/lib/api-response";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray } from "drizzle-orm";
+import {
+  adventureEncounters,
+  db,
+  lessonProgress,
+  srsCards,
+  stageProgress,
+} from "@/db";
+import type { LessonJlptLevel, QuestionDifficulty } from "@/db/schema";
+import {
+  buildEncounterKey,
+  canAttemptShortcut,
+  canStartBossEncounter,
+  clampEncounterIndex,
+  getOrInitEncounterState,
+} from "@/lib/adventure-encounter";
+import { apiError, noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { createChallengeToken } from "@/lib/challenge-token";
 import {
+  getMonsterForEncounter,
+  getShortcutAmbushMiniBoss,
   getStageDifficultyProfile,
   getStageEnderForStage,
-  isBossCheckpointSegment,
   shouldTriggerBossRage,
 } from "@/lib/combat";
 import { type FsrsCardWithCounts, selectSmartCandidate } from "@/lib/fsrs";
@@ -18,6 +32,7 @@ import {
   type PreparedAdventureCandidate,
   pickStagePrioritizedCandidates,
 } from "@/lib/question-engine";
+import { enforceRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 import { getStageQuestionCurriculum } from "@/lib/stage-curriculum";
 import { questionQuerySchema } from "@/lib/validators";
 
@@ -25,6 +40,14 @@ function parseOptionalInt(raw: string | null): number | undefined {
   if (raw === null || raw.trim() === "") return undefined;
   const num = Number.parseInt(raw, 10);
   return Number.isFinite(num) ? num : undefined;
+}
+
+function parseOptionalBool(raw: string | null): boolean | undefined {
+  if (raw === null || raw.trim() === "") return undefined;
+  const lower = raw.trim().toLowerCase();
+  if (lower === "1" || lower === "true") return true;
+  if (lower === "0" || lower === "false") return false;
+  return undefined;
 }
 
 function splitList(raw: string | null, maxItems: number): string[] | undefined {
@@ -41,6 +64,12 @@ export async function GET(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
+  const rateErr = await enforceRateLimit({
+    policy: RATE_LIMIT_POLICIES.adventureQuestion,
+    subject: auth.character.id,
+  });
+  if (rateErr) return rateErr;
+
   const { searchParams } = new URL(request.url);
   const rawMode = searchParams.get("studyMode");
 
@@ -50,14 +79,10 @@ export async function GET(request: Request) {
       .trim()
       .toLowerCase(),
     studyMode: rawMode ? rawMode.trim().toLowerCase() : undefined,
+    encounterIndex: parseOptionalInt(searchParams.get("encounterIndex")),
+    isAmbush: parseOptionalBool(searchParams.get("isAmbush")),
     excludeIds: splitList(searchParams.get("exclude"), 32),
     excludeLessonIds: splitList(searchParams.get("excludeLessons"), 16),
-    rageCountUsed: parseOptionalInt(searchParams.get("rageCountUsed")),
-    turnsSinceLastRage: parseOptionalInt(
-      searchParams.get("turnsSinceLastRage"),
-    ),
-    monsterHp: parseOptionalInt(searchParams.get("monsterHp")),
-    monsterMaxHp: parseOptionalInt(searchParams.get("monsterMaxHp")),
   });
 
   if (!parsedQuery.success) {
@@ -86,36 +111,102 @@ export async function GET(request: Request) {
     )
     .limit(1);
 
-  const currentStage = stage?.currentStage ?? 1;
+  if (!stage) {
+    return apiError(404, "NOT_FOUND", "Progres zona JLPT tidak ditemukan.");
+  }
+
+  const currentStage = stage.currentStage;
   const diffProfile = getStageDifficultyProfile(currentStage);
+  const now = Date.now();
+  const encounter = await getOrInitEncounterState(
+    auth.character.id,
+    jlptLevel,
+    stage.lastCheckpoint,
+    db,
+    now,
+  );
+
+  if (difficulty === "shortcut" && !canAttemptShortcut(encounter)) {
+    return apiError(
+      409,
+      "CONFLICT",
+      "Gerbang Jalan Pintas belum siap atau sudah digunakan pada segmen ini.",
+    );
+  }
+
+  const effectiveIsAmbush =
+    difficulty === "normal" &&
+    Boolean(parsed.isAmbush) &&
+    encounter.ambushPending;
+  const safeEncounterIndex = clampEncounterIndex(parsed.encounterIndex ?? 0);
+  const encounterKey = buildEncounterKey({
+    difficulty,
+    encounterIndex: safeEncounterIndex,
+    isAmbush: effectiveIsAmbush,
+  });
+
+  let nextMonsterHp: number | null = null;
+  let nextMonsterMaxHp: number | null = null;
+  let nextBossRageCountUsed = encounter.bossRageCountUsed;
+  let nextTurnsSinceLastRage = encounter.turnsSinceLastRage;
 
   if (difficulty === "boss" || difficulty === "boss_rage") {
-    if (!stage || !isBossCheckpointSegment(stage.lastCheckpoint)) {
+    if (!canStartBossEncounter(encounter, stage.lastCheckpoint)) {
       return apiError(
         403,
         "FORBIDDEN",
-        "Boss hanya muncul di akhir setiap 3 checkpoint.",
+        "Kalahkan monster pada segmen ini terlebih dahulu sebelum menghadapi Boss.",
       );
     }
 
     const stageEnder = getStageEnderForStage(jlptLevel, currentStage);
+    const continuingBoss =
+      encounter.activeEncounterKey === "boss" &&
+      encounter.monsterHp !== null &&
+      encounter.monsterHp > 0;
+    nextMonsterMaxHp = stageEnder.maxHp;
+    nextMonsterHp = continuingBoss
+      ? Math.min(stageEnder.maxHp, encounter.monsterHp ?? stageEnder.maxHp)
+      : stageEnder.maxHp;
+
+    if (!continuingBoss) {
+      nextBossRageCountUsed = 0;
+      nextTurnsSinceLastRage = 0;
+    }
+
     const shouldRage = shouldTriggerBossRage({
       isBoss: true,
       canRage: stageEnder.canRage,
-      monsterHp: Math.min(
-        stageEnder.maxHp,
-        parsed.monsterHp ?? stageEnder.maxHp,
-      ),
+      monsterHp: nextMonsterHp,
       monsterMaxHp: stageEnder.maxHp,
-      rageCountUsed: parsed.rageCountUsed ?? 0,
-      turnsSinceLastRage: parsed.turnsSinceLastRage ?? 0,
+      rageCountUsed: nextBossRageCountUsed,
+      turnsSinceLastRage: nextTurnsSinceLastRage,
       maxRageCount: diffProfile.maxBossRageCount,
     });
     if (shouldRage) {
       effectiveDifficulty = "boss_rage";
+      nextBossRageCountUsed += 1;
+      nextTurnsSinceLastRage = 0;
     } else if (difficulty === "boss_rage") {
       effectiveDifficulty = "boss";
     }
+  } else if (difficulty === "normal") {
+    const monsterSpec = effectiveIsAmbush
+      ? getShortcutAmbushMiniBoss(jlptLevel, currentStage, stage.lastCheckpoint)
+      : getMonsterForEncounter(
+          jlptLevel,
+          currentStage,
+          stage.lastCheckpoint,
+          safeEncounterIndex,
+        );
+    const continuingSame =
+      encounter.activeEncounterKey === encounterKey &&
+      encounter.monsterHp !== null &&
+      encounter.monsterHp > 0;
+    nextMonsterMaxHp = monsterSpec.maxHp;
+    nextMonsterHp = continuingSame
+      ? Math.min(monsterSpec.maxHp, encounter.monsterHp ?? monsterSpec.maxHp)
+      : monsterSpec.maxHp;
   }
 
   const effectiveMode = parsed.studyMode ?? auth.character.preferredStudyMode;
@@ -207,6 +298,9 @@ export async function GET(request: Request) {
     });
   }
 
+  const srsJlptLevels: LessonJlptLevel[] =
+    jlptLevel === "N5" ? ["BASIC", "N5"] : [jlptLevel];
+
   const [srsRows, learningLessonRows] = await Promise.all([
     db
       .select({
@@ -225,8 +319,13 @@ export async function GET(request: Request) {
         lastAnsweredAt: srsCards.lastAnsweredAt,
       })
       .from(srsCards)
-      .where(eq(srsCards.characterId, auth.character.id))
-      .limit(3000),
+      .where(
+        and(
+          eq(srsCards.characterId, auth.character.id),
+          inArray(srsCards.jlptLevel, srsJlptLevels),
+        ),
+      )
+      .limit(1500),
     db
       .select({ lessonId: lessonProgress.lessonId })
       .from(lessonProgress)
@@ -236,7 +335,7 @@ export async function GET(request: Request) {
           eq(lessonProgress.status, "learning"),
         ),
       )
-      .limit(2000),
+      .limit(1500),
   ]);
 
   const srsMap = new Map<string, FsrsCardWithCounts>(
@@ -252,7 +351,7 @@ export async function GET(request: Request) {
     learningLessonIds,
     excludeCardKeys: parsed.excludeIds ?? [],
     excludeLessonIds: parsed.excludeLessonIds ?? [],
-    nowMs: Date.now(),
+    nowMs: now,
   });
 
   const selected = selection?.candidate;
@@ -260,7 +359,9 @@ export async function GET(request: Request) {
     return apiError(404, "NOT_FOUND", "Soal tidak ditemukan.");
   }
 
+  const challengeId = randomUUID();
   const challengeToken = createChallengeToken({
+    challengeId,
     characterId: auth.character.id,
     questionId: selected.id,
     jlptLevel: selected.jlptLevel,
@@ -270,7 +371,21 @@ export async function GET(request: Request) {
     sealedAnswer: selected.sealedAnswer,
   });
 
-  return NextResponse.json({
+  await db
+    .update(adventureEncounters)
+    .set({
+      activeChallengeId: challengeId,
+      activeEncounterKey: encounterKey,
+      monsterHp: nextMonsterHp,
+      monsterMaxHp: nextMonsterMaxHp,
+      ambushPending: effectiveIsAmbush,
+      bossRageCountUsed: nextBossRageCountUsed,
+      turnsSinceLastRage: nextTurnsSinceLastRage,
+      updatedAt: Date.now(),
+    })
+    .where(eq(adventureEncounters.id, encounter.id));
+
+  return noStoreJson({
     question: {
       id: selected.id,
       jlptLevel: selected.jlptLevel,
@@ -288,5 +403,12 @@ export async function GET(request: Request) {
       isBossRage: selected.isBossRage,
     },
     challengeToken,
+    encounterState:
+      nextMonsterHp !== null && nextMonsterMaxHp !== null
+        ? {
+            monsterHp: nextMonsterHp,
+            monsterMaxHp: nextMonsterMaxHp,
+          }
+        : undefined,
   });
 }

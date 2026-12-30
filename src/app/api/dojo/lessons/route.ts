@@ -1,5 +1,4 @@
-import { NextResponse } from "next/server";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { getDojoLessonsForCharacter } from "@/lib/dojo-service";
 import { dojoLessonsQuerySchema } from "@/lib/validators";
@@ -31,5 +30,5 @@ export async function GET(request: Request) {
     auth.character.id,
     parsed.data,
   );
-  return NextResponse.json(result);
+  return noStoreJson(result);
 }

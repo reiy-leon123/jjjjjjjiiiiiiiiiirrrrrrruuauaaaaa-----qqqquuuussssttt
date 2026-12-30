@@ -21,9 +21,16 @@ export const libsqlClient: Client =
 
 if (databaseUrl.startsWith("file:") && !globalForDb.pragmaInitialized) {
   globalForDb.pragmaInitialized = true;
-  void libsqlClient.execute("PRAGMA foreign_keys = ON;").catch(() => {
-    // Abaikan saat inisialisasi modul build-time jika berkas DB belum ada
-  });
+  void (async () => {
+    try {
+      await libsqlClient.execute("PRAGMA foreign_keys = ON;");
+      await libsqlClient.execute("PRAGMA journal_mode = WAL;");
+      await libsqlClient.execute("PRAGMA busy_timeout = 5000;");
+      await libsqlClient.execute("PRAGMA synchronous = NORMAL;");
+    } catch {
+      // Abaikan saat inisialisasi modul build-time jika berkas DB belum ada
+    }
+  })();
 }
 
 export const db: LibSQLDatabase<typeof schema> =

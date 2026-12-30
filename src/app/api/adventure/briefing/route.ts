@@ -1,7 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
 import { db, stageProgress } from "@/db";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { getHighestUnlockedStage } from "@/lib/combat";
 import { getStageBriefingData } from "@/lib/stage-curriculum";
@@ -65,5 +64,5 @@ export async function GET(request: Request) {
     highestUnlockedStage,
   });
 
-  return NextResponse.json({ briefing });
+  return noStoreJson({ briefing });
 }

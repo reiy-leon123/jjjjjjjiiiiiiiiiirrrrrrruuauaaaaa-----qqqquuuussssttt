@@ -1,7 +1,9 @@
 # Proteksi WAF ringan bawaan Caddy (100% offline, bebas false positive
 # Windows Defender, dipakai paket Windows dan paket Docker Linux).
+# Seluruh payload API Aruji Quest adalah JSON kecil (<= 256 KB); 2 MB memberi
+# ruang aman tanpa membuka peluang serangan memory exhaustion.
 request_body {
-	max_size 12MB
+	max_size 2MB
 }
 
 @aruji_waf_attack {

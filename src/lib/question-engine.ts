@@ -1,6 +1,4 @@
 import path from "node:path";
-import { and, asc, eq } from "drizzle-orm";
-import { db, lessons, questions } from "@/db";
 import { getKanjiTheme } from "@/db/lessons/kanji-themes";
 import type {
   JlptLevel,
@@ -21,6 +19,10 @@ import {
   previewFsrsIntervals,
   selectSmartCandidate,
 } from "./fsrs";
+import {
+  getCachedLessonsLight,
+  getCachedQuestionsByJlpt,
+} from "./static-catalog-cache";
 import type { FsrsRatingValue } from "./study-modes";
 
 export interface EngineLessonRecord {
@@ -407,58 +409,19 @@ export async function getStaticAdventurePool(
   rng: () => number = Math.random,
   stage?: number,
 ): Promise<PreparedAdventureCandidate[]> {
-  let rows = await db
-    .select({
-      id: questions.id,
-      jlptLevel: questions.jlptLevel,
-      category: questions.category,
-      difficulty: questions.difficulty,
-      questionFormat: questions.questionFormat,
-      prompt: questions.prompt,
-      subPrompt: questions.subPrompt,
-      optionsJson: questions.optionsJson,
-      correctIndex: questions.correctIndex,
-      explanation: questions.explanation,
-      lessonId: questions.lessonId,
-      audioUrl: questions.audioUrl,
-    })
-    .from(questions)
-    .where(
-      and(
-        eq(questions.jlptLevel, jlptLevel),
-        eq(questions.difficulty, difficulty),
-      ),
-    )
-    .limit(250);
+  const allLevelQuestions = await getCachedQuestionsByJlpt(jlptLevel);
+  let rows = allLevelQuestions
+    .filter((row) => row.difficulty === difficulty)
+    .slice(0, 250);
 
   if (
     rows.length === 0 &&
     difficulty !== "normal" &&
     difficulty !== "boss_rage"
   ) {
-    rows = await db
-      .select({
-        id: questions.id,
-        jlptLevel: questions.jlptLevel,
-        category: questions.category,
-        difficulty: questions.difficulty,
-        questionFormat: questions.questionFormat,
-        prompt: questions.prompt,
-        subPrompt: questions.subPrompt,
-        optionsJson: questions.optionsJson,
-        correctIndex: questions.correctIndex,
-        explanation: questions.explanation,
-        lessonId: questions.lessonId,
-        audioUrl: questions.audioUrl,
-      })
-      .from(questions)
-      .where(
-        and(
-          eq(questions.jlptLevel, jlptLevel),
-          eq(questions.difficulty, "normal"),
-        ),
-      )
-      .limit(250);
+    rows = allLevelQuestions
+      .filter((row) => row.difficulty === "normal")
+      .slice(0, 250);
   }
 
   const availableAudio = resolveAvailableJaAudioFiles();
@@ -578,21 +541,7 @@ export async function getDynamicAdventurePool(
     stage?: number;
   },
 ): Promise<PreparedAdventureCandidate[]> {
-  const allLessons = await db
-    .select({
-      id: lessons.id,
-      category: lessons.category,
-      jlptLevel: lessons.jlptLevel,
-      symbol: lessons.symbol,
-      reading: lessons.reading,
-      meaning: lessons.meaning,
-      mnemonicTrick: lessons.mnemonicTrick,
-      visualHint: lessons.visualHint,
-      orderIndex: lessons.orderIndex,
-    })
-    .from(lessons)
-    .orderBy(asc(lessons.orderIndex))
-    .limit(2000);
+  const allLessons = await getCachedLessonsLight();
 
   if (allLessons.length < 4) return [];
 

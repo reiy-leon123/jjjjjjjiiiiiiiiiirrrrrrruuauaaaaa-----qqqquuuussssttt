@@ -1,17 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
 import { adventureLogs, characters, db, saveSlots, stageProgress } from "@/db";
-import { apiError } from "@/lib/api-response";
+import {
+  canClearBossStage,
+  canReachRegularCheckpoint,
+  getOrInitEncounterState,
+  resetEncounterState,
+} from "@/lib/adventure-encounter";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { JLPT_ZONE_META } from "@/lib/assets";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import {
   CHECKPOINTS_PER_STAGE,
   calculateCheckpointHeal,
   getHighestUnlockedStage,
-  isBossCheckpointSegment,
 } from "@/lib/combat";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import { enforceRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 import { getStageBriefingData } from "@/lib/stage-curriculum";
 import { checkpointActionSchema } from "@/lib/validators";
 
@@ -22,14 +27,16 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const rateErr = await enforceRateLimit({
+    policy: RATE_LIMIT_POLICIES.adventureCheckpoint,
+    subject: auth.character.id,
+  });
+  if (rateErr) return rateErr;
 
-  const parsed = checkpointActionSchema.safeParse(body);
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
+
+  const parsed = checkpointActionSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -56,9 +63,29 @@ export async function POST(request: Request) {
     return apiError(404, "NOT_FOUND", "Progres zona JLPT tidak ditemukan.");
   }
 
+  const now = Date.now();
+  const encounter = await getOrInitEncounterState(
+    character.id,
+    data.jlptLevel,
+    stage.lastCheckpoint,
+    db,
+    now,
+  );
+
+  if (
+    data.mode === "reach" &&
+    !canReachRegularCheckpoint(encounter, stage.lastCheckpoint)
+  ) {
+    return apiError(
+      403,
+      "FORBIDDEN",
+      "Kalahkan monster pada segmen ini terlebih dahulu sebelum mencapai checkpoint.",
+    );
+  }
+
   if (
     data.mode === "stage_clear" &&
-    !isBossCheckpointSegment(stage.lastCheckpoint)
+    !canClearBossStage(encounter, stage.lastCheckpoint)
   ) {
     return apiError(
       403,
@@ -67,7 +94,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const now = Date.now();
+  if (data.mode === "respawn" && stage.currentHp > 0) {
+    return apiError(
+      409,
+      "CONFLICT",
+      "Karakter masih aktif; respawn hanya dapat dilakukan saat HP habis.",
+    );
+  }
+
   const zoneLabel = JLPT_ZONE_META[data.jlptLevel].label;
 
   const result = await db.transaction(async (tx) => {
@@ -153,18 +187,27 @@ export async function POST(request: Request) {
         autoSaveSlot = row;
       }
 
+      // Gunakan statistik terverifikasi server agar adventure_logs tidak bisa dipalsukan
       await tx.insert(adventureLogs).values({
         id: `log-${randomUUID()}`,
         characterId: character.id,
         jlptLevel: data.jlptLevel,
-        startedFromCheckpoint: data.startedFromCheckpoint,
+        startedFromCheckpoint: stage.lastCheckpoint,
         endedAtCheckpoint: nextCheckpoint,
-        monstersDefeated: data.monstersDefeated,
-        questionsCorrect: data.questionsCorrect,
-        questionsWrong: data.questionsWrong,
+        monstersDefeated: encounter.monstersDefeatedInSegment,
+        questionsCorrect: encounter.questionsCorrectInSegment,
+        questionsWrong: encounter.questionsWrongInSegment,
         outcome: isStageClear ? "stage_clear" : "checkpoint",
         createdAt: now,
       });
+
+      await resetEncounterState(
+        character.id,
+        data.jlptLevel,
+        nextCheckpoint,
+        tx,
+        now,
+      );
 
       return {
         stageProgress: updatedStage ?? stage,
@@ -180,11 +223,11 @@ export async function POST(request: Request) {
         id: `log-${randomUUID()}`,
         characterId: character.id,
         jlptLevel: data.jlptLevel,
-        startedFromCheckpoint: data.startedFromCheckpoint,
+        startedFromCheckpoint: stage.lastCheckpoint,
         endedAtCheckpoint: stage.lastCheckpoint,
-        monstersDefeated: data.monstersDefeated,
-        questionsCorrect: data.questionsCorrect,
-        questionsWrong: data.questionsWrong,
+        monstersDefeated: encounter.monstersDefeatedInSegment,
+        questionsCorrect: encounter.questionsCorrectInSegment,
+        questionsWrong: encounter.questionsWrongInSegment,
         outcome: "game_over",
         createdAt: now,
       });
@@ -197,6 +240,14 @@ export async function POST(request: Request) {
         })
         .where(eq(stageProgress.id, stage.id))
         .returning();
+
+      await resetEncounterState(
+        character.id,
+        data.jlptLevel,
+        stage.lastCheckpoint,
+        tx,
+        now,
+      );
 
       return {
         stageProgress: updatedStage ?? stage,
@@ -239,6 +290,14 @@ export async function POST(request: Request) {
         .where(eq(characters.id, character.id))
         .returning();
 
+      await resetEncounterState(
+        character.id,
+        data.jlptLevel,
+        targetCheckpoint,
+        tx,
+        now,
+      );
+
       return {
         stageProgress: updatedStage ?? stage,
         character: updatedChar ?? character,
@@ -269,6 +328,8 @@ export async function POST(request: Request) {
       .where(eq(characters.id, character.id))
       .returning();
 
+    await resetEncounterState(character.id, data.jlptLevel, 0, tx, now);
+
     return {
       stageProgress: updatedStage ?? stage,
       character: updatedChar ?? character,
@@ -290,8 +351,8 @@ export async function POST(request: Request) {
         result.highestUnlockedStage ??
         getHighestUnlockedStage(result.stageProgress.highestCheckpoint),
     });
-    return NextResponse.json({ ...result, briefing });
+    return noStoreJson({ ...result, briefing });
   }
 
-  return NextResponse.json(result);
+  return noStoreJson(result);
 }

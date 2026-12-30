@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { and, count, desc, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
 import { db, practiceDecks } from "@/db";
 import type { LessonCategory, LessonJlptLevel, StudyMode } from "@/db/schema";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
 import {
@@ -57,7 +56,7 @@ export async function GET(request: Request) {
     .orderBy(desc(practiceDecks.updatedAt))
     .limit(MAX_PRACTICE_DECKS);
 
-  return NextResponse.json({
+  return noStoreJson({
     decks: rows.map(toDeckDTO),
   });
 }
@@ -69,14 +68,10 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = savePracticeDeckSchema.safeParse(body);
+  const parsed = savePracticeDeckSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -114,7 +109,7 @@ export async function POST(request: Request) {
       return apiError(404, "NOT_FOUND", "Deck tidak ditemukan.");
     }
 
-    return NextResponse.json({ deck: toDeckDTO(updated) });
+    return noStoreJson({ deck: toDeckDTO(updated) });
   }
 
   const txResult = await db.transaction(async (tx) => {
@@ -152,7 +147,7 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ deck: toDeckDTO(txResult.deck) }, { status: 201 });
+  return noStoreJson({ deck: toDeckDTO(txResult.deck) }, { status: 201 });
 }
 
 export async function DELETE(request: Request) {
@@ -162,14 +157,10 @@ export async function DELETE(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = deletePracticeDeckSchema.safeParse(body);
+  const parsed = deletePracticeDeckSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -192,5 +183,5 @@ export async function DELETE(request: Request) {
     return apiError(404, "NOT_FOUND", "Deck tidak ditemukan.");
   }
 
-  return NextResponse.json({ deletedId: parsed.data.deckId });
+  return noStoreJson({ deletedId: parsed.data.deckId });
 }

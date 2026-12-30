@@ -1,7 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { NextResponse } from "next/server";
 import { characterInventory, db, shopItems } from "@/db";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
 import { getShopCatalogForCharacter } from "@/lib/shop-service";
@@ -14,14 +13,10 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = equipShopItemSchema.safeParse(body);
+  const parsed = equipShopItemSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -113,5 +108,5 @@ export async function POST(request: Request) {
     character.id,
     character.coins,
   );
-  return NextResponse.json(catalog);
+  return noStoreJson(catalog);
 }

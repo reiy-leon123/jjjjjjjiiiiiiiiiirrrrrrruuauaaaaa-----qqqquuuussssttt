@@ -1,11 +1,11 @@
-import { asc, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
-import { db, lessonProgress, lessons, srsCards } from "@/db";
-import { apiError } from "@/lib/api-response";
+import { eq } from "drizzle-orm";
+import { db, lessonProgress, srsCards } from "@/db";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import type { FsrsCardWithCounts } from "@/lib/fsrs";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
 import { buildPracticeSessionItems } from "@/lib/question-engine";
+import { getCachedLessonsLight } from "@/lib/static-catalog-cache";
 import { practiceSessionSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
@@ -15,14 +15,10 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = practiceSessionSchema.safeParse(body);
+  const parsed = practiceSessionSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -33,21 +29,7 @@ export async function POST(request: Request) {
 
   const data = parsed.data;
   const [allLessons, progressRows, srsRows] = await Promise.all([
-    db
-      .select({
-        id: lessons.id,
-        category: lessons.category,
-        jlptLevel: lessons.jlptLevel,
-        symbol: lessons.symbol,
-        reading: lessons.reading,
-        meaning: lessons.meaning,
-        mnemonicTrick: lessons.mnemonicTrick,
-        visualHint: lessons.visualHint,
-        orderIndex: lessons.orderIndex,
-      })
-      .from(lessons)
-      .orderBy(asc(lessons.orderIndex))
-      .limit(2000),
+    getCachedLessonsLight(),
     db
       .select({
         lessonId: lessonProgress.lessonId,
@@ -121,7 +103,7 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({
+  return noStoreJson({
     items,
     totalMatchingPool: targetLessons.length,
   });

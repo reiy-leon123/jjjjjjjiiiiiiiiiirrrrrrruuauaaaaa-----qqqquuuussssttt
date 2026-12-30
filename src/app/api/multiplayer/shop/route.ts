@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import {
   buyHonorShopItem,
@@ -8,6 +7,7 @@ import {
   getHonorShopCatalog,
 } from "@/lib/mp-service";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import { enforceRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 
 const buySchema = z
   .object({
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   const catalog = await getHonorShopCatalog(auth.character.id);
-  return NextResponse.json(catalog);
+  return noStoreJson(catalog);
 }
 
 export async function POST(request: Request) {
@@ -37,14 +37,16 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const rateErr = await enforceRateLimit({
+    policy: RATE_LIMIT_POLICIES.shopBuy,
+    subject: auth.character.id,
+  });
+  if (rateErr) return rateErr;
 
-  const parsed = buySchema.safeParse(body);
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
+
+  const parsed = buySchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(400, "VALIDATION_ERROR", "ID item tidak valid.");
   }
@@ -54,7 +56,7 @@ export async function POST(request: Request) {
     return apiError(result.status, result.code, result.message);
   }
 
-  return NextResponse.json(result);
+  return noStoreJson(result);
 }
 
 export async function PATCH(request: Request) {
@@ -64,14 +66,10 @@ export async function PATCH(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = equipSchema.safeParse(body);
+  const parsed = equipSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -85,5 +83,5 @@ export async function PATCH(request: Request) {
     return apiError(result.status, result.code, result.message);
   }
 
-  return NextResponse.json(result);
+  return noStoreJson(result);
 }

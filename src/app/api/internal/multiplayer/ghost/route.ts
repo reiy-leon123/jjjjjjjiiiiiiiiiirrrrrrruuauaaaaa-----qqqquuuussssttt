@@ -1,7 +1,7 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { JLPT_LEVELS } from "@/db/schema";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson, toApiErrorResponse } from "@/lib/api-response";
+import { INTERNAL_MP_MAX_BYTES, readBoundedTextBody } from "@/lib/http-body";
 import { selectGhostOpponent } from "@/lib/mp-ghost";
 import { requireInternalMultiplayerHmac } from "@/lib/mp-internal-guard";
 
@@ -14,7 +14,12 @@ const ghostRequestSchema = z
   .strict();
 
 export async function POST(request: Request) {
-  const rawBody = await request.text();
+  let rawBody: string;
+  try {
+    rawBody = await readBoundedTextBody(request, INTERNAL_MP_MAX_BYTES);
+  } catch (error) {
+    return toApiErrorResponse(error);
+  }
   const guard = requireInternalMultiplayerHmac(request, rawBody);
   if (!guard.ok) return guard.response;
 
@@ -35,5 +40,5 @@ export async function POST(request: Request) {
   }
 
   const result = await selectGhostOpponent(parsed.data);
-  return NextResponse.json(result);
+  return noStoreJson(result);
 }

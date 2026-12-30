@@ -1,7 +1,6 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { JLPT_LEVELS } from "@/db/schema";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { getMultiplayerLeaderboard } from "@/lib/mp-service";
 
@@ -38,5 +37,5 @@ export async function GET(request: Request) {
     characterId: auth.character.id,
   });
 
-  return NextResponse.json(data);
+  return noStoreJson(data);
 }

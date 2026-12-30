@@ -16,7 +16,13 @@ export async function postInternalApi(
     "",
   );
   const rawBody = JSON.stringify(payload);
-  const headers = await signS2sHeaders(rawBody, env.MULTIPLAYER_SECRET);
+  let headers: { "X-MP-Timestamp": string; "X-MP-Signature": string };
+  try {
+    headers = await signS2sHeaders(rawBody, env.MULTIPLAYER_SECRET);
+  } catch (err) {
+    console.error(`[${logTag}] Konfigurasi S2S belum lengkap:`, err);
+    return null;
+  }
   const endpoint = `${baseUrl}${path}`;
 
   const tryPost = async (url: string): Promise<Response | null> => {

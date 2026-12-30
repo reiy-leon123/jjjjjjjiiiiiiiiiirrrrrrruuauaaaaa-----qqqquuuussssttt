@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   createChallengeToken,
+  resolveChallengeSecret,
   sealAnswerData,
   unsealAnswerData,
   verifyChallengeToken,
@@ -138,5 +139,23 @@ describe("challenge-token", () => {
         TEST_SECRET,
       ).valid,
     ).toBe(false);
+  });
+
+  test("fail-closed di produksi bila BETTER_AUTH_SECRET kosong atau terlalu pendek", () => {
+    expect(() =>
+      resolveChallengeSecret(undefined, { NODE_ENV: "production" }),
+    ).toThrow();
+    expect(() =>
+      resolveChallengeSecret(undefined, {
+        NODE_ENV: "production",
+        BETTER_AUTH_SECRET: "short-secret",
+      }),
+    ).toThrow();
+    expect(
+      resolveChallengeSecret(undefined, {
+        NODE_ENV: "production",
+        BETTER_AUTH_SECRET: "0123456789abcdef0123456789abcdef",
+      }),
+    ).toBe("0123456789abcdef0123456789abcdef");
   });
 });

@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
-import { db, lessons, questions } from "@/db";
+import { and, eq, inArray, ne } from "drizzle-orm";
+import { db, questions } from "@/db";
 import type {
   JlptLevel,
   QuestionCategory,
@@ -19,6 +19,10 @@ import {
   type EngineLessonRecord,
   resolveLessonAudioUrl,
 } from "./question-engine";
+import {
+  getCachedLessonsLight,
+  getCachedQuestionsByJlpt,
+} from "./static-catalog-cache";
 
 export type { CoopQuestionCategory };
 export { COOP_CATEGORIES, getValidCoopCategories, normalizeCoopCategory };
@@ -133,21 +137,7 @@ export async function selectMultiplayerQuestions(params: {
     if (uniqueCustomIds.length < 5) return [];
 
     const [allLessonRows, linkedStaticRows] = await Promise.all([
-      db
-        .select({
-          id: lessons.id,
-          category: lessons.category,
-          jlptLevel: lessons.jlptLevel,
-          symbol: lessons.symbol,
-          reading: lessons.reading,
-          meaning: lessons.meaning,
-          mnemonicTrick: lessons.mnemonicTrick,
-          visualHint: lessons.visualHint,
-          orderIndex: lessons.orderIndex,
-        })
-        .from(lessons)
-        .orderBy(asc(lessons.orderIndex))
-        .limit(2000),
+      getCachedLessonsLight(),
       db
         .select({
           id: questions.id,
@@ -343,44 +333,15 @@ export async function selectMultiplayerQuestions(params: {
     return shuffle(selected, rng);
   }
 
-  const [staticRows, allLessonRows] = await Promise.all([
-    db
-      .select({
-        id: questions.id,
-        jlptLevel: questions.jlptLevel,
-        category: questions.category,
-        difficulty: questions.difficulty,
-        prompt: questions.prompt,
-        subPrompt: questions.subPrompt,
-        optionsJson: questions.optionsJson,
-        correctIndex: questions.correctIndex,
-        explanation: questions.explanation,
-      })
-      .from(questions)
-      .where(
-        and(
-          eq(questions.jlptLevel, params.jlptLevel),
-          eq(questions.questionFormat, "mcq"),
-          ne(questions.difficulty, "boss_rage"),
-        ),
-      )
-      .limit(300),
-    db
-      .select({
-        id: lessons.id,
-        category: lessons.category,
-        jlptLevel: lessons.jlptLevel,
-        symbol: lessons.symbol,
-        reading: lessons.reading,
-        meaning: lessons.meaning,
-        mnemonicTrick: lessons.mnemonicTrick,
-        visualHint: lessons.visualHint,
-        orderIndex: lessons.orderIndex,
-      })
-      .from(lessons)
-      .orderBy(asc(lessons.orderIndex))
-      .limit(2000),
+  const [allLevelQuestions, allLessonRows] = await Promise.all([
+    getCachedQuestionsByJlpt(params.jlptLevel),
+    getCachedLessonsLight(),
   ]);
+  const staticRows = allLevelQuestions
+    .filter(
+      (row) => row.questionFormat === "mcq" && row.difficulty !== "boss_rage",
+    )
+    .slice(0, 300);
 
   const staticAll: MultiplayerInternalQuestion[] = [];
   for (const row of staticRows) {

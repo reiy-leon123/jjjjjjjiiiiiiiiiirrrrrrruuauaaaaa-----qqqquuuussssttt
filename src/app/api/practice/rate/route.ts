@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
-import { db, lessonProgress, srsCards } from "@/db";
-import { apiError } from "@/lib/api-response";
+import { db, lessonProgress, lessons, srsCards } from "@/db";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { scheduleFsrsCard } from "@/lib/fsrs";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
@@ -15,14 +14,10 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = practiceRateSchema.safeParse(body);
+  const parsed = practiceRateSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -32,6 +27,16 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
+  const [validLesson] = await db
+    .select({ id: lessons.id })
+    .from(lessons)
+    .where(eq(lessons.id, data.lessonId))
+    .limit(1);
+
+  if (!validLesson) {
+    return apiError(404, "NOT_FOUND", "Materi latihan tidak ditemukan.");
+  }
+
   const now = Date.now();
 
   const txResult = await db.transaction(async (tx) => {
@@ -146,7 +151,7 @@ export async function POST(request: Request) {
     return { srsFeedback };
   });
 
-  return NextResponse.json({
+  return noStoreJson({
     ok: true,
     synced: data.syncToSrs,
     srsFeedback: txResult.srsFeedback,

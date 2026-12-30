@@ -616,7 +616,7 @@ export class VersusRoom implements DurableObject {
           try {
             ws.close(4001, "SESSION_REPLACED");
           } catch {
-            // Abaikan
+            // Koneksi WebSocket lama sudah tertutup sebelum sesi baru menggantikannya
           }
         }
       }
@@ -708,7 +708,7 @@ export class VersusRoom implements DurableObject {
           try {
             oldWs.close(4001, "SESSION_REPLACED");
           } catch {
-            // Abaikan
+            // Koneksi WebSocket lama sudah tertutup oleh klien sebelum pembersihan
           }
         }
       }
@@ -996,7 +996,7 @@ export class VersusRoom implements DurableObject {
         try {
           ws.close(1000, "LEFT_ROOM");
         } catch {
-          // Abaikan
+          // Koneksi WebSocket klien sudah tertutup setelah meninggalkan pertandingan
         }
         return;
     }

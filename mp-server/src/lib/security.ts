@@ -1,10 +1,76 @@
 import type { VerifiedTicketPayload } from "../types";
 
-const DEV_FALLBACK_MP_SECRET = "aruji-quest-dev-mp-secret-min-32-chars-local";
+export const MP_MAX_JSON_BODY_BYTES = 16_384;
 
-export function resolveWorkerSecret(secret?: string): string {
+/**
+ * Fail-closed: tidak pernah memakai fallback secret hardcoded di Worker.
+ * Baik produksi maupun dev wajib menyetel `MULTIPLAYER_SECRET` (.dev.vars / Wrangler secret).
+ */
+export function resolveWorkerSecret(secret?: string): string | null {
   const trimmed = (secret ?? "").trim();
-  return trimmed.length > 0 ? trimmed : DEV_FALLBACK_MP_SECRET;
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export async function readBoundedJson<T>(
+  request: Request,
+  maxBytes = MP_MAX_JSON_BODY_BYTES,
+): Promise<
+  { ok: true; data: T } | { ok: false; status: 400 | 413; error: string }
+> {
+  const rawLength = request.headers.get("content-length");
+  if (rawLength !== null && rawLength.trim() !== "") {
+    const declared = Number(rawLength);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      return { ok: false, status: 413, error: "Payload terlalu besar." };
+    }
+  }
+
+  if (!request.body) {
+    return { ok: true, data: {} as T };
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      total += chunk.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, status: 413, error: "Payload terlalu besar." };
+      }
+      chunks.push(chunk.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (total === 0) {
+    return { ok: true, data: {} as T };
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    const text = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: false,
+    }).decode(merged);
+    if (text.trim().length === 0) {
+      return { ok: true, data: {} as T };
+    }
+    return { ok: true, data: JSON.parse(text) as T };
+  } catch {
+    return { ok: false, status: 400, error: "Format JSON tidak valid." };
+  }
 }
 
 function parseOrigins(raw?: string): string[] {
@@ -89,6 +155,9 @@ export async function signS2sHeaders(
   nowMs = Date.now(),
 ): Promise<{ "X-MP-Timestamp": string; "X-MP-Signature": string }> {
   const secret = resolveWorkerSecret(secretEnv);
+  if (!secret) {
+    throw new Error("MULTIPLAYER_SECRET belum dikonfigurasi pada Worker.");
+  }
   const key = await importHmacKey(secret);
   const enc = new TextEncoder();
   const sigBuf = await crypto.subtle.sign(
@@ -104,13 +173,19 @@ export async function signS2sHeaders(
 
 export type VerifyWorkerTicketResult =
   | { valid: true; payload: VerifiedTicketPayload }
-  | { valid: false; reason: "malformed" | "bad_sig" | "expired" };
+  | {
+      valid: false;
+      reason: "missing_secret" | "malformed" | "bad_sig" | "expired";
+    };
 
 export async function verifyTicketJwt(
   token: string,
   secretEnv?: string,
   nowSec = Math.floor(Date.now() / 1000),
 ): Promise<VerifyWorkerTicketResult> {
+  const secret = resolveWorkerSecret(secretEnv);
+  if (!secret) return { valid: false, reason: "missing_secret" };
+
   const parts = token.split(".");
   if (parts.length !== 3) return { valid: false, reason: "malformed" };
   const [headerSeg, payloadSeg, sigSeg] = parts;
@@ -125,7 +200,6 @@ export async function verifyTicketJwt(
     const header = JSON.parse(headerJson) as { alg?: string };
     if (header.alg !== "HS256") return { valid: false, reason: "malformed" };
 
-    const secret = resolveWorkerSecret(secretEnv);
     const key = await importHmacKey(secret);
     const sigBytes = base64UrlDecodeToBytes(sigSeg);
     const dataBytes = new TextEncoder().encode(`${headerSeg}.${payloadSeg}`);

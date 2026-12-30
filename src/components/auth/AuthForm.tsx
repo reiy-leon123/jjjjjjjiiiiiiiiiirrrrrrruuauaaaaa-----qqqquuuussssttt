@@ -5,6 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { signIn, signUp } from "@/lib/auth-client";
+import {
+  MIN_NEW_PASSWORD_LENGTH,
+  validateNewPasswordStrength,
+} from "@/lib/password-policy";
 import { clearLocalManualLogout } from "@/lib/session-guard";
 
 interface AuthFormProps {
@@ -39,7 +43,16 @@ export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
       setErrorMessage("Masukkan alamat email yang valid.");
       return;
     }
-    if (password.length < 8) {
+    if (isRegister) {
+      const strength = validateNewPasswordStrength(password, {
+        email: cleanEmail,
+        name: cleanName,
+      });
+      if (!strength.ok) {
+        setErrorMessage(strength.message);
+        return;
+      }
+    } else if (password.length < 8) {
       setErrorMessage("Kata sandi minimal 8 karakter.");
       return;
     }
@@ -187,13 +200,24 @@ export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
               type="password"
               autoComplete={isRegister ? "new-password" : "current-password"}
               required
-              minLength={8}
+              minLength={isRegister ? MIN_NEW_PASSWORD_LENGTH : 8}
+              maxLength={128}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="Minimal 8 karakter"
+              placeholder={
+                isRegister
+                  ? "Min. 10 karakter (kombinasi huruf & angka)"
+                  : "Masukkan kata sandi Anda"
+              }
               className="w-full rounded-xl border border-slate-700/80 bg-night-950 py-2.5 pr-4 pl-10 text-sm text-slate-100 placeholder:text-slate-500 focus:border-gold-400 focus:outline-none"
             />
           </div>
+          {isRegister ? (
+            <p className="mt-1.5 text-xs text-slate-400">
+              Wajib minimal 10 karakter, gabungan huruf &amp; angka, serta tidak
+              memuat nama atau email.
+            </p>
+          ) : null}
         </div>
 
         <button
@@ -253,16 +277,32 @@ function mapAuthErrorMessage(
 
   const lower = rawMessage.toLowerCase();
   if (
+    lower.includes("terlalu banyak") ||
+    lower.includes("rate limit") ||
+    lower.includes("too many")
+  ) {
+    return "Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi.";
+  }
+  if (
     lower.includes("invalid email or password") ||
-    lower.includes("credential")
+    lower.includes("credential") ||
+    lower.includes("user not found") ||
+    lower.includes("invalid password")
   ) {
     return "Email atau kata sandi tidak cocok.";
   }
   if (lower.includes("already exists") || lower.includes("duplicate")) {
     return "Email ini sudah terdaftar. Silakan masuk dengan akun Anda.";
   }
-  if (lower.includes("password") && lower.includes("short")) {
-    return "Kata sandi minimal 8 karakter.";
+  if (
+    lower.includes("kata sandi") ||
+    (lower.includes("password") && lower.includes("short"))
+  ) {
+    return rawMessage.includes("Kata sandi")
+      ? rawMessage
+      : "Kata sandi belum memenuhi syarat keamanan minimal.";
   }
-  return rawMessage;
+  return mode === "login"
+    ? "Gagal masuk. Periksa kembali email dan kata sandi."
+    : "Gagal mendaftar. Periksa kembali data Anda lalu coba lagi.";
 }

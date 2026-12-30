@@ -125,10 +125,10 @@ Semua kalkulasi wajib memiliki fungsi deterministik di `src/lib/combat.ts`:
 ---
 
 ## 7. Skema Database (Drizzle ORM + SQLite/Turso)
-Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel domain aktif (Fase 1–4 & Fase 7)**, serta **6 tabel domain Multiplayer yang direncanakan pada Fase 6** (total 18 tabel domain setelah Fase 6 dieksekusi).
+Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel domain aktif (Fase 1–4 & Fase 7)** + **6 tabel domain Multiplayer (Fase 6)** + **2 tabel keamanan & state combat server-authoritative** (total 20 tabel domain).
 
 0. **Tabel Better Auth (`user`, `session`, `account`, `verification`)**
-   - Mengikuti skema resmi Drizzle Adapter (`provider: "sqlite"`): `user` (`id` PK, `name`, `email` UNIQUE, `emailVerified`, `image`, `createdAt`, `updatedAt`), `session` (`id`, `expiresAt`, `token` UNIQUE, `userId` FK -> `user.id`), `account` (`id`, `accountId`, `providerId`, `userId` FK -> `user.id`, `password`, token OAuth), dan `verification`.
+   - Mengikuti skema resmi Drizzle Adapter (`provider: "sqlite"`): `user` (`id` PK, `name`, `email` UNIQUE, `emailVerified`, `image`, `createdAt`, `updatedAt`), `session` (`id`, `expiresAt` terindeks, `token` UNIQUE, `userId` FK -> `user.id`), `account` (`id`, `accountId`, `providerId`, `userId` FK -> `user.id`, `password`, token OAuth), dan `verification`.
 1. **`characters`** (1 user = 1 karakter aktif pada MVP — Unique: `userId`)
    - `id` (TEXT PK), `userId` (TEXT UNIQUE FK -> `user.id` cascade)
    - `name` (TEXT), `gender` (TEXT: `'male' | 'female'`)
@@ -207,16 +207,24 @@ Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel d
 17. **`honor_shop_items` & `character_cosmetics`** *(Fase 6 — Kosmetik Non-Pay-to-Win: Title, Frame, Slash Aura, Emote Pack)*
     - `honor_shop_items`: `id`, `name`, `type` (`'title' | 'frame' | 'aura' | 'emote_pack'`), `priceTokens`, `assetMetaJson`
     - `character_cosmetics`: `id`, `characterId` (FK -> characters.id cascade), `itemId` (FK -> honor_shop_items.id cascade), `unlockedAt` (Unique: `characterId + itemId`)
+18. **`rate_limits`** *(Keamanan — Pembatas Laju Persisten Lintas Serverless & Standalone)*
+    - `key` (TEXT PK — hash kunci IP rightmost XFF / email / karakter + ruang lingkup endpoint), `count` (INTEGER), `resetAt` (INTEGER terindeks), `updatedAt` (INTEGER)
+19. **`adventure_encounters`** *(Anti-Cheat — State Pertempuran & Token Sekali-Pakai Server-Authoritative; Unique: `characterId + jlptLevel`)*
+    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `jlptLevel` (TEXT: `'N5'..'N1'`), `checkpointNumber` (INTEGER)
+    - `activeChallengeId` (TEXT nullable — nonce single-use anti-replay `challengeToken`), `activeEncounterKey` (TEXT nullable), `monsterHp` (INTEGER nullable), `monsterMaxHp` (INTEGER nullable)
+    - `defeatedSlotsMask` (INTEGER), `shortcutAttempted` (INTEGER boolean), `shortcutCleared` (INTEGER boolean), `ambushPending` (INTEGER boolean), `bossDefeated` (INTEGER boolean)
+    - `bossRageCountUsed` (INTEGER), `turnsSinceLastRage` (INTEGER), `monstersDefeatedInSegment` (INTEGER), `questionsCorrectInSegment` (INTEGER), `questionsWrongInSegment` (INTEGER), `updatedAt` (INTEGER)
 
 ---
 
 ## 8. Standar Keamanan & Anti-Cheat (Security Guidelines)
 Seluruh implementasi backend dan frontend wajib mematuhi aturan keamanan berikut:
-1. **Autentikasi & Session:** Password di-hash menggunakan **Argon2/bcrypt**. Session token disimpan di cookie `HttpOnly`, `Secure` (produksi), dan `SameSite=Lax`.
-2. **Otorisasi Kepemilikan Data (Anti-IDOR):** Setiap API Route wajib mengambil `userId` dari server session, bukan body request client. Pastikan `character.userId === session.user.id`.
-3. **Validasi Input & Proteksi SQL Injection:** Semua payload API divalidasi dengan **Zod**. Gunakan *parameterized query* bawaan **Drizzle ORM**.
-4. **Anti-Cheat Game Web:** Jangan kirim `correctIndex` ke client sebelum soal dijawab; seluruh kalkulasi damage, EXP, Level Up, dan transaksi koin dilakukan di sisi server.
-5. **Manajemen Rahasia:** `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BETTER_AUTH_SECRET`, dan `BETTER_AUTH_URL` hanya disimpan di `.env.local` (masuk `.gitignore`) dan Environment Variables deploy.
+1. **Autentikasi, Password & Session:** Password di-hash menggunakan **scrypt/Argon2** bawaan Better Auth; pendaftaran baru mensyaratkan minimal 10 karakter kombinasi huruf + angka (menolak password umum/identik email). Session token disimpan di cookie `HttpOnly`, `Secure` (produksi), dan `SameSite=Lax`, dengan kebijakan single-session aktif (`revokeOtherUserSessions`).
+2. **Rate Limiting Persisten & Bounded Body:** Login, registrasi, dan endpoint sensitif dibatasi lajunya lewat tabel `rate_limits` (per IP dari entri paling kanan `X-Forwarded-For` dan per akun/karakter). Seluruh API route mutasi wajib membaca payload lewat helper berbatas byte (`readBoundedJsonBody` / `readBoundedTextBody`) dan membalas dengan `Cache-Control: no-store`.
+3. **Otorisasi Kepemilikan Data (Anti-IDOR) & Origin Guard:** Setiap API Route privat wajib mengambil `userId` dari server session (`requireSession`/`requireOwnedCharacter`), memverifikasi `character.userId === session.user.id`, serta memanggil `assertSameOriginMutation(request)` untuk semua mutasi.
+4. **Validasi Input, Penyamaran Galat & Proteksi SQL Injection:** Semua payload API divalidasi dengan **Zod `.strict()`**. Semua query wajib memakai *parameterized query* Drizzle ORM dan `.limit(...)` pada tabel bertumbuh; galat SQLite/sistem disamarkan ke respons 500 generik (`toApiErrorResponse`).
+5. **Anti-Cheat Game Web Server-Authoritative:** Jangan kirim `correctIndex` ke client sebelum soal dijawab; setiap jawaban wajib membawa `challengeToken` sekali-pakai (`activeChallengeId`), HP monster/boss, status ambush, Boss Rage, kemenangan segmen checkpoint, damage, EXP, Level Up, dan transaksi koin dikalkulasi serta disimpan penuh di server (`adventure_encounters` + transaksi atomik DB).
+6. **Manajemen Rahasia (Fail-Closed):** `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, dan `MULTIPLAYER_SECRET` hanya disimpan di `.env.local`/Environment Variables deploy (tidak pernah fallback hardcoded di produksi maupun `NEXT_PUBLIC_*`).
 
 ---
 

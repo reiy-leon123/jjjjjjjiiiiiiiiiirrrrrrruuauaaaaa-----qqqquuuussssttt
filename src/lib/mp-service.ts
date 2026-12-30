@@ -39,10 +39,34 @@ import {
 } from "./mp-ranking";
 import type { MultiplayerConsumableSnapshot } from "./mp-ticket";
 import { getEquippedBonuses } from "./shop-service";
+import { getCachedHonorShopItems } from "./static-catalog-cache";
 
 export const COOP_ONIGIRI_ITEM_ID = "item-consumable-onigiri";
 export const COOP_TIME_SCROLL_ITEM_ID = "item-consumable-time-scroll";
 const SHADOW_MAX_PER_JLPT = 200;
+
+/**
+ * Pengambilan ringan (1 query DB + cache katalog Honor Shop) khusus warna Slash Aura
+ * untuk halaman Adventure agar tidak memicu 5 query ringkasan multiplayer.
+ */
+export async function getEquippedAuraColorHex(
+  characterId: string,
+): Promise<string | null> {
+  const [meta] = await db
+    .select({ equippedAuraId: characterMpMeta.equippedAuraId })
+    .from(characterMpMeta)
+    .where(eq(characterMpMeta.characterId, characterId))
+    .limit(1);
+
+  if (!meta?.equippedAuraId) return null;
+  const items = await getCachedHonorShopItems();
+  const auraItem = items.find(
+    (item) => item.id === meta.equippedAuraId && item.type === "aura",
+  );
+  if (!auraItem) return null;
+  const parsed = parseHonorAssetMeta(auraItem.assetMetaJson);
+  return parsed.colorHex ?? "#fbbf24";
+}
 
 export interface JlptRankSummary {
   mmr: number;
@@ -389,7 +413,7 @@ export async function finalizeMultiplayerMatch(
           maxHp: expResult.maxHp,
           atk: expResult.atk,
           def: expResult.def,
-          coins: charRow.coins + reward.coinsGained,
+          coins: sql`${characters.coins} + ${reward.coinsGained}`,
           updatedAt: nowMs,
         })
         .where(eq(characters.id, charRow.id));

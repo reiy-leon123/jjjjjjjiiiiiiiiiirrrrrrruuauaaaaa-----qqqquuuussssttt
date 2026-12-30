@@ -119,7 +119,7 @@ describe("expToNextLevel & parseJlptLevelParam", () => {
 });
 
 describe("phase 2 anti-cheat strict schemas", () => {
-  test("submitAnswerSchema menolak field cheat dari client (.strict())", () => {
+  test("submitAnswerSchema menolak field cheat dari client (.strict()) dan mewajibkan challengeToken", () => {
     const valid = submitAnswerSchema.safeParse({
       questionId: "q-n5-001",
       jlptLevel: "N5",
@@ -128,8 +128,33 @@ describe("phase 2 anti-cheat strict schemas", () => {
       isTimeout: false,
       elapsedMs: 2400,
       encounterIndex: 0,
+      challengeToken: "signed-payload-token.signature-part",
     });
     expect(valid.success).toBe(true);
+
+    // Tanpa challengeToken wajib ditolak
+    expect(
+      submitAnswerSchema.safeParse({
+        questionId: "q-n5-001",
+        jlptLevel: "N5",
+        difficulty: "normal",
+        selectedIndex: 1,
+        elapsedMs: 2400,
+      }).success,
+    ).toBe(false);
+
+    // Field manipulasi HP monster dari klien wajib ditolak
+    expect(
+      submitAnswerSchema.safeParse({
+        questionId: "q-n5-001",
+        jlptLevel: "N5",
+        difficulty: "normal",
+        selectedIndex: 1,
+        elapsedMs: 1000,
+        challengeToken: "signed-payload-token.signature-part",
+        monsterRemainingHp: 1,
+      }).success,
+    ).toBe(false);
 
     expect(
       submitAnswerSchema.safeParse({
@@ -138,6 +163,7 @@ describe("phase 2 anti-cheat strict schemas", () => {
         difficulty: "normal",
         selectedIndex: 1,
         elapsedMs: 1000,
+        challengeToken: "signed-payload-token.signature-part",
         damageDealt: 999,
       }).success,
     ).toBe(false);
@@ -149,6 +175,7 @@ describe("phase 2 anti-cheat strict schemas", () => {
         difficulty: "normal",
         selectedIndex: 1,
         elapsedMs: 1000,
+        challengeToken: "signed-payload-token.signature-part",
         expGained: 9999,
       }).success,
     ).toBe(false);
@@ -160,6 +187,7 @@ describe("phase 2 anti-cheat strict schemas", () => {
         difficulty: "normal",
         selectedIndex: 1,
         elapsedMs: 1000,
+        challengeToken: "signed-payload-token.signature-part",
         correctIndex: 1,
       }).success,
     ).toBe(false);

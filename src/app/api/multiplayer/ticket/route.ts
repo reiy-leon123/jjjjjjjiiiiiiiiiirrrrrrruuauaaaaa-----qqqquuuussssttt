@@ -1,10 +1,10 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { getCharacterMultiplayerSummary } from "@/lib/mp-service";
 import { signMultiplayerTicket } from "@/lib/mp-ticket";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import { enforceRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 
 const ticketRequestSchema = z.object({}).strict();
 
@@ -15,18 +15,20 @@ export async function POST(request: Request) {
   const authResult = await requireOwnedCharacter(request);
   if (!authResult.ok) return authResult.response;
 
-  const rawText = await request.text();
-  if (rawText.trim().length > 0) {
-    let parsedJson: unknown;
-    try {
-      parsedJson = JSON.parse(rawText);
-    } catch {
-      return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-    }
-    const validated = ticketRequestSchema.safeParse(parsedJson);
-    if (!validated.success) {
-      return apiError(400, "VALIDATION_ERROR", "Payload tidak diizinkan.");
-    }
+  const rateErr = await enforceRateLimit({
+    policy: RATE_LIMIT_POLICIES.mpTicket,
+    subject: authResult.character.id,
+  });
+  if (rateErr) return rateErr;
+
+  const bodyResult = await parseJsonBodySafe(request, 4_096, {
+    allowEmpty: true,
+  });
+  if (!bodyResult.ok) return bodyResult.response;
+
+  const validated = ticketRequestSchema.safeParse(bodyResult.data);
+  if (!validated.success) {
+    return apiError(400, "VALIDATION_ERROR", "Payload tidak diizinkan.");
   }
 
   const { user, character } = authResult;
@@ -53,7 +55,7 @@ export async function POST(request: Request) {
 
   const wsUrl = (process.env.NEXT_PUBLIC_MP_WS_URL ?? "").trim() || null;
 
-  return NextResponse.json({
+  return noStoreJson({
     ticket: signed.ticket,
     expiresAt: signed.expiresAt,
     wsUrl,

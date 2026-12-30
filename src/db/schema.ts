@@ -95,7 +95,10 @@ export const session = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
   },
-  (table) => [index("session_user_id_idx").on(table.userId)],
+  (table) => [
+    index("session_user_id_idx").on(table.userId),
+    index("session_expires_at_idx").on(table.expiresAt),
+  ],
 );
 
 export const account = sqliteTable(
@@ -561,6 +564,66 @@ export const characterCosmetics = sqliteTable(
   ],
 );
 
+// --- 2 Tabel Keamanan & State Combat Server-Authoritative ---
+
+export const rateLimits = sqliteTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull().default(0),
+    resetAt: integer("reset_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [index("rate_limits_reset_at_idx").on(table.resetAt)],
+);
+
+export const adventureEncounters = sqliteTable(
+  "adventure_encounters",
+  {
+    id: text("id").primaryKey(),
+    characterId: text("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    jlptLevel: text("jlpt_level").$type<JlptLevel>().notNull(),
+    checkpointNumber: integer("checkpoint_number").notNull().default(0),
+    activeChallengeId: text("active_challenge_id"),
+    activeEncounterKey: text("active_encounter_key"),
+    monsterHp: integer("monster_hp"),
+    monsterMaxHp: integer("monster_max_hp"),
+    defeatedSlotsMask: integer("defeated_slots_mask").notNull().default(0),
+    shortcutAttempted: integer("shortcut_attempted", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    shortcutCleared: integer("shortcut_cleared", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    ambushPending: integer("ambush_pending", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    bossDefeated: integer("boss_defeated", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    bossRageCountUsed: integer("boss_rage_count_used").notNull().default(0),
+    turnsSinceLastRage: integer("turns_since_last_rage").notNull().default(0),
+    monstersDefeatedInSegment: integer("monsters_defeated_in_segment")
+      .notNull()
+      .default(0),
+    questionsCorrectInSegment: integer("questions_correct_in_segment")
+      .notNull()
+      .default(0),
+    questionsWrongInSegment: integer("questions_wrong_in_segment")
+      .notNull()
+      .default(0),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("adv_encounters_char_jlpt_uidx").on(
+      table.characterId,
+      table.jlptLevel,
+    ),
+  ],
+);
+
 export type Character = typeof characters.$inferSelect;
 export type StageProgress = typeof stageProgress.$inferSelect;
 export type Lesson = typeof lessons.$inferSelect;
@@ -573,3 +636,5 @@ export type MultiplayerMatch = typeof multiplayerMatches.$inferSelect;
 export type ShadowRecording = typeof shadowRecordings.$inferSelect;
 export type HonorShopItem = typeof honorShopItems.$inferSelect;
 export type CharacterCosmetic = typeof characterCosmetics.$inferSelect;
+export type RateLimitRecord = typeof rateLimits.$inferSelect;
+export type AdventureEncounter = typeof adventureEncounters.$inferSelect;

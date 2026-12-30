@@ -1,9 +1,8 @@
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
 import { characters, db, JLPT_LEVELS, stageProgress } from "@/db";
 import type { CharacterGender, StudyMode } from "@/db/schema";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter, requireSession } from "@/lib/auth-guard";
 import {
   getCharacterByUserId,
@@ -29,7 +28,7 @@ export async function GET(request: Request) {
   const character = await getCharacterByUserId(authResult.user.id);
   if (!character) {
     const dojoSummary = await getDojoSummary(null);
-    return NextResponse.json({
+    return noStoreJson({
       character: null,
       stageProgress: [],
       dojoSummary,
@@ -40,11 +39,12 @@ export async function GET(request: Request) {
     db
       .select()
       .from(stageProgress)
-      .where(eq(stageProgress.characterId, character.id)),
+      .where(eq(stageProgress.characterId, character.id))
+      .limit(10),
     getDojoSummary(character.id),
   ]);
 
-  return NextResponse.json({
+  return noStoreJson({
     character,
     stageProgress: sortStageProgressByJlpt(stages),
     dojoSummary,
@@ -58,14 +58,10 @@ export async function POST(request: Request) {
   const authResult = await requireSession(request);
   if (!authResult.ok) return authResult.response;
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format body JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = createCharacterSchema.safeParse(rawBody);
+  const parsed = createCharacterSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0];
     return apiError(
@@ -130,7 +126,7 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json(
+    return noStoreJson(
       {
         character: result.character,
         stageProgress: result.stageProgress,
@@ -161,14 +157,10 @@ export async function PATCH(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format body JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = updateCharacterPreferencesSchema.safeParse(rawBody);
+  const parsed = updateCharacterPreferencesSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -200,7 +192,7 @@ export async function PATCH(request: Request) {
     .where(eq(characters.id, auth.character.id))
     .returning();
 
-  return NextResponse.json({
+  return noStoreJson({
     character: updated ?? {
       ...auth.character,
       ...updates,

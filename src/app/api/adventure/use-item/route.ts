@@ -1,6 +1,6 @@
 import { and, eq, gte, sql } from "drizzle-orm";
-import { NextResponse } from "next/server";
 import {
+  adventureEncounters,
   characterInventory,
   db,
   lessons,
@@ -8,7 +8,7 @@ import {
   shopItems,
   stageProgress,
 } from "@/db";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import {
   type ChallengeTokenPayload,
@@ -17,8 +17,11 @@ import {
   verifyChallengeToken,
 } from "@/lib/challenge-token";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import { enforceRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 import { buildFuriganaHint, parseShopEffect } from "@/lib/shop-service";
 import { useConsumableSchema } from "@/lib/validators";
+
+const MAX_TIME_LIMIT_AFTER_SCROLL_MS = 60_000;
 
 export async function POST(request: Request) {
   const originErr = assertSameOriginMutation(request);
@@ -27,14 +30,16 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const rateErr = await enforceRateLimit({
+    policy: RATE_LIMIT_POLICIES.adventureUseItem,
+    subject: auth.character.id,
+  });
+  if (rateErr) return rateErr;
 
-  const parsed = useConsumableSchema.safeParse(body);
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
+
+  const parsed = useConsumableSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -63,7 +68,6 @@ export async function POST(request: Request) {
     return apiError(400, "VALIDATION_ERROR", "Efek item tidak dikenali.");
   }
 
-  // Validasi prasyarat sebelum mengurangi stok agar item tidak terbuang
   let stageRow: typeof stageProgress.$inferSelect | null = null;
   let verifiedTokenPayload: ChallengeTokenPayload | null = null;
   let safeQuestionRow: {
@@ -113,11 +117,36 @@ export async function POST(request: Request) {
       characterId: character.id,
       questionId,
     });
-    if (!check.valid) {
+    if (!check.valid || !check.payload.challengeId) {
       return apiError(
         400,
         "VALIDATION_ERROR",
         "Token soal tidak valid atau sudah kedaluwarsa.",
+      );
+    }
+    const [activeEnc] = await db
+      .select({ activeChallengeId: adventureEncounters.activeChallengeId })
+      .from(adventureEncounters)
+      .where(
+        and(
+          eq(adventureEncounters.characterId, character.id),
+          eq(adventureEncounters.jlptLevel, jlptLevel),
+        ),
+      )
+      .limit(1);
+
+    if (activeEnc?.activeChallengeId !== check.payload.challengeId) {
+      return apiError(
+        409,
+        "CONFLICT",
+        "Soal ini sudah tidak aktif sehingga Gulungan Waktu tidak dapat dipakai.",
+      );
+    }
+    if (check.payload.timeLimitMs >= MAX_TIME_LIMIT_AFTER_SCROLL_MS) {
+      return apiError(
+        409,
+        "CONFLICT",
+        "Batas tambahan waktu untuk soal ini sudah maksimal.",
       );
     }
     verifiedTokenPayload = check.payload;
@@ -252,9 +281,13 @@ export async function POST(request: Request) {
         verifiedTokenPayload.difficulty === "boss_rage"
           ? baseSeconds * 2
           : baseSeconds;
+      const updatedTimeLimitMs = Math.min(
+        MAX_TIME_LIMIT_AFTER_SCROLL_MS,
+        verifiedTokenPayload.timeLimitMs + addedSeconds * 1000,
+      );
       const updatedChallengeToken = createChallengeToken({
         ...verifiedTokenPayload,
-        timeLimitMs: verifiedTokenPayload.timeLimitMs + addedSeconds * 1000,
+        timeLimitMs: updatedTimeLimitMs,
       });
 
       return {
@@ -290,5 +323,5 @@ export async function POST(request: Request) {
     return apiError(txResult.status, txResult.code, txResult.message);
   }
 
-  return NextResponse.json(txResult.payload);
+  return noStoreJson(txResult.payload);
 }

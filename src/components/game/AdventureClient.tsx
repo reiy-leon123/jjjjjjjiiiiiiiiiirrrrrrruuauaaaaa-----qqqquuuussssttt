@@ -116,6 +116,7 @@ export function AdventureClient({
   const applyRespawn = useGameStore((s) => s.applyRespawn);
   const resetForNextSegment = useGameStore((s) => s.resetForNextSegment);
   const clearMonster = useGameStore((s) => s.clearMonster);
+  const syncServerMonsterHp = useGameStore((s) => s.syncServerMonsterHp);
   const spawnAmbushEncounter = useGameStore((s) => s.spawnAmbushEncounter);
   const applyStageSelected = useGameStore((s) => s.applyStageSelected);
 
@@ -296,23 +297,35 @@ export function AdventureClient({
         });
         if (exclude) params.set("exclude", exclude);
         if (excludeLessons) params.set("excludeLessons", excludeLessons);
-        if (difficulty === "boss" && state.currentMonster?.isBoss) {
-          params.set("monsterHp", String(state.currentMonster.hp));
-          params.set("monsterMaxHp", String(state.currentMonster.maxHp));
-          params.set("rageCountUsed", String(state.bossRageCountUsed));
-          params.set("turnsSinceLastRage", String(state.turnsSinceLastRage));
+        if (difficulty === "normal") {
+          params.set("encounterIndex", String(state.encounterIndex));
+          if (state.currentMonster?.isAmbush) {
+            params.set("isAmbush", "1");
+          }
         }
 
         const res = await fetch(`/api/adventure/question?${params.toString()}`);
         const json = (await res.json()) as {
           question?: Omit<ActiveQuestion, "challengeToken">;
           challengeToken?: string;
+          encounterState?: { monsterHp: number; monsterMaxHp: number };
           error?: { message?: string };
         };
+
+        if (res.status === 409 && difficulty === "shortcut") {
+          setShortcutMode(false);
+          setActiveQuestion(null);
+          setPhase("EXPLORING");
+          return;
+        }
 
         if (!res.ok || !json.question || !json.challengeToken) {
           setQuizError(json.error?.message ?? "Gagal memuat soal dari server.");
           return;
+        }
+
+        if (json.encounterState) {
+          syncServerMonsterHp(json.encounterState.monsterHp);
         }
 
         const q: ActiveQuestion = {
@@ -356,6 +369,7 @@ export function AdventureClient({
       setPhase,
       recordBossRageTriggered,
       setBossRageActive,
+      syncServerMonsterHp,
       triggerVisualCue,
     ],
   );
@@ -498,7 +512,6 @@ export function AdventureClient({
           isTimeout: payload.isTimeout,
           elapsedMs: payload.elapsedMs,
           encounterIndex,
-          monsterRemainingHp: currentMonster?.hp,
           isAmbush: Boolean(currentMonster?.isAmbush),
           usedAssistItem: usedTimeScrollThisTurn || usedFuriganaThisTurn,
           challengeToken: activeQuestion.challengeToken,

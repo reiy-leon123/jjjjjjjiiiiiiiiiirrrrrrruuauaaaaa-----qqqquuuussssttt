@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { requireInternalMultiplayerHmac } from "../../../src/lib/mp-internal-guard";
 import { signMultiplayerTicket } from "../../../src/lib/mp-ticket";
-import { isAllowedOrigin, signS2sHeaders, verifyTicketJwt } from "./security";
+import {
+  isAllowedOrigin,
+  readBoundedJson,
+  signS2sHeaders,
+  verifyTicketJwt,
+} from "./security";
 
 const SECRET = "shared-secret-min-32-chars-for-cross-runtime";
 
@@ -74,5 +79,23 @@ describe("mp-server security & cross-runtime compatibility", () => {
     expect(
       isAllowedOrigin("https://evil.example.com", "https://aruji-quest.web.id"),
     ).toBe(false);
+  });
+
+  test("fail-closed saat MULTIPLAYER_SECRET kosong dan menolak JSON melebihi batas", async () => {
+    const verifyMissing = await verifyTicketJwt("a.b.c", "");
+    expect(verifyMissing).toEqual({ valid: false, reason: "missing_secret" });
+
+    await expect(signS2sHeaders("{}", "")).rejects.toThrow();
+
+    const oversizedReq = new Request("https://mp.example/rooms/coop", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ junk: "x".repeat(4000) }),
+    });
+    const res = await readBoundedJson(oversizedReq, 512);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.status).toBe(413);
+    }
   });
 });

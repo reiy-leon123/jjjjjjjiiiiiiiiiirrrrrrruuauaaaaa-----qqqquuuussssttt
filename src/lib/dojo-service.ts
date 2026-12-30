@@ -1,6 +1,6 @@
 import path from "node:path";
-import { and, asc, eq, type SQL } from "drizzle-orm";
-import { db, lessonProgress, lessons } from "@/db";
+import { eq } from "drizzle-orm";
+import { db, lessonProgress } from "@/db";
 import {
   getKanjiJukugo,
   type KanjiJukugoExample,
@@ -21,7 +21,8 @@ import type {
 } from "@/db/schema";
 import staticManifest from "./asset-manifest.generated.json";
 import { buildLessonSpeechText, getLessonAudioPath } from "./dojo-audio";
-import { type LessonStrokeData, parseStrokeDataJson } from "./srs";
+import type { LessonStrokeData } from "./srs";
+import { getCachedLessonsLight } from "./static-catalog-cache";
 
 const AVAILABLE_JA_AUDIO_FILES: ReadonlySet<string> = new Set(
   staticManifest.jaAudioFiles,
@@ -75,36 +76,8 @@ export async function getDojoLessonsForCharacter(
   characterId: string,
   filters: DojoLessonFilters = {},
 ): Promise<DojoLessonListResult> {
-  const conditions: SQL[] = [];
-  if (filters.category) {
-    conditions.push(eq(lessons.category, filters.category));
-  }
-  if (filters.jlpt) {
-    conditions.push(eq(lessons.jlptLevel, filters.jlpt));
-  }
-
-  const lessonQuery = db
-    .select({
-      id: lessons.id,
-      category: lessons.category,
-      jlptLevel: lessons.jlptLevel,
-      symbol: lessons.symbol,
-      reading: lessons.reading,
-      meaning: lessons.meaning,
-      mnemonicTrick: lessons.mnemonicTrick,
-      visualHint: lessons.visualHint,
-      strokeDataJson: lessons.strokeDataJson,
-      orderIndex: lessons.orderIndex,
-    })
-    .from(lessons);
-
-  const [lessonRows, progressRows] = await Promise.all([
-    conditions.length > 0
-      ? lessonQuery
-          .where(and(...conditions))
-          .orderBy(asc(lessons.orderIndex))
-          .limit(2000)
-      : lessonQuery.orderBy(asc(lessons.orderIndex)).limit(2000),
+  const [allLessonRows, progressRows] = await Promise.all([
+    getCachedLessonsLight(),
     db
       .select({
         lessonId: lessonProgress.lessonId,
@@ -116,6 +89,12 @@ export async function getDojoLessonsForCharacter(
       .where(eq(lessonProgress.characterId, characterId))
       .limit(2000),
   ]);
+
+  const lessonRows = allLessonRows.filter((lesson) => {
+    if (filters.category && lesson.category !== filters.category) return false;
+    if (filters.jlpt && lesson.jlptLevel !== filters.jlpt) return false;
+    return true;
+  });
 
   const progressMap = new Map(progressRows.map((row) => [row.lessonId, row]));
   const availableAudio = resolveAvailableJaAudioFiles();
@@ -145,7 +124,8 @@ export async function getDojoLessonsForCharacter(
       meaning: lesson.meaning,
       mnemonicTrick: lesson.mnemonicTrick,
       visualHint: lesson.visualHint,
-      strokePaths: parseStrokeDataJson(lesson.strokeDataJson),
+      // Dimuat malas (lazy-load) melalui /api/dojo/lessons/[lessonId]/stroke saat modal detail dibuka
+      strokePaths: [],
       audioUrl: availableAudio.has(candidateFilename)
         ? candidateAudioPath
         : null,

@@ -1,7 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
 import { db, srsCards } from "@/db";
-import { apiError } from "@/lib/api-response";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { scheduleFsrsCard } from "@/lib/fsrs";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
@@ -14,14 +13,10 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = srsOverrideSchema.safeParse(body);
+  const parsed = srsOverrideSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -83,7 +78,7 @@ export async function POST(request: Request) {
       ),
     );
 
-  return NextResponse.json({
+  return noStoreJson({
     srsFeedback: {
       cardKey,
       rating,

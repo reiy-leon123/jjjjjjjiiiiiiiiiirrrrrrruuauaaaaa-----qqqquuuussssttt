@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Volume2,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import type { KanjiReadingItem } from "@/db/lessons/kanji-readings-types";
@@ -23,8 +24,22 @@ import {
   type SpeechFeedback,
 } from "@/lib/audio";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
+import type { LessonStrokeData } from "@/lib/srs";
 import { PronunciationPractice } from "./PronunciationPractice";
-import { WritingCanvas } from "./WritingCanvas";
+
+const WritingCanvas = dynamic(
+  () => import("./WritingCanvas").then((mod) => mod.WritingCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-[340px] flex-col items-center justify-center rounded-2xl border border-slate-800 bg-night-950/85 p-6 text-xs text-slate-400">
+        Menyiapkan kanvas latihan tulis...
+      </div>
+    ),
+  },
+);
+
+const lessonStrokeClientCache = new Map<string, LessonStrokeData>();
 
 interface LessonDetailModalProps {
   lesson: DojoLessonDTO | null;
@@ -186,6 +201,10 @@ export function LessonDetailModal({
     state: "idle",
   });
   const [speechVoice, setSpeechVoice] = useState<JapaneseVoicePack>("female");
+  const [loadedStroke, setLoadedStroke] = useState<{
+    lessonId: string;
+    paths: LessonStrokeData;
+  } | null>(null);
 
   useEffect(() => {
     const unsubFeedback =
@@ -198,6 +217,58 @@ export function LessonDetailModal({
       unsubPrefs();
     };
   }, []);
+
+  const activeLessonId = lesson?.id ?? null;
+  const inlineStrokePaths = lesson?.strokePaths ?? [];
+
+  useEffect(() => {
+    if (!activeLessonId) return;
+    if (inlineStrokePaths.length > 0) {
+      lessonStrokeClientCache.set(activeLessonId, inlineStrokePaths);
+      return;
+    }
+    const cached = lessonStrokeClientCache.get(activeLessonId);
+    if (cached) {
+      setLoadedStroke({ lessonId: activeLessonId, paths: cached });
+      return;
+    }
+
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/dojo/lessons/${encodeURIComponent(activeLessonId)}/stroke`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          strokePaths?: LessonStrokeData;
+        };
+        if (Array.isArray(json.strokePaths)) {
+          lessonStrokeClientCache.set(activeLessonId, json.strokePaths);
+          setLoadedStroke({
+            lessonId: activeLessonId,
+            paths: json.strokePaths,
+          });
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        console.error("[Dojo] gagal memuat data guratan:", err);
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeLessonId, inlineStrokePaths]);
+
+  const resolvedStrokePaths: LessonStrokeData = !lesson
+    ? []
+    : lesson.strokePaths.length > 0
+      ? lesson.strokePaths
+      : loadedStroke?.lessonId === lesson.id
+        ? loadedStroke.paths
+        : (lessonStrokeClientCache.get(lesson.id) ?? []);
 
   const statusInfo = lesson ? STATUS_BADGE[lesson.status] : null;
   const readingGuide = lesson?.readingGuide ?? null;
@@ -521,7 +592,7 @@ export function LessonDetailModal({
             {/* Kolom Kanan: Kanvas Latihan Tulis */}
             <WritingCanvas
               symbol={lesson.symbol}
-              strokePaths={lesson.strokePaths}
+              strokePaths={resolvedStrokePaths}
               practiceCount={lesson.practiceCount}
               isSaving={isSaving}
               onCompletePractice={() => onCompletePractice(lesson.id)}

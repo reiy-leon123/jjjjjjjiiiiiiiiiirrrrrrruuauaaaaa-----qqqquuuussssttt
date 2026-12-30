@@ -1,14 +1,15 @@
-import { asc, desc, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
-import { db, lessonProgress, lessons, practiceDecks, srsCards } from "@/db";
+import { desc, eq } from "drizzle-orm";
+import { db, lessonProgress, practiceDecks, srsCards } from "@/db";
 import { getKanjiTheme, KANJI_THEME_LABELS } from "@/db/lessons/kanji-themes";
 import type {
   LessonCategory,
   LessonJlptLevel,
   LessonStatus,
 } from "@/db/schema";
+import { noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import type { PickerDeckItem, PickerLessonItem } from "@/lib/mp-picker";
+import { getCachedLessonsLight } from "@/lib/static-catalog-cache";
 
 function parseStringArray<T extends string>(raw: string): T[] {
   try {
@@ -28,19 +29,7 @@ export async function GET(request: Request) {
   const characterId = auth.character.id;
 
   const [lessonRows, progressRows, srsRows, deckRows] = await Promise.all([
-    db
-      .select({
-        id: lessons.id,
-        category: lessons.category,
-        jlptLevel: lessons.jlptLevel,
-        symbol: lessons.symbol,
-        reading: lessons.reading,
-        meaning: lessons.meaning,
-        orderIndex: lessons.orderIndex,
-      })
-      .from(lessons)
-      .orderBy(asc(lessons.orderIndex))
-      .limit(2000),
+    getCachedLessonsLight(),
     db
       .select({
         lessonId: lessonProgress.lessonId,
@@ -115,7 +104,7 @@ export async function GET(request: Request) {
     lessonIds: parseStringArray<string>(row.lessonIdsJson),
   }));
 
-  return NextResponse.json({
+  return noStoreJson({
     lessons: items,
     leechLessonIds: [...leechSet],
     decks,

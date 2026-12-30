@@ -46,6 +46,18 @@ describe("origin-guard", () => {
     expect(isSameOriginMutation(req)).toBe(false);
   });
 
+  test("menolak spoof x-forwarded-host di luar Vercel", () => {
+    const spoofed = new Request("http://localhost:3000/api/character", {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example",
+        "x-forwarded-host": "evil.example",
+        "x-forwarded-proto": "https",
+      },
+    });
+    expect(isSameOriginMutation(spoofed, undefined, {})).toBe(false);
+  });
+
   test("resolveTrustedOrigins otomatis mendukung apex, www, Vercel URL, dan env tambahan", () => {
     expect(resolveTrustedOrigins("http://localhost:3000", {})).toEqual([
       "http://localhost:3000",

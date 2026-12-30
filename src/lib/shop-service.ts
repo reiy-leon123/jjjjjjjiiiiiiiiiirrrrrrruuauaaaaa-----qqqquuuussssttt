@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import {
   characterInventory,
   db,
@@ -7,6 +7,7 @@ import {
   type ShopItemType,
   shopItems,
 } from "@/db";
+import { getCachedShopItems } from "./static-catalog-cache";
 import { type ShopItemEffect, shopItemEffectSchema } from "./validators";
 
 export type { ShopItemEffect };
@@ -116,7 +117,7 @@ export async function getShopCatalogForCharacter(
   coins: number,
 ): Promise<ShopCatalogDTO> {
   const [catalogRows, invRows] = await Promise.all([
-    db.select().from(shopItems).orderBy(asc(shopItems.price)).limit(100),
+    getCachedShopItems(),
     db
       .select()
       .from(characterInventory)
@@ -182,19 +183,18 @@ export async function getShopCatalogForCharacter(
 export async function getOwnedConsumables(
   characterId: string,
 ): Promise<OwnedConsumableDTO[]> {
-  const [consumableRows, invRows] = await Promise.all([
-    db
-      .select()
-      .from(shopItems)
-      .where(eq(shopItems.type, "consumable"))
-      .orderBy(asc(shopItems.price))
-      .limit(20),
+  const [allShopRows, invRows] = await Promise.all([
+    getCachedShopItems(),
     db
       .select()
       .from(characterInventory)
       .where(eq(characterInventory.characterId, characterId))
       .limit(100),
   ]);
+
+  const consumableRows = allShopRows
+    .filter((item) => item.type === "consumable")
+    .sort((a, b) => a.price - b.price);
 
   const invMap = new Map(invRows.map((row) => [row.itemId, row]));
 

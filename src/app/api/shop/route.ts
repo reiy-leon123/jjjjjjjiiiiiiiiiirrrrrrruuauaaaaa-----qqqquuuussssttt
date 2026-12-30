@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { getShopCatalogForCharacter } from "@/lib/shop-service";
 
@@ -10,5 +10,5 @@ export async function GET(request: Request) {
     auth.character.id,
     auth.character.coins,
   );
-  return NextResponse.json(catalog);
+  return noStoreJson(catalog);
 }

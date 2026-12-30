@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { and, count, desc, eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
 import { adventureLogs, characters, db, saveSlots, stageProgress } from "@/db";
-import { apiError } from "@/lib/api-response";
+import { resetEncounterState } from "@/lib/adventure-encounter";
+import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { JLPT_ZONE_META } from "@/lib/assets";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     .filter((row) => !row.isAutoSave)
     .slice(0, MAX_MANUAL_SAVES);
 
-  return NextResponse.json({ autoSave, manualSlots });
+  return noStoreJson({ autoSave, manualSlots });
 }
 
 export async function POST(request: Request) {
@@ -40,14 +40,10 @@ export async function POST(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = createSaveSchema.safeParse(body);
+  const parsed = createSaveSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(
       400,
@@ -173,7 +169,7 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ slot: outcome.slot }, { status: 201 });
+  return noStoreJson({ slot: outcome.slot }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -183,14 +179,10 @@ export async function PATCH(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = loadSaveSchema.safeParse(body);
+  const parsed = loadSaveSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(400, "VALIDATION_ERROR", "ID slot simpan tidak valid.");
   }
@@ -268,10 +260,18 @@ export async function PATCH(request: Request) {
       })
       .where(eq(characters.id, character.id));
 
+    await resetEncounterState(
+      character.id,
+      slot.jlptLevel,
+      slot.checkpointNumber,
+      tx,
+      now,
+    );
+
     return nextStageRow;
   });
 
-  return NextResponse.json({
+  return noStoreJson({
     jlptLevel: slot.jlptLevel,
     stageProgress: updatedStage,
   });
@@ -284,14 +284,10 @@ export async function DELETE(request: Request) {
   const auth = await requireOwnedCharacter(request);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return apiError(400, "VALIDATION_ERROR", "Format JSON tidak valid.");
-  }
+  const bodyResult = await parseJsonBodySafe(request);
+  if (!bodyResult.ok) return bodyResult.response;
 
-  const parsed = deleteSaveSchema.safeParse(body);
+  const parsed = deleteSaveSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return apiError(400, "VALIDATION_ERROR", "ID slot simpan tidak valid.");
   }
@@ -315,5 +311,5 @@ export async function DELETE(request: Request) {
     );
   }
 
-  return NextResponse.json({ deletedId: parsed.data.slotId });
+  return noStoreJson({ deletedId: parsed.data.slotId });
 }

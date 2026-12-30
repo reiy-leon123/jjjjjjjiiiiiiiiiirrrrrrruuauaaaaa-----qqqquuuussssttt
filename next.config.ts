@@ -7,6 +7,9 @@ import type { NextConfig } from "next";
  * Build normal (`bun run build` / Vercel) tetap memakai keluaran standar Next.js.
  */
 const isStandaloneBuild = process.env.ARUJI_BUILD_STANDALONE === "1";
+const enableHsts =
+  process.env.NODE_ENV === "production" &&
+  (process.env.VERCEL === "1" || process.env.ARUJI_ENABLE_HSTS === "1");
 
 const SECURITY_HEADERS = [
   { key: "X-Frame-Options", value: "DENY" },
@@ -15,6 +18,26 @@ const SECURITY_HEADERS = [
   {
     key: "Permissions-Policy",
     value: "camera=(), geolocation=(), microphone=(self)",
+  },
+  // CSP dasar proteksi framing/plugin/base-uri tanpa memblokir skrip Next.js & PixiJS WebGL
+  {
+    key: "Content-Security-Policy",
+    value: "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+  },
+  ...(enableHsts
+    ? [
+        {
+          key: "Strict-Transport-Security",
+          value: "max-age=31536000; includeSubDomains",
+        },
+      ]
+    : []),
+];
+
+const STATIC_ASSET_CACHE_HEADERS = [
+  {
+    key: "Cache-Control",
+    value: "public, max-age=86400, stale-while-revalidate=604800",
   },
 ];
 
@@ -61,7 +84,15 @@ const nextConfig: NextConfig = {
   },
   ...(isStandaloneBuild ? { output: "standalone" as const } : {}),
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/assets/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
+      { source: "/audio/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
+      { source: "/backgrounds/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
+      { source: "/character/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
+      { source: "/items/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
+      { source: "/monsters/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
+    ];
   },
   images: {
     unoptimized: true,

@@ -58,12 +58,10 @@ export const questionQuerySchema = z
     jlptLevel: jlptLevelSchema,
     difficulty: questionDifficultySchema.default("normal"),
     studyMode: studyModeSchema.optional(),
+    encounterIndex: z.number().int().min(0).max(5).optional(),
+    isAmbush: z.boolean().optional(),
     excludeIds: z.array(z.string().min(1).max(96)).max(32).optional(),
     excludeLessonIds: z.array(z.string().min(1).max(64)).max(16).optional(),
-    rageCountUsed: z.number().int().min(0).max(5).optional(),
-    turnsSinceLastRage: z.number().int().min(0).max(50).optional(),
-    monsterHp: z.number().int().min(0).max(15_000).optional(),
-    monsterMaxHp: z.number().int().min(1).max(15_000).optional(),
   })
   .strict();
 
@@ -77,10 +75,9 @@ export const submitAnswerSchema = z
     isTimeout: z.boolean().default(false),
     elapsedMs: z.number().int().min(0).max(120_000),
     encounterIndex: z.number().int().min(0).max(5).default(0),
-    monsterRemainingHp: z.number().int().min(0).max(15_000).optional(),
     isAmbush: z.boolean().default(false),
     usedAssistItem: z.boolean().default(false),
-    challengeToken: z.string().min(10).max(2400).optional(),
+    challengeToken: z.string().min(10).max(2400),
   })
   .strict();
 

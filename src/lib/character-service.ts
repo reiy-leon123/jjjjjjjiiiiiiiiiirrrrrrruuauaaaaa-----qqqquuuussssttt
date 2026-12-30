@@ -7,13 +7,13 @@ import {
   db,
   JLPT_LEVELS,
   lessonProgress,
-  lessons,
   type StageProgress,
   saveSlots,
   stageProgress,
 } from "@/db";
 import type { AuthSession } from "./auth";
 import { getCurrentSession } from "./auth-guard";
+import { getCachedLessonsLight } from "./static-catalog-cache";
 
 export interface DojoSummary {
   masteredCount: number;
@@ -51,37 +51,41 @@ export function sortStageProgressByJlpt(
 export async function getDojoSummary(
   characterId: string | null,
 ): Promise<DojoSummary> {
-  const [totalRow] = await db.select({ value: count() }).from(lessons);
-  const totalLessons = totalRow?.value ?? 0;
-
   if (!characterId) {
-    return { masteredCount: 0, learningCount: 0, totalLessons };
+    const allLessons = await getCachedLessonsLight();
+    return {
+      masteredCount: 0,
+      learningCount: 0,
+      totalLessons: allLessons.length,
+    };
   }
 
-  const [masteredRow] = await db
-    .select({ value: count() })
-    .from(lessonProgress)
-    .where(
-      and(
-        eq(lessonProgress.characterId, characterId),
-        eq(lessonProgress.status, "mastered"),
+  const [allLessons, masteredRows, learningRows] = await Promise.all([
+    getCachedLessonsLight(),
+    db
+      .select({ value: count() })
+      .from(lessonProgress)
+      .where(
+        and(
+          eq(lessonProgress.characterId, characterId),
+          eq(lessonProgress.status, "mastered"),
+        ),
       ),
-    );
-
-  const [learningRow] = await db
-    .select({ value: count() })
-    .from(lessonProgress)
-    .where(
-      and(
-        eq(lessonProgress.characterId, characterId),
-        eq(lessonProgress.status, "learning"),
+    db
+      .select({ value: count() })
+      .from(lessonProgress)
+      .where(
+        and(
+          eq(lessonProgress.characterId, characterId),
+          eq(lessonProgress.status, "learning"),
+        ),
       ),
-    );
+  ]);
 
   return {
-    masteredCount: masteredRow?.value ?? 0,
-    learningCount: learningRow?.value ?? 0,
-    totalLessons,
+    masteredCount: masteredRows[0]?.value ?? 0,
+    learningCount: learningRows[0]?.value ?? 0,
+    totalLessons: allLessons.length,
   };
 }
 
@@ -92,7 +96,8 @@ export async function getHubProgressBundle(
     db
       .select()
       .from(stageProgress)
-      .where(eq(stageProgress.characterId, characterId)),
+      .where(eq(stageProgress.characterId, characterId))
+      .limit(10),
     getDojoSummary(characterId),
     db
       .select({ value: count() })
