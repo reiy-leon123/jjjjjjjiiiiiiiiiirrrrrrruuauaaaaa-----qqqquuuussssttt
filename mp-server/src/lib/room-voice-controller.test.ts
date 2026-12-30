@@ -912,4 +912,134 @@ describe("RoomVoiceController", () => {
       code: "session_not_ready",
     });
   });
+
+  it("tidak membocorkan status HTTP atau errorCode upstream SFU ke pesan error client", async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/tracks/new")) {
+        return Response.json(
+          {
+            errorCode: "internal_sfu_bug",
+            errorDescription: "Sensitive upstream diagnostic detail",
+          },
+          { status: 500 },
+        );
+      }
+      return Response.json({});
+    };
+
+    const controller = new RoomVoiceController(CONFIGURED_ENV, "CoopRaidRoom", {
+      sfuOptions: { fetchImpl: mockFetch },
+      matchmakerFetch: createFakeMatchmaker([]),
+      fetchPolicies: async () => ({}),
+      now: () => 26_000,
+    });
+    const ctx = createBaseContext();
+    ctx.voice.sessions.p1 = {
+      characterId: "p1",
+      sfuSessionId: "s-500",
+      joinedAt: 20_000,
+      lastVoiceActivityAt: 20_000,
+      lastUsageReportedAt: 20_000,
+      publishedMid: null,
+      publishedTrackName: null,
+      subscribedTracks: [],
+      negotiated: true,
+      publishSeq: 1,
+    };
+
+    const { callbacks, events } = createMockCallbacks();
+    await controller.handleClientMessage(ctx, callbacks, dummyWs, "p1", {
+      type: "VOICE_PUBLISH_OFFER",
+      sdp: "v=0-offer",
+      mid: "0",
+    });
+
+    const errMsg = events.socketMessages[0]?.msg;
+    expect(errMsg).toEqual({
+      type: "VOICE_ERROR",
+      code: "publish_failed",
+      message: "Gagal mengaktifkan aliran mikrofon di server voice.",
+    });
+  });
+
+  it("VOICE_PULL_TRACKS mengembalikan pull_not_ready saat publisher belum terhubung (not_found_track_error / 425)", async () => {
+    let callCount = 0;
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/tracks/new")) {
+        callCount += 1;
+        if (callCount === 1) {
+          return Response.json({
+            requiresImmediateRenegotiation: false,
+            sessionDescription: { type: "offer", sdp: "v=0-empty" },
+            tracks: [
+              {
+                location: "remote",
+                trackName: "voice-ROOM01-p2",
+                errorCode: "not_found_track_error",
+                errorDescription: "Track not found yet",
+              },
+            ],
+          });
+        }
+        return Response.json(
+          { errorCode: "session_error", errorDescription: "Not ready" },
+          { status: 425 },
+        );
+      }
+      return Response.json({});
+    };
+
+    const controller = new RoomVoiceController(CONFIGURED_ENV, "CoopRaidRoom", {
+      sfuOptions: { fetchImpl: mockFetch },
+      matchmakerFetch: createFakeMatchmaker([]),
+      fetchPolicies: async () => ({}),
+      now: () => 30_000,
+    });
+    const ctx = createBaseContext();
+    ctx.voice.sessions = {
+      p1: {
+        characterId: "p1",
+        sfuSessionId: "s1",
+        joinedAt: 25_000,
+        lastVoiceActivityAt: 25_000,
+        lastUsageReportedAt: 25_000,
+        publishedMid: null,
+        publishedTrackName: null,
+        subscribedTracks: [],
+        negotiated: true,
+      },
+      p2: {
+        characterId: "p2",
+        sfuSessionId: "s2",
+        joinedAt: 25_000,
+        lastVoiceActivityAt: 25_000,
+        lastUsageReportedAt: 25_000,
+        publishedMid: "0",
+        publishedTrackName: "voice-ROOM01-p2",
+        subscribedTracks: [],
+        negotiated: true,
+      },
+    };
+
+    const { callbacks, events } = createMockCallbacks();
+    await controller.handleClientMessage(ctx, callbacks, dummyWs, "p1", {
+      type: "VOICE_PULL_TRACKS",
+      targetCharacterIds: ["p2"],
+    });
+    expect(events.socketMessages[0]?.msg).toMatchObject({
+      type: "VOICE_ERROR",
+      code: "pull_not_ready",
+    });
+
+    await controller.handleClientMessage(ctx, callbacks, dummyWs, "p1", {
+      type: "VOICE_PULL_TRACKS",
+      targetCharacterIds: ["p2"],
+    });
+    expect(events.socketMessages[1]?.msg).toMatchObject({
+      type: "VOICE_ERROR",
+      code: "pull_not_ready",
+    });
+  });
 });

@@ -137,7 +137,10 @@ export interface VoiceClientOptions {
   createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection;
   getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   createAudioContext?: () => AudioContext | null;
-  attachHiddenAudioElement?: (stream: MediaStream) => () => void;
+  attachHiddenAudioElement?: (
+    stream: MediaStream,
+    muted?: boolean,
+  ) => () => void;
   pttReleaseGraceMs?: number;
   listeningDuckFailsafeMs?: number;
   iceDisconnectedGraceMs?: number;
@@ -321,6 +324,7 @@ export function mungeOpusSdp(
 interface RemotePeerAudioChain {
   characterId: string;
   trackId: string;
+  track: MediaStreamTrack;
   stream: MediaStream;
   source: MediaStreamAudioSourceNode | null;
   compressor: DynamicsCompressorNode | null;
@@ -368,14 +372,19 @@ function defaultCreateAudioContext(): AudioContext | null {
   }
 }
 
-function defaultAttachHiddenAudioElement(stream: MediaStream): () => void {
+function defaultAttachHiddenAudioElement(
+  stream: MediaStream,
+  muted = true,
+): () => void {
   if (typeof document === "undefined") return () => {};
   try {
     const audioEl = document.createElement("audio");
     audioEl.autoplay = true;
-    audioEl.muted = true;
+    audioEl.muted = muted;
     audioEl.setAttribute("playsinline", "true");
+    audioEl.style.display = "none";
     audioEl.srcObject = stream;
+    document.body?.appendChild(audioEl);
     const playPromise = audioEl.play();
     if (playPromise && typeof playPromise.catch === "function") {
       playPromise.catch(() => {
@@ -386,6 +395,7 @@ function defaultAttachHiddenAudioElement(stream: MediaStream): () => void {
       try {
         audioEl.pause();
         audioEl.srcObject = null;
+        audioEl.remove();
       } catch {
         // Elemen audio mungkin sudah dilepas saat teardown sesi
       }
@@ -439,6 +449,7 @@ export class VoiceClient {
   private readonly createAudioContextFn: () => AudioContext | null;
   private readonly attachHiddenAudioElementFn: (
     stream: MediaStream,
+    muted?: boolean,
   ) => () => void;
   private readonly pttReleaseGraceMs: number;
   private readonly listeningDuckFailsafeMs: number;
@@ -500,11 +511,13 @@ export class VoiceClient {
     { characterId: string; trackId: string }
   >();
   private readonly pullRequestedTrackIds = new Map<string, string>();
+  private readonly pullRetryCounts = new Map<string, number>();
   private readonly remotePeers = new Map<string, RemotePeerAudioChain>();
   private readonly speakingHoldUntil = new Map<string, number>();
   private readonly analyserBuffer = new Uint8Array(ANALYSER_FFT_SIZE);
 
   private pttReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private pullRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private speakingTimer: ReturnType<typeof setInterval> | null = null;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
   private iceDisconnectedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -716,6 +729,10 @@ export class VoiceClient {
       clearTimeout(this.publishRetryTimer);
       this.publishRetryTimer = null;
     }
+    if (this.pullRetryTimer !== null) {
+      clearTimeout(this.pullRetryTimer);
+      this.pullRetryTimer = null;
+    }
   }
 
   public syncRoomState(state: {
@@ -807,6 +824,7 @@ export class VoiceClient {
 
   public setMuted(muted: boolean): void {
     if (this.destroyed) return;
+    this.ensureAudioContext();
     if (muted) {
       this.clearPttReleaseTimer();
       this.updateSnapshot({ muted: true, pttActive: false });
@@ -834,6 +852,7 @@ export class VoiceClient {
 
   public startPushToTalk(): void {
     if (this.destroyed) return;
+    this.ensureAudioContext();
     if (!this.canAttemptSpeak()) return;
     if (this.snapshot.deafened) {
       this.setDeafened(false);
@@ -874,6 +893,7 @@ export class VoiceClient {
   public setDeafened(deafened: boolean): void {
     if (this.destroyed) return;
     if (this.snapshot.deafened === deafened) return;
+    this.ensureAudioContext();
     this.updateSnapshot({ deafened });
     this.applyMasterVoiceGain(false);
     if (this.isConnectedLike()) {
@@ -892,6 +912,7 @@ export class VoiceClient {
 
   public setPeerVolume(characterId: string, percent: number): void {
     if (!characterId) return;
+    this.ensureAudioContext();
     const clamped = clampPeerVolume(percent);
     const nextVolumes = {
       ...this.snapshot.peerVolumes,
@@ -903,6 +924,7 @@ export class VoiceClient {
 
   public setPeerLocalMute(characterId: string, muted: boolean): void {
     if (!characterId) return;
+    this.ensureAudioContext();
     const nextMutes = {
       ...this.snapshot.peerLocalMutes,
       [characterId]: muted,
@@ -1329,10 +1351,25 @@ export class VoiceClient {
 
       this.send({
         type: "VOICE_RENEGOTIATE_ANSWER",
-        sdp: answer.sdp ?? "",
+        sdp: pc.localDescription?.sdp || answer.sdp || "",
       });
 
       this.scanTransceiversForRemoteTracks(pc);
+
+      const pulledCharSet = new Set(msg.pulledTracks.map((t) => t.characterId));
+      let hasMissingPulledPeer = false;
+      for (const p of this.snapshot.participants) {
+        if (p.characterId === this.localCharacterId) continue;
+        if (!p.joined || !p.publishing || !p.trackId) continue;
+        if (pulledCharSet.has(p.characterId)) continue;
+        const attached = this.remotePeers.get(p.characterId);
+        if (attached && attached.trackId === p.trackId) continue;
+        this.pullRequestedTrackIds.delete(p.characterId);
+        hasMissingPulledPeer = true;
+      }
+      if (hasMissingPulledPeer) {
+        this.schedulePullRetry();
+      }
 
       if (this.shouldRetryPublishAfterAnswer) {
         this.shouldRetryPublishAfterAnswer = false;
@@ -1398,6 +1435,7 @@ export class VoiceClient {
     track: MediaStreamTrack,
   ): void {
     this.disposeRemotePeer(characterId);
+    this.pullRetryCounts.delete(`${characterId}:${trackId}`);
     const stream =
       typeof MediaStream !== "undefined"
         ? new MediaStream([track])
@@ -1405,7 +1443,6 @@ export class VoiceClient {
             getTracks: () => [track],
             getAudioTracks: () => [track],
           } as unknown as MediaStream);
-    const cleanupHiddenAudio = this.attachHiddenAudioElementFn(stream);
 
     const ctx = this.ensureAudioContext();
     let source: MediaStreamAudioSourceNode | null = null;
@@ -1448,13 +1485,28 @@ export class VoiceClient {
           source.connect(analyser);
         }
       } catch {
-        // Fallback aman: elemen audio tersembunyi sudah menempel ke stream
+        // Fallback aman: elemen audio tersembunyi akan memutar stream langsung
       }
+    }
+
+    const webAudioConnected = Boolean(source && gainNode);
+    const cleanupHiddenAudio = this.attachHiddenAudioElementFn(
+      stream,
+      webAudioConnected,
+    );
+
+    if (typeof track === "object" && track !== null) {
+      track.onunmute = () => {
+        if (!this.destroyed) {
+          this.ensureAudioContext();
+        }
+      };
     }
 
     this.remotePeers.set(characterId, {
       characterId,
       trackId,
+      track,
       stream,
       source,
       compressor,
@@ -1469,6 +1521,7 @@ export class VoiceClient {
     if (!peer) return;
     this.remotePeers.delete(characterId);
     this.speakingHoldUntil.delete(characterId);
+    peer.track.onunmute = null;
     safeDisconnect(peer.source);
     safeDisconnect(peer.compressor);
     safeDisconnect(peer.gainNode);
@@ -1583,11 +1636,101 @@ export class VoiceClient {
     });
   }
 
+  private clearPendingUnattachedPulls(): boolean {
+    let clearedAny = false;
+    for (const [charId, trackId] of Array.from(
+      this.pullRequestedTrackIds.entries(),
+    )) {
+      const attached = this.remotePeers.get(charId);
+      if (
+        !attached ||
+        attached.trackId !== trackId ||
+        attached.track.readyState === "ended"
+      ) {
+        this.pullRequestedTrackIds.delete(charId);
+        clearedAny = true;
+      }
+    }
+    return clearedAny;
+  }
+
+  private schedulePullRetry(): void {
+    if (
+      this.destroyed ||
+      !this.pc ||
+      this.snapshot.status !== "connected" ||
+      this.pullRetryTimer !== null
+    ) {
+      return;
+    }
+
+    let maxAttempt = 0;
+    let hasEligible = false;
+    for (const p of this.snapshot.participants) {
+      if (p.characterId === this.localCharacterId) continue;
+      if (!p.joined || !p.publishing || !p.trackId) continue;
+      const attached = this.remotePeers.get(p.characterId);
+      if (
+        attached &&
+        attached.trackId === p.trackId &&
+        attached.track.readyState !== "ended"
+      ) {
+        continue;
+      }
+      const key = `${p.characterId}:${p.trackId}`;
+      const attempt = this.pullRetryCounts.get(key) ?? 0;
+      if (attempt >= 5) continue;
+      hasEligible = true;
+      if (attempt > maxAttempt) maxAttempt = attempt;
+    }
+
+    if (!hasEligible) return;
+
+    const delayMs = Math.min(2_500, 700 + maxAttempt * 450);
+    this.pullRetryTimer = setTimeout(() => {
+      this.pullRetryTimer = null;
+      if (this.destroyed || !this.pc || this.snapshot.status !== "connected") {
+        return;
+      }
+      this.clearPendingUnattachedPulls();
+      for (const p of this.snapshot.participants) {
+        if (p.characterId === this.localCharacterId) continue;
+        if (!p.joined || !p.publishing || !p.trackId) continue;
+        const attached = this.remotePeers.get(p.characterId);
+        if (
+          attached &&
+          attached.trackId === p.trackId &&
+          attached.track.readyState !== "ended"
+        ) {
+          continue;
+        }
+        const key = `${p.characterId}:${p.trackId}`;
+        const prev = this.pullRetryCounts.get(key) ?? 0;
+        if (prev < 5) {
+          this.pullRetryCounts.set(key, prev + 1);
+        }
+      }
+      this.reconcileRemoteParticipants(this.snapshot.participants);
+    }, delayMs);
+  }
+
   private handleVoiceError(
     msg: Extract<VoiceServerMessage, { type: "VOICE_ERROR" }>,
   ): void {
     if (msg.code === "session_expired") {
       this.scheduleIsolatedReconnect();
+      return;
+    }
+
+    if (msg.code === "pull_not_ready") {
+      this.clearPendingUnattachedPulls();
+      this.schedulePullRetry();
+      return;
+    }
+
+    if (msg.code === "pull_failed") {
+      this.clearPendingUnattachedPulls();
+      this.schedulePullRetry();
       return;
     }
 
@@ -1685,6 +1828,18 @@ export class VoiceClient {
           (!this.snapshot.muted || this.snapshot.pttActive)
         ) {
           this.enqueueLocalPublishOffer();
+        }
+      }
+      if (this.pullRetryTimer !== null) {
+        clearTimeout(this.pullRetryTimer);
+        this.pullRetryTimer = null;
+        if (
+          !this.destroyed &&
+          this.pc &&
+          this.snapshot.status === "connected"
+        ) {
+          this.clearPendingUnattachedPulls();
+          this.reconcileRemoteParticipants(this.snapshot.participants);
         }
       }
       if (this.snapshot.reconnectAttempt > 0) {
@@ -1804,7 +1959,41 @@ export class VoiceClient {
 
   private async pollConnectionStats(): Promise<void> {
     const pc = this.pc;
-    if (!pc || typeof pc.getStats !== "function") return;
+    if (!pc) return;
+
+    if (
+      this.audioCtx?.state === "suspended" &&
+      typeof this.audioCtx.resume === "function"
+    ) {
+      void this.audioCtx.resume().catch(() => {
+        // AudioContext resume akan dicoba ulang pada gestur pengguna berikutnya
+      });
+    }
+
+    if (this.snapshot.status === "connected" && this.pullRetryTimer === null) {
+      let hasMissingRemote = false;
+      for (const p of this.snapshot.participants) {
+        if (p.characterId === this.localCharacterId) continue;
+        if (!p.joined || !p.publishing || !p.trackId) continue;
+        const attached = this.remotePeers.get(p.characterId);
+        if (
+          !attached ||
+          attached.trackId !== p.trackId ||
+          attached.track.readyState === "ended"
+        ) {
+          const key = `${p.characterId}:${p.trackId}`;
+          if ((this.pullRetryCounts.get(key) ?? 0) < 5) {
+            hasMissingRemote = true;
+            break;
+          }
+        }
+      }
+      if (hasMissingRemote) {
+        this.schedulePullRetry();
+      }
+    }
+
+    if (typeof pc.getStats !== "function") return;
     try {
       const report = await pc.getStats();
       if (this.pc !== pc) return;
@@ -1872,9 +2061,15 @@ export class VoiceClient {
     }
     this.midToRemote.clear();
     this.pullRequestedTrackIds.clear();
+    this.pullRetryCounts.clear();
     this.speakingHoldUntil.clear();
     this.prevPacketsLost = 0;
     this.prevPacketsReceived = 0;
+
+    if (this.pullRetryTimer !== null) {
+      clearTimeout(this.pullRetryTimer);
+      this.pullRetryTimer = null;
+    }
 
     if (this.iceDisconnectedTimer !== null) {
       clearTimeout(this.iceDisconnectedTimer);

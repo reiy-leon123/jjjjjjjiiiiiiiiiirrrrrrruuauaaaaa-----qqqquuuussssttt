@@ -311,6 +311,11 @@ function createHarness(opts?: {
   pttReleaseGraceMs?: number;
   listeningDuckFailsafeMs?: number;
   iceDisconnectedGraceMs?: number;
+  createAudioContext?: () => AudioContext | null;
+  attachHiddenAudioElement?: (
+    stream: MediaStream,
+    muted?: boolean,
+  ) => () => void;
 }) {
   const sent: VoiceClientMessage[] = [];
   const duckCalls: boolean[] = [];
@@ -346,8 +351,10 @@ function createHarness(opts?: {
       createdTracks.push(t);
       return new FakeStream([t]) as unknown as MediaStream;
     },
-    createAudioContext: () => audioCtx as unknown as AudioContext,
-    attachHiddenAudioElement: () => () => {},
+    createAudioContext:
+      opts?.createAudioContext ?? (() => audioCtx as unknown as AudioContext),
+    attachHiddenAudioElement:
+      opts?.attachHiddenAudioElement ?? (() => () => {}),
     pttReleaseGraceMs: opts?.pttReleaseGraceMs ?? 40,
     listeningDuckFailsafeMs: opts?.listeningDuckFailsafeMs ?? 50,
     iceDisconnectedGraceMs: opts?.iceDisconnectedGraceMs ?? 30,
@@ -832,6 +839,93 @@ describe("VoiceClient controller", () => {
 
     expect(h.client.getSnapshot().status).toBe("reconnecting");
     expect(h.client.getSnapshot().reconnectAttempt).toBe(1);
+    h.client.destroy();
+  });
+
+  test("pull_not_ready membersihkan cache pull tanpa error merah dan otomatis retry VOICE_PULL_TRACKS", async () => {
+    const h = createHarness();
+    const peer: VoiceParticipantView = {
+      characterId: "char-peer",
+      joined: true,
+      publishing: true,
+      mutedByHost: false,
+      canSpeak: true,
+      trackId: "voice-ROOM-char-peer",
+    };
+
+    h.client.join();
+    h.client.handleServerMessage({
+      type: "VOICE_JOINED",
+      iceServers: [],
+      canSpeak: true,
+      speakBlockedReason: null,
+      speakBlockedMessage: null,
+      participants: [peer],
+    });
+
+    expect(h.sent.filter((m) => m.type === "VOICE_PULL_TRACKS")).toHaveLength(
+      1,
+    );
+
+    h.client.handleServerMessage({
+      type: "VOICE_ERROR",
+      code: "pull_not_ready",
+      message: "Menunggu aliran suara peserta siap...",
+    });
+    expect(h.client.getSnapshot().error).toBeNull();
+
+    h.createdPcs[0]?.emitIceState("connected");
+    expect(h.sent.filter((m) => m.type === "VOICE_PULL_TRACKS")).toHaveLength(
+      2,
+    );
+    h.client.destroy();
+  });
+
+  test("elemen audio fallback diputar unmuted bila AudioContext tidak tersedia", async () => {
+    const hiddenCalls: Array<{ muted: boolean | undefined }> = [];
+    const h = createHarness({
+      createAudioContext: () => null,
+      attachHiddenAudioElement: (_stream, muted) => {
+        hiddenCalls.push({ muted });
+        return () => {
+          // Cleanup dummy untuk unit test elemen audio fallback
+        };
+      },
+    });
+    const peer: VoiceParticipantView = {
+      characterId: "char-peer",
+      joined: true,
+      publishing: true,
+      mutedByHost: false,
+      canSpeak: true,
+      trackId: "voice-ROOM-char-peer",
+    };
+
+    h.client.join();
+    h.client.handleServerMessage({
+      type: "VOICE_JOINED",
+      iceServers: [],
+      canSpeak: true,
+      speakBlockedReason: null,
+      speakBlockedMessage: null,
+      participants: [peer],
+    });
+    h.client.handleServerMessage({
+      type: "VOICE_SDP_OFFER",
+      sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n",
+      requiresImmediateRenegotiation: false,
+      pulledTracks: [
+        {
+          characterId: "char-peer",
+          mid: "1",
+          trackId: "voice-ROOM-char-peer",
+        },
+      ],
+    });
+    await flushMicrotasks(8);
+    h.createdPcs[0]?.emitRemoteTrack("1", new FakeTrack("remote-fallback"));
+
+    expect(hiddenCalls).toEqual([{ muted: false }]);
     h.client.destroy();
   });
 });

@@ -28,16 +28,8 @@ import {
   renegotiateSfuSession,
   resolveVoiceSfuConfig,
   type SfuRequestOptions,
-  type SfuResult,
   type VoiceSfuConfig,
 } from "./voice-sfu";
-
-function formatSafeUpstreamDetail(
-  res: Extract<SfuResult<unknown>, { ok: false }>,
-): string {
-  const codePart = res.upstreamErrorCode ? ` · ${res.upstreamErrorCode}` : "";
-  return ` (HTTP ${res.status}${codePart})`;
-}
 
 export const MAX_VOICE_SDP_PAYLOAD_BYTES = 32_768;
 export const MAX_VOICE_SDP_STRING_LENGTH = 24_000;
@@ -900,7 +892,7 @@ export class RoomVoiceController {
         callbacks.sendToSocket(ws, {
           type: "VOICE_ERROR",
           code: "publish_failed",
-          message: `Gagal mengaktifkan aliran mikrofon di server voice.${!res.ok ? formatSafeUpstreamDetail(res) : ""}`,
+          message: "Gagal mengaktifkan aliran mikrofon di server voice.",
         });
         return;
       }
@@ -915,7 +907,7 @@ export class RoomVoiceController {
         callbacks.sendToSocket(ws, {
           type: "VOICE_ERROR",
           code: "publish_failed",
-          message: `Server voice menolak aliran mikrofon (${returnedTrack.errorCode}).`,
+          message: "Server voice menolak aliran mikrofon.",
         });
         return;
       }
@@ -1039,15 +1031,30 @@ export class RoomVoiceController {
       }
 
       if (!res.ok || !res.data.sessionDescription?.sdp) {
+        const trackNotReady =
+          res.ok &&
+          res.data.tracks.some((t) => t.errorCode === "not_found_track_error");
         console.error("[voice] pull_failed", {
           roomCode: ctx.roomCode,
           status: res.ok ? 200 : res.status,
-          code: res.ok ? "missing_sdp" : res.code,
+          code: res.ok
+            ? trackNotReady
+              ? "not_found_track_error"
+              : "missing_sdp"
+            : res.code,
           upstreamErrorCode: res.ok ? undefined : res.upstreamErrorCode,
           upstreamErrorDescription: res.ok
             ? undefined
             : res.upstreamErrorDescription,
         });
+        if ((!res.ok && res.status === 425) || trackNotReady) {
+          callbacks.sendToSocket(ws, {
+            type: "VOICE_ERROR",
+            code: "pull_not_ready",
+            message: "Menunggu aliran suara peserta siap...",
+          });
+          return;
+        }
         if (!res.ok && (res.status === 404 || res.status === 410)) {
           callbacks.sendToSocket(ws, {
             type: "VOICE_ERROR",
@@ -1059,7 +1066,7 @@ export class RoomVoiceController {
         callbacks.sendToSocket(ws, {
           type: "VOICE_ERROR",
           code: "pull_failed",
-          message: `Gagal memuat suara peserta lain.${!res.ok ? formatSafeUpstreamDetail(res) : ""}`,
+          message: "Gagal memuat suara peserta lain.",
         });
         return;
       }
@@ -1069,9 +1076,17 @@ export class RoomVoiceController {
         mid: string;
         trackId: string;
       }> = [];
+      let hasRetryableTrackError = false;
       for (let i = 0; i < res.data.tracks.length; i += 1) {
         const trackItem = res.data.tracks[i];
-        if (!trackItem || trackItem.errorCode || !trackItem.mid) continue;
+        if (!trackItem) continue;
+        if (trackItem.errorCode) {
+          if (trackItem.errorCode === "not_found_track_error") {
+            hasRetryableTrackError = true;
+          }
+          continue;
+        }
+        if (!trackItem.mid) continue;
         const matched =
           (trackItem.trackName
             ? eligible.find((e) => e.trackName === trackItem.trackName)
@@ -1088,6 +1103,22 @@ export class RoomVoiceController {
           mid: trackItem.mid,
           trackId: matched.trackName,
         });
+      }
+
+      if (pulledTracks.length === 0) {
+        console.error("[voice] pull_tracks_empty", {
+          roomCode: ctx.roomCode,
+          requestedCount: eligible.length,
+          hasRetryableTrackError,
+        });
+        callbacks.sendToSocket(ws, {
+          type: "VOICE_ERROR",
+          code: hasRetryableTrackError ? "pull_not_ready" : "pull_failed",
+          message: hasRetryableTrackError
+            ? "Menunggu aliran suara peserta siap..."
+            : "Gagal memuat suara peserta lain.",
+        });
+        return;
       }
 
       currentSub.lastVoiceActivityAt = this.now();
