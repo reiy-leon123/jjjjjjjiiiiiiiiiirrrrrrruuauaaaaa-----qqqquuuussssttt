@@ -492,6 +492,8 @@ export class VoiceClient {
   private pendingPublishAnswer = false;
   private micAcquireToken = 0;
   private shouldRetryPublishAfterAnswer = false;
+  private publishNotReadyRetries = 0;
+  private publishRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly midToRemote = new Map<
     string,
@@ -709,6 +711,10 @@ export class VoiceClient {
     if (this.listeningDuckTimer !== null) {
       clearTimeout(this.listeningDuckTimer);
       this.listeningDuckTimer = null;
+    }
+    if (this.publishRetryTimer !== null) {
+      clearTimeout(this.publishRetryTimer);
+      this.publishRetryTimer = null;
     }
   }
 
@@ -1003,6 +1009,7 @@ export class VoiceClient {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.publishNotReadyRetries = 0;
     this.sessionEpoch += 1;
 
     const pc = this.createPeerConnectionFn({
@@ -1183,6 +1190,32 @@ export class VoiceClient {
     this.enqueueSdp(async () => {
       if (this.pc !== pc || !this.localTrack || !this.localStream) return;
 
+      if (
+        this.midToRemote.size > 0 &&
+        (pc.iceConnectionState === "new" ||
+          pc.iceConnectionState === "checking") &&
+        typeof pc.addEventListener === "function"
+      ) {
+        await new Promise<void>((resolve) => {
+          const timeout = setTimeout(() => {
+            pc.removeEventListener("iceconnectionstatechange", onStateChange);
+            resolve();
+          }, 1_500);
+          const onStateChange = () => {
+            if (
+              pc.iceConnectionState === "connected" ||
+              pc.iceConnectionState === "completed"
+            ) {
+              clearTimeout(timeout);
+              pc.removeEventListener("iceconnectionstatechange", onStateChange);
+              resolve();
+            }
+          };
+          pc.addEventListener("iceconnectionstatechange", onStateChange);
+        });
+        if (this.pc !== pc || !this.localTrack || !this.localStream) return;
+      }
+
       let transceiver = this.localTransceiver;
       if (!transceiver || transceiver.sender.track !== track) {
         transceiver = pc.addTransceiver(track, {
@@ -1206,11 +1239,12 @@ export class VoiceClient {
         sdp: mungedSdp,
       });
 
+      const finalSdp = pc.localDescription?.sdp || mungedSdp;
       const mid = transceiver.mid ?? "0";
       this.pendingPublishAnswer = true;
       this.send({
         type: "VOICE_PUBLISH_OFFER",
-        sdp: mungedSdp,
+        sdp: finalSdp,
         mid,
       });
     });
@@ -1253,6 +1287,7 @@ export class VoiceClient {
         sdp: msg.sdp,
       });
       this.pendingPublishAnswer = false;
+      this.publishNotReadyRetries = 0;
       this.updateSnapshot({ publishing: true });
     });
   }
@@ -1444,12 +1479,29 @@ export class VoiceClient {
   private stopLocalPublishing(sendUnpublish: boolean): void {
     this.micAcquireToken += 1;
     this.publishInFlight = false;
+    if (this.publishRetryTimer !== null) {
+      clearTimeout(this.publishRetryTimer);
+      this.publishRetryTimer = null;
+    }
     const wasPublishing =
       this.snapshot.publishing ||
       this.pendingPublishAnswer ||
       this.localTrack !== null;
     this.pendingPublishAnswer = false;
     this.shouldRetryPublishAfterAnswer = false;
+
+    if (this.localTransceiver) {
+      try {
+        this.localTransceiver.direction = "inactive";
+        if (typeof this.localTransceiver.sender?.replaceTrack === "function") {
+          void this.localTransceiver.sender.replaceTrack(null).catch(() => {
+            // Abaikan kegagalan replaceTrack saat sender sudah ditutup browser
+          });
+        }
+      } catch {
+        // Transceiver lokal mungkin sudah dihentikan oleh browser saat mute
+      }
+    }
 
     this.disposeLocalAnalyser();
     if (this.localStream) {
@@ -1518,9 +1570,68 @@ export class VoiceClient {
     });
   }
 
+  private rollbackLocalOfferIfNeeded(): void {
+    const pc = this.pc;
+    if (!pc) return;
+    this.enqueueSdp(async () => {
+      if (this.pc !== pc || pc.signalingState !== "have-local-offer") return;
+      try {
+        await pc.setLocalDescription({ type: "rollback" });
+      } catch {
+        // Rollback SDP mungkin gagal bila PeerConnection sudah berpindah state
+      }
+    });
+  }
+
   private handleVoiceError(
     msg: Extract<VoiceServerMessage, { type: "VOICE_ERROR" }>,
   ): void {
+    if (msg.code === "session_expired") {
+      this.scheduleIsolatedReconnect();
+      return;
+    }
+
+    if (msg.code === "session_not_ready") {
+      this.pendingPublishAnswer = false;
+      this.rollbackLocalOfferIfNeeded();
+      if (
+        (!this.snapshot.muted || this.snapshot.pttActive) &&
+        this.localTrack &&
+        this.publishNotReadyRetries < 3
+      ) {
+        this.publishNotReadyRetries += 1;
+        this.updateSnapshot({
+          notice: "Menunggu koneksi voice siap...",
+          error: null,
+          errorCode: null,
+        });
+        if (this.publishRetryTimer !== null) {
+          clearTimeout(this.publishRetryTimer);
+        }
+        this.publishRetryTimer = setTimeout(() => {
+          this.publishRetryTimer = null;
+          if (
+            !this.destroyed &&
+            this.pc &&
+            this.localTrack &&
+            (!this.snapshot.muted || this.snapshot.pttActive)
+          ) {
+            this.enqueueLocalPublishOffer();
+          }
+        }, 800);
+        return;
+      }
+      this.clearPttReleaseTimer();
+      this.stopLocalPublishing(false);
+      this.updateSnapshot({
+        muted: true,
+        pttActive: false,
+        error: msg.message,
+        errorCode: msg.code,
+      });
+      return;
+    }
+
     if (
       msg.code === "publish_failed" ||
       msg.code === "invalid_sdp" ||
@@ -1530,6 +1641,7 @@ export class VoiceClient {
       msg.code === "public_coop_gate"
     ) {
       this.clearPttReleaseTimer();
+      this.rollbackLocalOfferIfNeeded();
       this.stopLocalPublishing(false);
       this.updateSnapshot({
         muted: true,
@@ -1562,6 +1674,18 @@ export class VoiceClient {
       if (this.iceDisconnectedTimer !== null) {
         clearTimeout(this.iceDisconnectedTimer);
         this.iceDisconnectedTimer = null;
+      }
+      if (this.publishRetryTimer !== null) {
+        clearTimeout(this.publishRetryTimer);
+        this.publishRetryTimer = null;
+        if (
+          !this.destroyed &&
+          this.pc &&
+          this.localTrack &&
+          (!this.snapshot.muted || this.snapshot.pttActive)
+        ) {
+          this.enqueueLocalPublishOffer();
+        }
       }
       if (this.snapshot.reconnectAttempt > 0) {
         this.updateSnapshot({ reconnectAttempt: 0, status: "connected" });

@@ -69,6 +69,8 @@ export interface StoredVoiceSession {
   publishedMid: string | null;
   publishedTrackName: string | null;
   subscribedTracks: StoredVoiceRemoteSubscription[];
+  negotiated?: boolean;
+  publishSeq?: number;
 }
 
 export interface VoiceRoomPersistedState {

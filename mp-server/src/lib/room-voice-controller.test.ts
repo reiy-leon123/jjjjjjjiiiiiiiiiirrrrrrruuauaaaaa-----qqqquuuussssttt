@@ -778,4 +778,138 @@ describe("RoomVoiceController", () => {
       code: "rate_limited",
     });
   });
+
+  it("memulihkan sesi SFU unnegotiated yang kedaluwarsa (404/410) dan menaikkan generasi trackName", async () => {
+    const seenTrackNames: string[] = [];
+    let tracksAttempt = 0;
+    let createCalls = 0;
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/sessions/new")) {
+        createCalls += 1;
+        return Response.json({ sessionId: `fresh-sess-${createCalls}` });
+      }
+      if (url.endsWith("/tracks/new")) {
+        tracksAttempt += 1;
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          tracks?: Array<{ trackName?: string }>;
+        };
+        const name = body.tracks?.[0]?.trackName ?? "";
+        seenTrackNames.push(name);
+        if (tracksAttempt === 1) {
+          return Response.json(
+            {
+              errorCode: "session_not_found",
+              errorDescription: "Session expired",
+            },
+            { status: 410 },
+          );
+        }
+        return Response.json({
+          requiresImmediateRenegotiation: false,
+          sessionDescription: { type: "answer", sdp: "v=0-answer" },
+          tracks: [{ location: "local", mid: "0", trackName: name }],
+        });
+      }
+      if (url.endsWith("/tracks/close")) {
+        return Response.json({ requiresImmediateRenegotiation: false });
+      }
+      return Response.json({});
+    };
+
+    const controller = new RoomVoiceController(CONFIGURED_ENV, "CoopRaidRoom", {
+      sfuOptions: { fetchImpl: mockFetch },
+      matchmakerFetch: createFakeMatchmaker([]),
+      fetchPolicies: async () => ({}),
+      now: () => 20_000,
+    });
+    const ctx = createBaseContext();
+    ctx.voice.sessions.p1 = {
+      characterId: "p1",
+      sfuSessionId: "stale-sess",
+      joinedAt: 10_000,
+      lastVoiceActivityAt: 10_000,
+      lastUsageReportedAt: 10_000,
+      publishedMid: null,
+      publishedTrackName: null,
+      subscribedTracks: [],
+      negotiated: false,
+      publishSeq: 0,
+    };
+
+    const { callbacks, events } = createMockCallbacks();
+    await controller.handleClientMessage(ctx, callbacks, dummyWs, "p1", {
+      type: "VOICE_PUBLISH_OFFER",
+      sdp: "v=0-offer-1",
+      mid: "0",
+    });
+
+    expect(createCalls).toBe(1);
+    expect(ctx.voice.sessions.p1?.sfuSessionId).toBe("fresh-sess-1");
+    expect(ctx.voice.sessions.p1?.negotiated).toBe(true);
+    expect(ctx.voice.sessions.p1?.publishSeq).toBe(1);
+    expect(events.socketMessages[0]?.msg).toMatchObject({
+      type: "VOICE_SDP_ANSWER",
+      trackId: "voice-ROOM01-p1",
+    });
+
+    await controller.handleClientMessage(ctx, callbacks, dummyWs, "p1", {
+      type: "VOICE_UNPUBLISH",
+    });
+    await controller.handleClientMessage(ctx, callbacks, dummyWs, "p1", {
+      type: "VOICE_PUBLISH_OFFER",
+      sdp: "v=0-offer-2",
+      mid: "1",
+    });
+    expect(seenTrackNames.at(-1)).toBe("voice-ROOM01-p1-2");
+    expect(ctx.voice.sessions.p1?.publishSeq).toBe(2);
+  });
+
+  it("mengembalikan VOICE_ERROR session_not_ready saat SFU membalas HTTP 425", async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/tracks/new")) {
+        return Response.json(
+          {
+            errorCode: "session_error",
+            errorDescription: "Session is not ready yet",
+          },
+          { status: 425 },
+        );
+      }
+      return Response.json({});
+    };
+
+    const controller = new RoomVoiceController(CONFIGURED_ENV, "CoopRaidRoom", {
+      sfuOptions: { fetchImpl: mockFetch },
+      matchmakerFetch: createFakeMatchmaker([]),
+      fetchPolicies: async () => ({}),
+      now: () => 25_000,
+    });
+    const ctx = createBaseContext();
+    ctx.voice.sessions.p1 = {
+      characterId: "p1",
+      sfuSessionId: "s-425",
+      joinedAt: 20_000,
+      lastVoiceActivityAt: 20_000,
+      lastUsageReportedAt: 20_000,
+      publishedMid: null,
+      publishedTrackName: null,
+      subscribedTracks: [],
+      negotiated: true,
+      publishSeq: 1,
+    };
+
+    const { callbacks, events } = createMockCallbacks();
+    await controller.handleClientMessage(ctx, callbacks, dummyWs, "p1", {
+      type: "VOICE_PUBLISH_OFFER",
+      sdp: "v=0-offer",
+      mid: "0",
+    });
+
+    expect(events.socketMessages[0]?.msg).toMatchObject({
+      type: "VOICE_ERROR",
+      code: "session_not_ready",
+    });
+  });
 });

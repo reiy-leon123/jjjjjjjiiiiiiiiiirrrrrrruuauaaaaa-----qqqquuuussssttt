@@ -178,10 +178,12 @@ class FakeRTCPeerConnection {
   public rollbacks = 0;
   public readonly transceivers: Array<{
     mid: string | null;
+    direction?: RTCRtpTransceiverDirection;
     sender: {
       track: MediaStreamTrack | null;
       getParameters: () => RTCRtpSendParameters;
       setParameters: (params: RTCRtpSendParameters) => Promise<void>;
+      replaceTrack?: (track: MediaStreamTrack | null) => Promise<void>;
     };
     receiver: { track: MediaStreamTrack | null };
   }> = [];
@@ -192,16 +194,25 @@ class FakeRTCPeerConnection {
   constructor(public readonly config: RTCConfiguration) {}
 
   addTransceiver(track: MediaStreamTrack) {
-    const sender = {
+    const sender: {
+      track: MediaStreamTrack | null;
+      getParameters: () => RTCRtpSendParameters;
+      setParameters: (params: RTCRtpSendParameters) => Promise<void>;
+      replaceTrack: (next: MediaStreamTrack | null) => Promise<void>;
+    } = {
       track,
       getParameters: () =>
         ({ encodings: [{}] }) as unknown as RTCRtpSendParameters,
       setParameters: async (params: RTCRtpSendParameters) => {
         this.lastSenderMaxBitrate = params.encodings?.[0]?.maxBitrate ?? null;
       },
+      replaceTrack: async (next: MediaStreamTrack | null) => {
+        sender.track = next;
+      },
     };
     const transceiver = {
       mid: "0",
+      direction: "sendonly" as RTCRtpTransceiverDirection,
       sender,
       receiver: { track: null },
     };
@@ -733,6 +744,94 @@ describe("VoiceClient controller", () => {
     h.client.leave();
     expect(h.client.getSnapshot().status).toBe("idle");
     expect(h.sent.at(-1)).toEqual({ type: "VOICE_LEAVE" });
+    h.client.destroy();
+  });
+
+  test("publish_failed melakukan rollback have-local-offer dan menonaktifkan transceiver saat mute", async () => {
+    const h = createHarness();
+    h.client.join();
+    h.client.handleServerMessage({
+      type: "VOICE_JOINED",
+      iceServers: [],
+      canSpeak: true,
+      speakBlockedReason: null,
+      speakBlockedMessage: null,
+      participants: [],
+    });
+
+    h.client.setMuted(false);
+    await flushMicrotasks(10);
+    const pc = h.createdPcs[0];
+    expect(pc?.signalingState).toBe("have-local-offer");
+
+    h.client.handleServerMessage({
+      type: "VOICE_ERROR",
+      code: "publish_failed",
+      message: "Gagal mengaktifkan aliran mikrofon di server voice.",
+    });
+    await flushMicrotasks(10);
+
+    expect(pc?.rollbacks).toBe(1);
+    expect(pc?.transceivers[0]?.direction).toBe("inactive");
+    expect(h.client.getSnapshot().muted).toBe(true);
+    h.client.destroy();
+  });
+
+  test("session_not_ready melakukan rollback lalu auto-retry VOICE_PUBLISH_OFFER saat ICE connected", async () => {
+    const h = createHarness();
+    h.client.join();
+    h.client.handleServerMessage({
+      type: "VOICE_JOINED",
+      iceServers: [],
+      canSpeak: true,
+      speakBlockedReason: null,
+      speakBlockedMessage: null,
+      participants: [],
+    });
+
+    h.client.setMuted(false);
+    await flushMicrotasks(10);
+    const pc = h.createdPcs[0];
+    expect(h.sent.filter((m) => m.type === "VOICE_PUBLISH_OFFER")).toHaveLength(
+      1,
+    );
+
+    h.client.handleServerMessage({
+      type: "VOICE_ERROR",
+      code: "session_not_ready",
+      message: "Koneksi voice masih menyambung.",
+    });
+    await flushMicrotasks(6);
+    expect(pc?.rollbacks).toBe(1);
+
+    pc?.emitIceState("connected");
+    await flushMicrotasks(10);
+    expect(h.sent.filter((m) => m.type === "VOICE_PUBLISH_OFFER")).toHaveLength(
+      2,
+    );
+    h.client.destroy();
+  });
+
+  test("session_expired memicu reconnect terisolasi", () => {
+    const h = createHarness();
+    h.client.join();
+    h.client.handleServerMessage({
+      type: "VOICE_JOINED",
+      iceServers: [],
+      canSpeak: true,
+      speakBlockedReason: null,
+      speakBlockedMessage: null,
+      participants: [],
+    });
+
+    h.client.handleServerMessage({
+      type: "VOICE_ERROR",
+      code: "session_expired",
+      message: "Sesi voice kedaluwarsa.",
+    });
+
+    expect(h.client.getSnapshot().status).toBe("reconnecting");
+    expect(h.client.getSnapshot().reconnectAttempt).toBe(1);
     h.client.destroy();
   });
 });

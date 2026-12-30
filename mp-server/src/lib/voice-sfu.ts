@@ -67,6 +67,8 @@ export type SfuResult<T> =
       status: number;
       code: "TIMEOUT" | "NETWORK" | "UPSTREAM_ERROR" | "INVALID_RESPONSE";
       message: string;
+      upstreamErrorCode?: string;
+      upstreamErrorDescription?: string;
     };
 
 export interface KeyedSerialQueue {
@@ -114,7 +116,11 @@ export function isVoiceConfigured(
 export function buildVoiceTrackName(
   roomCode: string,
   characterId: string,
+  generation?: number,
 ): string {
+  if (generation !== undefined && generation > 1) {
+    return `voice-${roomCode}-${characterId}-${Math.floor(generation)}`;
+  }
   return `voice-${roomCode}-${characterId}`;
 }
 
@@ -224,11 +230,38 @@ async function requestSfuJson(
   try {
     const res = await fetchFn(url, init);
     if (!res.ok) {
+      const errText = await res.text().catch(() => {
+        // Kegagalan membaca body error upstream tetap ditangani lewat status HTTP
+        return "";
+      });
+      let upstreamErrorCode: string | undefined;
+      let upstreamErrorDescription: string | undefined;
+      if (errText.trim().length > 0) {
+        try {
+          const parsedErr = JSON.parse(errText) as Record<string, unknown>;
+          if (
+            typeof parsedErr.errorCode === "string" &&
+            /^[a-zA-Z0-9_.-]{1,64}$/.test(parsedErr.errorCode)
+          ) {
+            upstreamErrorCode = parsedErr.errorCode;
+          }
+          if (typeof parsedErr.errorDescription === "string") {
+            const cleaned = parsedErr.errorDescription.trim().slice(0, 200);
+            if (cleaned.length > 0 && !cleaned.includes(bearerToken)) {
+              upstreamErrorDescription = cleaned;
+            }
+          }
+        } catch {
+          // Body error upstream bukan JSON; abaikan isi mentah demi keamanan
+        }
+      }
       return {
         ok: false,
         status: res.status,
         code: "UPSTREAM_ERROR",
         message: `Layanan Cloudflare Realtime menolak permintaan (HTTP ${res.status}).`,
+        upstreamErrorCode,
+        upstreamErrorDescription,
       };
     }
 

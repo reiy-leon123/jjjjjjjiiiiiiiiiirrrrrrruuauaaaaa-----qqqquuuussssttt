@@ -28,8 +28,16 @@ import {
   renegotiateSfuSession,
   resolveVoiceSfuConfig,
   type SfuRequestOptions,
+  type SfuResult,
   type VoiceSfuConfig,
 } from "./voice-sfu";
+
+function formatSafeUpstreamDetail(
+  res: Extract<SfuResult<unknown>, { ok: false }>,
+): string {
+  const codePart = res.upstreamErrorCode ? ` · ${res.upstreamErrorCode}` : "";
+  return ` (HTTP ${res.status}${codePart})`;
+}
 
 export const MAX_VOICE_SDP_PAYLOAD_BYTES = 32_768;
 export const MAX_VOICE_SDP_STRING_LENGTH = 24_000;
@@ -394,11 +402,13 @@ export class RoomVoiceController {
         characterId,
         nowMs,
       );
-      await this.queue.enqueue(publisherSessionId, async () => {
-        await this.closeTracksBestEffort(config, publisherSessionId, [
-          publishedMid,
-        ]);
-      });
+      if (session.negotiated !== false) {
+        await this.queue.enqueue(publisherSessionId, async () => {
+          await this.closeTracksBestEffort(config, publisherSessionId, [
+            publishedMid,
+          ]);
+        });
+      }
     } else {
       for (const other of Object.values(ctx.voice.sessions)) {
         if (other.characterId === characterId) continue;
@@ -674,6 +684,8 @@ export class RoomVoiceController {
       publishedMid: null,
       publishedTrackName: null,
       subscribedTracks: [],
+      negotiated: false,
+      publishSeq: 0,
     };
     ctx.voice.capReached = Boolean(claimJson.capReached);
     ctx.voice.capCheckedAt = nowMs;
@@ -699,6 +711,41 @@ export class RoomVoiceController {
       participants: this.buildParticipantViews(ctx),
     });
     callbacks.broadcast(this.buildStateUpdateMsg(ctx));
+  }
+
+  private async refreshUnnegotiatedSession(
+    ctx: VoiceRoomContext,
+    config: VoiceSfuConfig,
+    session: StoredVoiceSession,
+  ): Promise<string | null> {
+    const fresh = await createSfuSession(config, this.sfuOptions);
+    if (!fresh.ok) {
+      return null;
+    }
+
+    const freshId = fresh.data.sessionId;
+    session.sfuSessionId = freshId;
+    session.negotiated = false;
+    session.publishedMid = null;
+    session.publishedTrackName = null;
+    session.subscribedTracks = [];
+
+    try {
+      await this.matchmakerFetchFn("/voice-claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characterId: session.characterId,
+          roomType: toMatchmakerRoomType(ctx.roomType),
+          roomCode: ctx.roomCode,
+          sfuSessionId: freshId,
+        }),
+      });
+    } catch {
+      // Kegagalan sinkronisasi sfuSessionId baru ke Matchmaker tidak membatalkan pemulihan
+    }
+
+    return freshId;
   }
 
   private async handlePublishOffer(
@@ -782,10 +829,16 @@ export class RoomVoiceController {
         ]);
       }
 
-      const trackName = buildVoiceTrackName(ctx.roomCode, player.characterId);
-      const res = await addSfuTracks(
+      const nextSeq = (currentSession.publishSeq ?? 0) + 1;
+      const trackName = buildVoiceTrackName(
+        ctx.roomCode,
+        player.characterId,
+        nextSeq,
+      );
+      let activeSessionId = currentSession.sfuSessionId;
+      let res = await addSfuTracks(
         config,
-        sessionId,
+        activeSessionId,
         {
           sessionDescription: { type: "offer", sdp },
           tracks: [{ location: "local", mid, trackName }],
@@ -793,25 +846,82 @@ export class RoomVoiceController {
         this.sfuOptions,
       );
 
+      if (
+        !res.ok &&
+        (res.status === 404 || res.status === 410) &&
+        !currentSession.negotiated
+      ) {
+        const freshId = await this.refreshUnnegotiatedSession(
+          ctx,
+          config,
+          currentSession,
+        );
+        if (freshId) {
+          activeSessionId = freshId;
+          res = await addSfuTracks(
+            config,
+            activeSessionId,
+            {
+              sessionDescription: { type: "offer", sdp },
+              tracks: [{ location: "local", mid, trackName }],
+            },
+            this.sfuOptions,
+          );
+        }
+      }
+
       if (!res.ok || !res.data.sessionDescription?.sdp) {
+        console.error("[voice] publish_failed", {
+          roomCode: ctx.roomCode,
+          status: res.ok ? 200 : res.status,
+          code: res.ok ? "missing_sdp" : res.code,
+          upstreamErrorCode: res.ok ? undefined : res.upstreamErrorCode,
+          upstreamErrorDescription: res.ok
+            ? undefined
+            : res.upstreamErrorDescription,
+        });
+        if (!res.ok && res.status === 425) {
+          callbacks.sendToSocket(ws, {
+            type: "VOICE_ERROR",
+            code: "session_not_ready",
+            message:
+              "Koneksi voice masih menyambung. Tunggu sebentar lalu coba lagi.",
+          });
+          return;
+        }
+        if (!res.ok && (res.status === 404 || res.status === 410)) {
+          callbacks.sendToSocket(ws, {
+            type: "VOICE_ERROR",
+            code: "session_expired",
+            message: "Sesi voice kedaluwarsa. Menyambung ulang otomatis...",
+          });
+          return;
+        }
         callbacks.sendToSocket(ws, {
           type: "VOICE_ERROR",
           code: "publish_failed",
-          message: "Gagal mengaktifkan aliran mikrofon di server voice.",
+          message: `Gagal mengaktifkan aliran mikrofon di server voice.${!res.ok ? formatSafeUpstreamDetail(res) : ""}`,
         });
         return;
       }
 
       const returnedTrack = res.data.tracks[0];
       if (returnedTrack?.errorCode) {
+        console.error("[voice] publish_track_rejected", {
+          roomCode: ctx.roomCode,
+          errorCode: returnedTrack.errorCode,
+          errorDescription: returnedTrack.errorDescription,
+        });
         callbacks.sendToSocket(ws, {
           type: "VOICE_ERROR",
           code: "publish_failed",
-          message: "Server voice menolak aliran mikrofon.",
+          message: `Server voice menolak aliran mikrofon (${returnedTrack.errorCode}).`,
         });
         return;
       }
 
+      currentSession.negotiated = true;
+      currentSession.publishSeq = nextSeq;
       currentSession.publishedMid = returnedTrack?.mid ?? mid;
       currentSession.publishedTrackName = trackName;
       currentSession.lastVoiceActivityAt = this.now();
@@ -887,9 +997,10 @@ export class RoomVoiceController {
 
       await this.flushSessionUsage(ctx, currentSub, nowMs);
 
-      const res = await addSfuTracks(
+      let activeSubSessionId = sessionId;
+      let res = await addSfuTracks(
         config,
-        sessionId,
+        activeSubSessionId,
         {
           tracks: eligible.map((t) => ({
             location: "remote",
@@ -900,11 +1011,55 @@ export class RoomVoiceController {
         this.sfuOptions,
       );
 
+      if (
+        !res.ok &&
+        (res.status === 404 || res.status === 410) &&
+        !currentSub.negotiated
+      ) {
+        const freshId = await this.refreshUnnegotiatedSession(
+          ctx,
+          config,
+          currentSub,
+        );
+        if (freshId) {
+          activeSubSessionId = freshId;
+          res = await addSfuTracks(
+            config,
+            activeSubSessionId,
+            {
+              tracks: eligible.map((t) => ({
+                location: "remote",
+                sessionId: t.sfuSessionId,
+                trackName: t.trackName,
+              })),
+            },
+            this.sfuOptions,
+          );
+        }
+      }
+
       if (!res.ok || !res.data.sessionDescription?.sdp) {
+        console.error("[voice] pull_failed", {
+          roomCode: ctx.roomCode,
+          status: res.ok ? 200 : res.status,
+          code: res.ok ? "missing_sdp" : res.code,
+          upstreamErrorCode: res.ok ? undefined : res.upstreamErrorCode,
+          upstreamErrorDescription: res.ok
+            ? undefined
+            : res.upstreamErrorDescription,
+        });
+        if (!res.ok && (res.status === 404 || res.status === 410)) {
+          callbacks.sendToSocket(ws, {
+            type: "VOICE_ERROR",
+            code: "session_expired",
+            message: "Sesi voice kedaluwarsa. Menyambung ulang otomatis...",
+          });
+          return;
+        }
         callbacks.sendToSocket(ws, {
           type: "VOICE_ERROR",
           code: "pull_failed",
-          message: "Gagal memuat suara peserta lain.",
+          message: `Gagal memuat suara peserta lain.${!res.ok ? formatSafeUpstreamDetail(res) : ""}`,
         });
         return;
       }
@@ -983,6 +1138,14 @@ export class RoomVoiceController {
         this.sfuOptions,
       );
       if (!res.ok) {
+        if (res.status === 404 || res.status === 410) {
+          callbacks.sendToSocket(ws, {
+            type: "VOICE_ERROR",
+            code: "session_expired",
+            message: "Sesi voice kedaluwarsa. Menyambung ulang otomatis...",
+          });
+          return;
+        }
         callbacks.sendToSocket(ws, {
           type: "VOICE_ERROR",
           code: "renegotiate_failed",
@@ -991,6 +1154,7 @@ export class RoomVoiceController {
         return;
       }
 
+      current.negotiated = true;
       current.lastVoiceActivityAt = nowMs;
       await callbacks.saveState();
     });

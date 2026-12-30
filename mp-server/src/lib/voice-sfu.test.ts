@@ -46,6 +46,12 @@ describe("voice-sfu", () => {
       }),
     ).toBe(true);
     expect(buildVoiceTrackName("ABC123", "char-9")).toBe("voice-ABC123-char-9");
+    expect(buildVoiceTrackName("ABC123", "char-9", 1)).toBe(
+      "voice-ABC123-char-9",
+    );
+    expect(buildVoiceTrackName("ABC123", "char-9", 2)).toBe(
+      "voice-ABC123-char-9-2",
+    );
   });
 
   test("generateIceServers menormalisasi objek tunggal maupun array", async () => {
@@ -188,6 +194,27 @@ describe("voice-sfu", () => {
     if (!timeoutRes.ok) {
       expect(timeoutRes.code).toBe("TIMEOUT");
       expect(timeoutRes.message).not.toContain(TEST_CONFIG.apiToken);
+    }
+
+    const notReadyFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          errorCode: "session_error",
+          errorDescription: `Session is not ready yet (${TEST_CONFIG.apiToken})`,
+        }),
+        { status: 425, headers: { "Content-Type": "application/json" } },
+      );
+    const notReadyRes = await addSfuTracks(
+      TEST_CONFIG,
+      "sess-1",
+      { tracks: [{ location: "local", mid: "0", trackName: "t1" }] },
+      { fetchImpl: notReadyFetch },
+    );
+    expect(notReadyRes.ok).toBe(false);
+    if (!notReadyRes.ok) {
+      expect(notReadyRes.status).toBe(425);
+      expect(notReadyRes.upstreamErrorCode).toBe("session_error");
+      expect(notReadyRes.upstreamErrorDescription).toBeUndefined();
     }
   });
 
