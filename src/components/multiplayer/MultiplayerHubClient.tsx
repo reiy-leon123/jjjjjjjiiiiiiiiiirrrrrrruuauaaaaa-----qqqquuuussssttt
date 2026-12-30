@@ -546,7 +546,7 @@ export function MultiplayerHubClient({
             {/* Ranked Arena 1v1 */}
             <section className="space-y-4 rounded-3xl border border-rose-500/40 bg-night-900/95 p-6">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/15">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-500/35 bg-rose-500/15">
                   <Swords className="h-5 w-5 text-rose-300" />
                 </div>
                 <div>
@@ -809,7 +809,7 @@ export function MultiplayerHubClient({
                 className="space-y-4 rounded-3xl border border-slate-800 bg-night-900/95 p-6"
               >
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15">
                     <Users className="h-5 w-5 text-emerald-300" />
                   </div>
                   <div>

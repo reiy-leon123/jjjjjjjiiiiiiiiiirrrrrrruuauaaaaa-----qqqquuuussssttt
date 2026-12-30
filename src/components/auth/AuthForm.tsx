@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { signIn, signUp } from "@/lib/auth-client";
+import { clearLocalManualLogout } from "@/lib/session-guard";
 
 interface AuthFormProps {
   mode: "login" | "register";
+  noticeMessage?: string | null;
 }
 
-export function AuthForm({ mode }: AuthFormProps) {
+export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
   const router = useRouter();
   const isSubmittingRef = useRef(false);
 
@@ -57,6 +59,7 @@ export function AuthForm({ mode }: AuthFormProps) {
           setErrorMessage(mapAuthErrorMessage(result.error.message, mode));
           return;
         }
+        clearLocalManualLogout();
         router.replace("/create-character");
         router.refresh();
       } else {
@@ -68,6 +71,7 @@ export function AuthForm({ mode }: AuthFormProps) {
           setErrorMessage(mapAuthErrorMessage(result.error.message, mode));
           return;
         }
+        clearLocalManualLogout();
         router.replace("/hub");
         router.refresh();
       }
@@ -98,6 +102,15 @@ export function AuthForm({ mode }: AuthFormProps) {
             : "Lanjutkan perjalanan belajarmu dari checkpoint terakhir."}
         </p>
       </div>
+
+      {noticeMessage && !errorMessage ? (
+        <div
+          role="status"
+          className="mb-5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+        >
+          {noticeMessage}
+        </div>
+      ) : null}
 
       {errorMessage ? (
         <div

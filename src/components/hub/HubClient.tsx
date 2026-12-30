@@ -41,6 +41,10 @@ import { audioEngine } from "@/lib/audio";
 import { signOut } from "@/lib/auth-client";
 import type { DojoSummary } from "@/lib/character-service";
 import type { EquippedCosmeticsSnapshot } from "@/lib/mp-cosmetics";
+import {
+  clearLocalManualLogout,
+  notifyManualLogout,
+} from "@/lib/session-guard";
 import type { EquippedBonuses } from "@/lib/shop-service";
 import { STUDY_MODE_OPTIONS } from "@/lib/study-modes";
 import { expToNextLevel } from "@/lib/validators";
@@ -133,10 +137,12 @@ export function HubClient({
     setLogoutError(null);
 
     try {
+      notifyManualLogout();
       await signOut();
       router.replace("/login");
       router.refresh();
     } catch {
+      clearLocalManualLogout();
       setLogoutError("Gagal keluar dari sesi. Silakan coba lagi.");
       isSubmittingRef.current = false;
       setIsLoggingOut(false);
@@ -258,7 +264,7 @@ export function HubClient({
       {/* Header Base Camp */}
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-crimson-500/40 bg-crimson-500/15">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-crimson-500/40 bg-crimson-500/15">
             <ScrollText className="h-5 w-5 text-gold-400" />
           </div>
           <div>
@@ -460,31 +466,30 @@ export function HubClient({
         {/* Menu Dojo, Practice Arena, Riwayat & Toko */}
         <section className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
           {/* Menu Dojo */}
-          <div className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-6">
+          <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5">
             <div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15">
-                    <BookOpen className="h-5 w-5 text-emerald-400" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-slate-50">
-                      Pembelajaran (Dojo)
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Hiragana, Katakana, Kanji &amp; trik hafal cepat
-                    </p>
-                  </div>
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15">
+                  <BookOpen className="h-5 w-5 text-emerald-400" />
                 </div>
-                <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300">
-                  {dojoSummary.masteredCount} / {dojoSummary.totalLessons}
-                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-base font-bold leading-snug text-slate-50">
+                    Pembelajaran (Dojo)
+                  </h2>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+                    Hiragana, Katakana, Kanji &amp; trik hafal cepat
+                  </p>
+                </div>
               </div>
 
               <div className="mt-4">
-                <div className="mb-1 flex items-center justify-between text-xs text-slate-400">
-                  <span>Huruf Dikuasai</span>
-                  <span>{dojoPercent}%</span>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-400">
+                    Huruf Dikuasai ({dojoPercent}%)
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                    {dojoSummary.masteredCount} / {dojoSummary.totalLessons}
+                  </span>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-night-950">
                   <div
@@ -497,25 +502,25 @@ export function HubClient({
 
             <Link
               href="/dojo"
-              className="mt-5 inline-flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+              className="mt-5 inline-flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
             >
               <span>Masuk ke Dojo Pembelajaran</span>
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 shrink-0" />
             </Link>
           </div>
 
           {/* Menu Practice Arena */}
-          <div className="flex flex-col justify-between rounded-3xl border border-sky-500/30 bg-night-900/95 p-6">
+          <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-sky-500/30 bg-night-900/95 p-5">
             <div>
-              <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-sky-500/35 bg-sky-500/15">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-sky-500/35 bg-sky-500/15">
                   <Swords className="h-5 w-5 text-sky-300" />
                 </div>
-                <div>
-                  <h2 className="text-lg font-bold text-slate-50">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-base font-bold leading-snug text-slate-50">
                     Practice Arena
                   </h2>
-                  <p className="text-xs text-slate-400">
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
                     Custom deck, 4 level Anki &amp; sparring
                   </p>
                 </div>
@@ -528,40 +533,38 @@ export function HubClient({
 
             <Link
               href="/practice"
-              className="mt-5 inline-flex items-center justify-between rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-3 text-sm font-semibold text-sky-200 transition hover:bg-sky-500/20"
+              className="mt-5 inline-flex items-center justify-between gap-2 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-3 text-sm font-semibold text-sky-200 transition hover:bg-sky-500/20"
             >
               <span>Buka Practice Arena</span>
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 shrink-0" />
             </Link>
           </div>
 
           {/* Menu Riwayat & Save/Load */}
-          <div className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-6">
+          <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5">
             <div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-gold-500/35 bg-gold-500/15">
-                    <History className="h-5 w-5 text-gold-400" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-slate-50">
-                      Riwayat &amp; Save/Load
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Slot simpan, catatan perjalanan &amp; Grimoire soal
-                    </p>
-                  </div>
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gold-500/35 bg-gold-500/15">
+                  <History className="h-5 w-5 text-gold-400" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-base font-bold leading-snug text-slate-50">
+                    Riwayat &amp; Save/Load
+                  </h2>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+                    Slot simpan, catatan perjalanan &amp; Grimoire soal
+                  </p>
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2.5">
+              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
                   <p className="text-xs text-slate-400">Slot Simpan</p>
                   <p className="mt-0.5 text-base font-bold text-slate-100">
                     {saveSlotCount} Slot
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2.5">
+                <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
                   <p className="text-xs text-slate-400">Sesi Tercatat</p>
                   <p className="mt-0.5 text-base font-bold text-slate-100">
                     {adventureLogCount} Sesi
@@ -572,40 +575,38 @@ export function HubClient({
 
             <Link
               href="/history"
-              className="mt-5 inline-flex items-center justify-between rounded-xl border border-gold-500/35 bg-gold-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-gold-500/20"
+              className="mt-5 inline-flex items-center justify-between gap-2 rounded-xl border border-gold-500/35 bg-gold-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-gold-500/20"
             >
               <span>Buka Riwayat &amp; Slot Simpan</span>
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 shrink-0" />
             </Link>
           </div>
 
           {/* Menu Toko & Equipment */}
-          <div className="flex flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-6">
+          <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5">
             <div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-500/35 bg-amber-500/15">
-                    <ShoppingBag className="h-5 w-5 text-gold-400" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-slate-50">
-                      Toko &amp; Perlengkapan
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Senjata, zirah &amp; item pakai untuk Boss Battle
-                    </p>
-                  </div>
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-500/35 bg-amber-500/15">
+                  <ShoppingBag className="h-5 w-5 text-gold-400" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-base font-bold leading-snug text-slate-50">
+                    Toko &amp; Perlengkapan
+                  </h2>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+                    Senjata, zirah &amp; item pakai untuk Boss Battle
+                  </p>
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2.5">
+              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
                   <p className="text-xs text-slate-400">Koin</p>
                   <p className="mt-0.5 text-base font-bold text-gold-400">
                     {character.coins}
                   </p>
                 </div>
-                <div className="rounded-xl border border-slate-800 bg-night-950/80 px-3.5 py-2.5">
+                <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
                   <p className="text-xs text-slate-400">Bonus Equip</p>
                   <p className="mt-0.5 text-xs font-bold text-slate-100">
                     +{bonuses.weaponBonus} ATK / +{bonuses.armorBonus} DEF
@@ -616,10 +617,10 @@ export function HubClient({
 
             <Link
               href="/shop"
-              className="mt-5 inline-flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
+              className="mt-5 inline-flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
             >
               <span>Kunjungi Toko</span>
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 shrink-0" />
             </Link>
           </div>
         </section>
@@ -697,7 +698,7 @@ export function HubClient({
         <section className="rounded-3xl border border-slate-800 bg-night-900/95 p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-crimson-500/35 bg-crimson-500/15">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-crimson-500/35 bg-crimson-500/15">
                 <Compass className="h-5 w-5 text-rose-400" />
               </div>
               <div>

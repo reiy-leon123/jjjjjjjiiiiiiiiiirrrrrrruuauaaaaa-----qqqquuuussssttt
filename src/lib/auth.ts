@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { account, db, session, user, verification } from "@/db";
 import { resolveTrustedOrigins } from "@/lib/origin-guard";
+import { revokeOtherUserSessions } from "@/lib/session-revocation";
 
 const baseURL = process.env.BETTER_AUTH_URL || "http://localhost:3000";
 const trustedOrigins = resolveTrustedOrigins(baseURL);
@@ -24,6 +25,18 @@ export const auth = betterAuth({
     minPasswordLength: 8,
   },
   trustedOrigins,
+  databaseHooks: {
+    session: {
+      create: {
+        after: async (createdSession) => {
+          await revokeOtherUserSessions(
+            createdSession.userId,
+            createdSession.id,
+          );
+        },
+      },
+    },
+  },
   plugins: [nextCookies()],
 });
 

@@ -377,7 +377,7 @@ export function DojoQuizPanel({
       <div className="mt-6 rounded-2xl border border-slate-800 bg-night-950/80 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-gold-400/40 bg-gold-500/15">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gold-400/40 bg-gold-500/15">
               <Headphones className="h-5 w-5 text-gold-400" />
             </div>
             <div>

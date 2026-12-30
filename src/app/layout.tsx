@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SessionGuard } from "@/components/auth/SessionGuard";
 import { AudioBootstrap } from "@/components/ui/AudioBootstrap";
 import { resolveAvailableAudioTracks } from "@/lib/sprite-manifest";
 import "./globals.css";
@@ -20,7 +21,7 @@ export default function RootLayout({
     <html lang="id" className="dark">
       <body className="min-h-screen bg-night-950 text-slate-100 antialiased selection:bg-crimson-500/30 selection:text-amber-200">
         <AudioBootstrap availableTracks={availableTracks} />
-        {children}
+        <SessionGuard>{children}</SessionGuard>
       </body>
     </html>
   );
