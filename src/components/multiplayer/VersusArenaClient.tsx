@@ -24,6 +24,13 @@ import {
 import { getBasicKanaAudioPaths, getLessonAudioPath } from "@/lib/dojo-audio";
 import { getMultiplayerEmoteMeta } from "@/lib/mp-cosmetics";
 import {
+  CHAT_BLOCKS_CHANGED_EVENT,
+  isVoiceServerMessage,
+  VoiceClient,
+  type VoiceClientSnapshot,
+  type VoiceParticipantView,
+} from "@/lib/voice-client";
+import {
   type MpDifficulty,
   type MpEmoteEvent,
   type MpVersusMatchSummary,
@@ -34,6 +41,7 @@ import { EmoteBar } from "./EmoteBar";
 import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
 import { VersusHUD } from "./VersusHUD";
 import { VersusMatchSummaryModal } from "./VersusMatchSummaryModal";
+import { VoiceBar } from "./VoiceBar";
 
 const MultiplayerPixiStage = dynamic(
   () =>
@@ -82,6 +90,7 @@ export function VersusArenaClient({
   const router = useRouter();
   const isSubmittingRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const voiceClientRef = useRef<VoiceClient | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const intentionalLeaveRef = useRef(false);
 
@@ -93,6 +102,9 @@ export function VersusArenaClient({
   );
   const [startingMatch, setStartingMatch] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [voiceClient, setVoiceClient] = useState<VoiceClient | null>(null);
+  const [voiceSnapshot, setVoiceSnapshot] =
+    useState<VoiceClientSnapshot | null>(null);
 
   const connectionStatus = useMultiplayerStore((s) => s.connectionStatus);
   const pingMs = useMultiplayerStore((s) => s.pingMs);
@@ -155,6 +167,35 @@ export function VersusArenaClient({
     }
   }, []);
 
+  useEffect(() => {
+    const client = new VoiceClient({
+      localCharacterId: character.id,
+      send: (msg) => sendWs(msg),
+    });
+    voiceClientRef.current = client;
+    setVoiceClient(client);
+    setVoiceSnapshot(client.getSnapshot());
+    const unsub = client.subscribe(setVoiceSnapshot);
+    const handleBlocksChanged = () => {
+      client.notifyBlockChanged();
+    };
+    window.addEventListener(CHAT_BLOCKS_CHANGED_EVENT, handleBlocksChanged);
+
+    return () => {
+      window.removeEventListener(
+        CHAT_BLOCKS_CHANGED_EVENT,
+        handleBlocksChanged,
+      );
+      unsub();
+      client.destroy();
+      if (voiceClientRef.current === client) {
+        voiceClientRef.current = null;
+      }
+      setVoiceClient(null);
+      setVoiceSnapshot(null);
+    };
+  }, [character.id, sendWs]);
+
   const connectWithFreshTicket = useCallback(async () => {
     if (!wsUrl || intentionalLeaveRef.current || isSubmittingRef.current)
       return;
@@ -202,6 +243,10 @@ export function VersusArenaClient({
         } catch {
           return;
         }
+        if (isVoiceServerMessage(msg)) {
+          voiceClientRef.current?.handleServerMessage(msg);
+          return;
+        }
         const st = useMultiplayerStore.getState();
 
         switch (msg.type) {
@@ -210,15 +255,25 @@ export function VersusArenaClient({
               st.setPingMs(Math.max(1, Date.now() - msg.ts));
             }
             return;
-          case "VERSUS_ROOM_STATE":
+          case "VERSUS_ROOM_STATE": {
             st.applyVersusRoomState(
               msg as Parameters<typeof st.applyVersusRoomState>[0],
             );
+            const isFriendly = msg.mode === "versus_friendly";
+            voiceClientRef.current?.syncRoomState({
+              voiceEnabled: isFriendly && Boolean(msg.voiceEnabled),
+              voiceCapReached: Boolean(msg.voiceCapReached),
+              participants:
+                isFriendly && Array.isArray(msg.voiceParticipants)
+                  ? (msg.voiceParticipants as VoiceParticipantView[])
+                  : [],
+            });
             if (msg.phase === "MATCH_ENDED" && msg.matchSummary) {
               setLastSummary(msg.matchSummary as MpVersusMatchSummary);
               setSummaryOpen(true);
             }
             return;
+          }
           case "COUNTDOWN":
             setLastSummary(null);
             setSummaryOpen(false);
@@ -338,6 +393,7 @@ export function VersusArenaClient({
             return;
           case "KICKED":
             intentionalLeaveRef.current = true;
+            voiceClientRef.current?.leave();
             st.setKickedNotice({
               reason:
                 typeof msg.reason === "string"
@@ -360,6 +416,7 @@ export function VersusArenaClient({
           evt.code === 4001 ||
           evt.code === 4003
         ) {
+          voiceClientRef.current?.leave();
           useMultiplayerStore.getState().setConnectionStatus("disconnected");
           if (evt.code === 4001) {
             useMultiplayerStore
@@ -453,6 +510,7 @@ export function VersusArenaClient({
 
   function handleConfirmLeave() {
     intentionalLeaveRef.current = true;
+    voiceClientRef.current?.leave();
     sendWs({ type: "LEAVE_ROOM" });
     setLeaveOpen(false);
     wsRef.current?.close(1000, "LEFT_ROOM");
@@ -583,6 +641,19 @@ export function VersusArenaClient({
 
             <div className="mt-4 space-y-2.5">
               {players.map((p) => {
+                const isSpeaking =
+                  versusMode === "versus_friendly" &&
+                  !p.dropped &&
+                  Boolean(
+                    voiceSnapshot?.speakingCharacterIds.includes(p.characterId),
+                  );
+                const isInVoice =
+                  versusMode === "versus_friendly" &&
+                  Boolean(
+                    voiceSnapshot?.participants.some(
+                      (vp) => vp.characterId === p.characterId && vp.joined,
+                    ),
+                  );
                 const latestEmote = latestEmoteByChar.get(p.characterId);
                 const emoteIcon = latestEmote
                   ? (latestEmote.iconUrl ??
@@ -598,7 +669,9 @@ export function VersusArenaClient({
                 return (
                   <div
                     key={p.characterId}
-                    className={`flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 ${
+                    className={`flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 transition ${
+                      isSpeaking ? "ring-2 ring-emerald-400/75" : ""
+                    } ${
                       p.cosmetics.frameMeta?.borderClass ?? "border-slate-800"
                     }`}
                   >
@@ -622,9 +695,22 @@ export function VersusArenaClient({
                         </div>
                       ) : null}
                       <div className="flex flex-wrap items-center gap-2">
+                        {isSpeaking ? (
+                          <span
+                            role="img"
+                            aria-label="Sedang berbicara"
+                            title="Sedang berbicara"
+                            className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400"
+                          />
+                        ) : null}
                         <span className="font-bold text-slate-100">
                           {p.name}
                         </span>
+                        {isInVoice ? (
+                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                            Voice
+                          </span>
+                        ) : null}
                         {p.cosmetics.titleLabel ? (
                           <span
                             className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
@@ -882,7 +968,18 @@ export function VersusArenaClient({
           </section>
 
           {versusMode === "versus_friendly" ? (
-            <div className="md:col-span-12">
+            <div className="space-y-2 md:col-span-12">
+              <VoiceBar
+                voiceClient={voiceClient}
+                snapshot={voiceSnapshot}
+                myCharacterId={character.id}
+                isHost={isHost}
+                maxPlayers={2}
+                members={players}
+                onHostMutePlayer={(targetCharacterId, muted) =>
+                  sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted })
+                }
+              />
               <EmoteBar
                 unlockedEmotePacks={unlockedEmotePacks}
                 onSendEmote={(emoteId) =>
@@ -910,11 +1007,29 @@ export function VersusArenaClient({
             pingMs={pingMs}
             countdownSec={countdownSec}
             activeEmotes={activeEmotes}
+            speakingCharacterIds={
+              versusMode === "versus_friendly"
+                ? (voiceSnapshot?.speakingCharacterIds ?? [])
+                : []
+            }
             onSubmitAnswer={(roundId, idx) => {
               useMultiplayerStore.getState().setSelectedIndex(idx);
               sendWs({ type: "SUBMIT_ANSWER", roundId, selectedIndex: idx });
             }}
           />
+          {versusMode === "versus_friendly" ? (
+            <VoiceBar
+              voiceClient={voiceClient}
+              snapshot={voiceSnapshot}
+              myCharacterId={character.id}
+              isHost={isHost}
+              maxPlayers={2}
+              members={players}
+              onHostMutePlayer={(targetCharacterId, muted) =>
+                sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted })
+              }
+            />
+          ) : null}
           <EmoteBar
             unlockedEmotePacks={unlockedEmotePacks}
             onSendEmote={(emoteId) => sendWs({ type: "SEND_EMOTE", emoteId })}

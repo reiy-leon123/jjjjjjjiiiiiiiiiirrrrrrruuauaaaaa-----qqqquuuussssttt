@@ -1804,3 +1804,10 @@ export class VoiceClient {
     });
   }
 }
+
+export const CHAT_BLOCKS_CHANGED_EVENT = "aruji:chat-blocks-changed";
+
+export function dispatchChatBlocksChanged(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(CHAT_BLOCKS_CHANGED_EVENT));
+}

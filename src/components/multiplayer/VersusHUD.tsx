@@ -38,6 +38,7 @@ interface VersusHUDProps {
   pingMs: number | null;
   countdownSec: number;
   activeEmotes: MpEmoteEvent[];
+  speakingCharacterIds?: readonly string[];
   onSubmitAnswer: (roundId: string, selectedIndex: number) => void;
 }
 
@@ -140,6 +141,7 @@ export function VersusHUD({
   pingMs,
   countdownSec,
   activeEmotes,
+  speakingCharacterIds = [],
   onSubmitAnswer,
 }: VersusHUDProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -223,13 +225,18 @@ export function VersusHUD({
         ? Math.max(0, Math.round((fighter.hp / fighter.maxHp) * 100))
         : 0;
     const rank = getRankByMmr(fighter.mmr);
+    const isSpeaking = speakingCharacterIds.includes(fighter.characterId);
     const latestEmote = [...activeEmotes]
       .reverse()
       .find((e) => e.characterId === fighter.characterId);
 
     return (
       <div
-        className={`rounded-xl border p-3 ${
+        className={`rounded-xl border p-3 transition ${
+          isSpeaking
+            ? "ring-2 ring-emerald-400/75 shadow-md shadow-emerald-500/20"
+            : ""
+        } ${
           fighter.overdrive
             ? "border-gold-400/80 bg-gradient-to-br from-amber-950/35 to-night-900 shadow-lg shadow-amber-900/25"
             : fighter.cosmetics.frameMeta
@@ -241,6 +248,14 @@ export function VersusHUD({
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
+            {isSpeaking ? (
+              <span
+                role="img"
+                aria-label="Sedang berbicara"
+                title="Sedang berbicara"
+                className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400"
+              />
+            ) : null}
             <span className="truncate text-sm font-bold text-slate-50">
               {fighter.name}
               {isSelf ? " (Kamu)" : ""}

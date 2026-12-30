@@ -30,6 +30,7 @@ interface CoopHUDProps {
   pingMs: number | null;
   countdownSec: number;
   activeEmotes: MpEmoteEvent[];
+  speakingCharacterIds?: readonly string[];
   onSubmitAnswer: (roundId: string, selectedIndex: number) => void;
   onUseItem: (item: "onigiri" | "time_scroll") => void;
 }
@@ -43,6 +44,7 @@ export function CoopHUD({
   pingMs,
   countdownSec,
   activeEmotes,
+  speakingCharacterIds = [],
   onSubmitAnswer,
   onUseItem,
 }: CoopHUDProps) {
@@ -115,6 +117,8 @@ export function CoopHUD({
           const hpPct =
             p.maxHp > 0 ? Math.max(0, Math.round((p.hp / p.maxHp) * 100)) : 0;
           const isMe = p.characterId === myCharacterId;
+          const isSpeaking =
+            !p.dropped && speakingCharacterIds.includes(p.characterId);
           const latestEmote = [...activeEmotes]
             .reverse()
             .find((e) => e.characterId === p.characterId);
@@ -122,7 +126,11 @@ export function CoopHUD({
           return (
             <div
               key={p.characterId}
-              className={`relative rounded-xl border p-2.5 ${
+              className={`relative rounded-xl border p-2.5 transition ${
+                isSpeaking
+                  ? "ring-2 ring-emerald-400/75 shadow-md shadow-emerald-500/20"
+                  : ""
+              } ${
                 p.dropped
                   ? "border-slate-800 bg-night-950/50 opacity-50"
                   : p.cosmetics.frameMeta
@@ -165,6 +173,14 @@ export function CoopHUD({
                 : null}
               <div className="flex items-center justify-between gap-1 text-xs">
                 <div className="flex min-w-0 items-center gap-1">
+                  {isSpeaking ? (
+                    <span
+                      role="img"
+                      aria-label="Sedang berbicara"
+                      title="Sedang berbicara"
+                      className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400"
+                    />
+                  ) : null}
                   <span className="truncate font-bold text-slate-100">
                     {p.name}
                     {isMe ? " (Kamu)" : ""}

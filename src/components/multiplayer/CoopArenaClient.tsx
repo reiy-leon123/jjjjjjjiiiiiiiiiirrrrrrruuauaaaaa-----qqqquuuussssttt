@@ -31,6 +31,13 @@ import {
 import { getMultiplayerEmoteMeta } from "@/lib/mp-cosmetics";
 import type { WeeklyRaidBoss } from "@/lib/mp-raid-rotation";
 import {
+  CHAT_BLOCKS_CHANGED_EVENT,
+  isVoiceServerMessage,
+  VoiceClient,
+  type VoiceClientSnapshot,
+  type VoiceParticipantView,
+} from "@/lib/voice-client";
+import {
   type MpDifficulty,
   type MpEmoteEvent,
   type MpMatchSummary,
@@ -40,6 +47,7 @@ import { CoopHUD } from "./CoopHUD";
 import { EmoteBar } from "./EmoteBar";
 import { MatchSummaryModal } from "./MatchSummaryModal";
 import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
+import { VoiceBar } from "./VoiceBar";
 
 const MultiplayerPixiStage = dynamic(
   () =>
@@ -113,6 +121,7 @@ export function CoopArenaClient({
   const router = useRouter();
   const isSubmittingRef = useRef(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const voiceClientRef = useRef<VoiceClient | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const intentionalLeaveRef = useRef(false);
 
@@ -123,6 +132,9 @@ export function CoopArenaClient({
   const [startingMatch, setStartingMatch] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [voiceClient, setVoiceClient] = useState<VoiceClient | null>(null);
+  const [voiceSnapshot, setVoiceSnapshot] =
+    useState<VoiceClientSnapshot | null>(null);
 
   const connectionStatus = useMultiplayerStore((s) => s.connectionStatus);
   const pingMs = useMultiplayerStore((s) => s.pingMs);
@@ -195,6 +207,35 @@ export function CoopArenaClient({
     }
   }, []);
 
+  useEffect(() => {
+    const client = new VoiceClient({
+      localCharacterId: character.id,
+      send: (msg) => sendWs(msg),
+    });
+    voiceClientRef.current = client;
+    setVoiceClient(client);
+    setVoiceSnapshot(client.getSnapshot());
+    const unsub = client.subscribe(setVoiceSnapshot);
+    const handleBlocksChanged = () => {
+      client.notifyBlockChanged();
+    };
+    window.addEventListener(CHAT_BLOCKS_CHANGED_EVENT, handleBlocksChanged);
+
+    return () => {
+      window.removeEventListener(
+        CHAT_BLOCKS_CHANGED_EVENT,
+        handleBlocksChanged,
+      );
+      unsub();
+      client.destroy();
+      if (voiceClientRef.current === client) {
+        voiceClientRef.current = null;
+      }
+      setVoiceClient(null);
+      setVoiceSnapshot(null);
+    };
+  }, [character.id, sendWs]);
+
   const connectWithFreshTicket = useCallback(async () => {
     if (!wsUrl || intentionalLeaveRef.current || isSubmittingRef.current)
       return;
@@ -242,6 +283,10 @@ export function CoopArenaClient({
         } catch {
           return;
         }
+        if (isVoiceServerMessage(msg)) {
+          voiceClientRef.current?.handleServerMessage(msg);
+          return;
+        }
         const st = useMultiplayerStore.getState();
 
         switch (msg.type) {
@@ -252,6 +297,13 @@ export function CoopArenaClient({
             return;
           case "ROOM_STATE":
             st.applyRoomState(msg as Parameters<typeof st.applyRoomState>[0]);
+            voiceClientRef.current?.syncRoomState({
+              voiceEnabled: Boolean(msg.voiceEnabled),
+              voiceCapReached: Boolean(msg.voiceCapReached),
+              participants: Array.isArray(msg.voiceParticipants)
+                ? (msg.voiceParticipants as VoiceParticipantView[])
+                : [],
+            });
             if (msg.phase === "MATCH_ENDED" && msg.matchSummary) {
               setLastSummary(msg.matchSummary as MpMatchSummary);
               setSummaryOpen(true);
@@ -382,6 +434,7 @@ export function CoopArenaClient({
             return;
           case "KICKED":
             intentionalLeaveRef.current = true;
+            voiceClientRef.current?.leave();
             st.setKickedNotice({
               reason:
                 typeof msg.reason === "string"
@@ -404,6 +457,7 @@ export function CoopArenaClient({
           evt.code === 4001 ||
           evt.code === 4003
         ) {
+          voiceClientRef.current?.leave();
           useMultiplayerStore.getState().setConnectionStatus("disconnected");
           if (evt.code === 4001) {
             useMultiplayerStore
@@ -495,6 +549,7 @@ export function CoopArenaClient({
 
   function handleConfirmLeave() {
     intentionalLeaveRef.current = true;
+    voiceClientRef.current?.leave();
     sendWs({ type: "LEAVE_ROOM" });
     setLeaveOpen(false);
     wsRef.current?.close(1000, "LEFT_ROOM");
@@ -644,6 +699,16 @@ export function CoopArenaClient({
 
             <div className="mt-4 space-y-2.5">
               {players.map((p) => {
+                const isSpeaking =
+                  !p.dropped &&
+                  Boolean(
+                    voiceSnapshot?.speakingCharacterIds.includes(p.characterId),
+                  );
+                const isInVoice = Boolean(
+                  voiceSnapshot?.participants.some(
+                    (vp) => vp.characterId === p.characterId && vp.joined,
+                  ),
+                );
                 const latestEmote = latestEmoteByChar.get(p.characterId);
                 const emoteIcon = latestEmote
                   ? (latestEmote.iconUrl ??
@@ -659,7 +724,9 @@ export function CoopArenaClient({
                 return (
                   <div
                     key={p.characterId}
-                    className={`relative flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 ${
+                    className={`relative flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 transition ${
+                      isSpeaking ? "ring-2 ring-emerald-400/75" : ""
+                    } ${
                       p.cosmetics.frameMeta?.borderClass ?? "border-slate-800"
                     }`}
                   >
@@ -683,9 +750,22 @@ export function CoopArenaClient({
                         </div>
                       ) : null}
                       <div className="flex flex-wrap items-center gap-2">
+                        {isSpeaking ? (
+                          <span
+                            role="img"
+                            aria-label="Sedang berbicara"
+                            title="Sedang berbicara"
+                            className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400"
+                          />
+                        ) : null}
                         <span className="font-bold text-slate-100">
                           {p.name}
                         </span>
+                        {isInVoice ? (
+                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                            Voice
+                          </span>
+                        ) : null}
                         {p.cosmetics.titleLabel ? (
                           <span
                             className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
@@ -945,7 +1025,18 @@ export function CoopArenaClient({
             </Link>
           </section>
 
-          <div className="md:col-span-12">
+          <div className="space-y-2 md:col-span-12">
+            <VoiceBar
+              voiceClient={voiceClient}
+              snapshot={voiceSnapshot}
+              myCharacterId={character.id}
+              isHost={isHost}
+              maxPlayers={4}
+              members={players}
+              onHostMutePlayer={(targetCharacterId, muted) =>
+                sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted })
+              }
+            />
             <EmoteBar
               unlockedEmotePacks={unlockedEmotePacks}
               onSendEmote={(emoteId) => sendWs({ type: "SEND_EMOTE", emoteId })}
@@ -968,11 +1059,23 @@ export function CoopArenaClient({
             pingMs={pingMs}
             countdownSec={countdownSec}
             activeEmotes={activeEmotes}
+            speakingCharacterIds={voiceSnapshot?.speakingCharacterIds ?? []}
             onSubmitAnswer={(roundId, idx) => {
               useMultiplayerStore.getState().setSelectedIndex(idx);
               sendWs({ type: "SUBMIT_ANSWER", roundId, selectedIndex: idx });
             }}
             onUseItem={(item) => sendWs({ type: "USE_ITEM", item })}
+          />
+          <VoiceBar
+            voiceClient={voiceClient}
+            snapshot={voiceSnapshot}
+            myCharacterId={character.id}
+            isHost={isHost}
+            maxPlayers={4}
+            members={players}
+            onHostMutePlayer={(targetCharacterId, muted) =>
+              sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted })
+            }
           />
           <EmoteBar
             unlockedEmotePacks={unlockedEmotePacks}

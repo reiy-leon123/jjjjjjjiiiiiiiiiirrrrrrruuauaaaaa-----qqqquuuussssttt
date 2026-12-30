@@ -39,6 +39,7 @@ import {
   type GlobalChatServerMessage,
   resolveGlobalChatRouteMode,
 } from "@/lib/chat-types";
+import { dispatchChatBlocksChanged } from "@/lib/voice-client";
 import { useMultiplayerStore } from "@/stores/useMultiplayerStore";
 import { ChatEmotePicker } from "./ChatEmotePicker";
 import { ChatMessageText } from "./ChatMessageText";
@@ -561,6 +562,7 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
           ...prev,
         ];
       });
+      dispatchChatBlocksChanged();
       setNoticeMsg(`${sender.name} berhasil diblokir.`);
       window.setTimeout(() => setNoticeMsg(null), 3_500);
     } catch {
@@ -586,6 +588,7 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
       setBlockedList((prev) =>
         prev.filter((item) => item.characterId !== targetCharacterId),
       );
+      dispatchChatBlocksChanged();
     } catch {
       setErrorMsg("Gagal menghubungi server saat membuka blokir.");
     } finally {
