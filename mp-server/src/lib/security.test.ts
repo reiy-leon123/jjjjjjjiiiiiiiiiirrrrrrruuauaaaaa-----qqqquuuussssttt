@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { requireInternalMultiplayerHmac } from "../../../src/lib/mp-internal-guard";
+import {
+  requireInternalMultiplayerHmac,
+  signInternalMultiplayerPayload,
+} from "../../../src/lib/mp-internal-guard";
 import { signMultiplayerTicket } from "../../../src/lib/mp-ticket";
 import {
   isAllowedOrigin,
   readBoundedJson,
   signS2sHeaders,
+  verifyS2sHeaders,
   verifyTicketJwt,
 } from "./security";
 
@@ -97,5 +101,122 @@ describe("mp-server security & cross-runtime compatibility", () => {
     if (!res.ok) {
       expect(res.status).toBe(413);
     }
+  });
+
+  test("JWT dengan chat claims valid diterima dan malformed ditolak", async () => {
+    const nowSec = 1_700_000_000;
+    const signedValid = signMultiplayerTicket(
+      {
+        userId: "u-chat",
+        characterId: "c-chat",
+        name: "Sora",
+        gender: "male",
+        level: 3,
+        weaponBonus: 2,
+        cosmetics: {
+          titleId: null,
+          titleLabel: null,
+          titleBadgeClass: null,
+          frameId: null,
+          frameMeta: null,
+          auraId: null,
+          auraColorHex: null,
+          unlockedEmotePacks: [],
+        },
+        consumables: { onigiri: 1, timeScroll: 0 },
+        chat: {
+          canGlobalChat: true,
+          isModerator: true,
+          mutedUntil: null,
+          isChatBanned: false,
+        },
+      },
+      nowSec,
+      SECRET,
+    );
+    expect(signedValid).not.toBeNull();
+    if (!signedValid) return;
+    const okRes = await verifyTicketJwt(signedValid.ticket, SECRET, nowSec + 5);
+    expect(okRes.valid).toBe(true);
+    if (okRes.valid) {
+      expect(okRes.payload.chat?.isModerator).toBe(true);
+    }
+
+    const signedBad = signMultiplayerTicket(
+      {
+        userId: "u-chat-bad",
+        characterId: "c-chat-bad",
+        name: "Sora",
+        gender: "male",
+        level: 3,
+        weaponBonus: 2,
+        cosmetics: {
+          titleId: null,
+          titleLabel: null,
+          titleBadgeClass: null,
+          frameId: null,
+          frameMeta: null,
+          auraId: null,
+          auraColorHex: null,
+          unlockedEmotePacks: [],
+        },
+        consumables: { onigiri: 1, timeScroll: 0 },
+        chat: {
+          canGlobalChat: true,
+          isModerator: false,
+          mutedUntil: "invalid" as unknown as number,
+          isChatBanned: false,
+        },
+      },
+      nowSec,
+      SECRET,
+    );
+    expect(signedBad).not.toBeNull();
+    if (!signedBad) return;
+    const badRes = await verifyTicketJwt(signedBad.ticket, SECRET, nowSec + 5);
+    expect(badRes).toEqual({ valid: false, reason: "malformed" });
+  });
+
+  test("HMAC S2S dari Next.js valid diverifikasi Web Crypto verifyS2sHeaders di Worker", async () => {
+    const rawBody = JSON.stringify({
+      characterId: "c-1",
+      action: "mute",
+      mutedUntil: 1_700_000_060_000,
+      isChatBanned: false,
+      reason: "Spam berulang",
+    });
+    const nowMs = 1_700_000_000_000;
+    const sig = signInternalMultiplayerPayload(nowMs, rawBody, SECRET);
+    const req = new Request(
+      "https://mp.example/internal/global-chat/sanction",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-MP-Timestamp": String(nowMs),
+          "X-MP-Signature": sig,
+        },
+        body: rawBody,
+      },
+    );
+
+    const ok = await verifyS2sHeaders(req, rawBody, SECRET, nowMs + 1_000);
+    expect(ok).toEqual({ ok: true });
+
+    const expired = await verifyS2sHeaders(
+      req,
+      rawBody,
+      SECRET,
+      nowMs + 60_000,
+    );
+    expect(expired).toEqual({ ok: false, reason: "expired" });
+
+    const tampered = await verifyS2sHeaders(
+      req,
+      `${rawBody} `,
+      SECRET,
+      nowMs + 1_000,
+    );
+    expect(tampered).toEqual({ ok: false, reason: "bad_sig" });
   });
 });

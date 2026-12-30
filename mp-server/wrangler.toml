@@ -6,7 +6,8 @@ compatibility_date = "2025-04-01"
 bindings = [
   { name = "COOP_RAID_ROOM", class_name = "CoopRaidRoom" },
   { name = "VERSUS_ROOM", class_name = "VersusRoom" },
-  { name = "MATCHMAKER", class_name = "Matchmaker" }
+  { name = "MATCHMAKER", class_name = "Matchmaker" },
+  { name = "GLOBAL_CHAT_ROOM", class_name = "GlobalChatRoom" }
 ]
 
 [[migrations]]
@@ -16,3 +17,7 @@ new_sqlite_classes = ["CoopRaidRoom", "Matchmaker"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["VersusRoom"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["GlobalChatRoom"]

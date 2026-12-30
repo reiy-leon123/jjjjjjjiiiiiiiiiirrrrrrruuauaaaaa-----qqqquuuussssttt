@@ -1,4 +1,17 @@
 import {
+  calculateRoomMuteDurationMs,
+  type RecentChatMessage,
+  validateChatMessage,
+} from "../lib/chat-moderation";
+import {
+  appendCappedHistory,
+  buildSenderFromCosmetics,
+  checkRoomInviteCooldown,
+  ROOM_CHAT_MAX_HISTORY,
+  ROOM_INVITE_TTL_MS,
+  WS_CLOSE_KICKED,
+} from "../lib/chat-room-logic";
+import {
   getRankNameForMmr,
   getVersusStartingHp,
   getVersusTimeLimitMs,
@@ -16,6 +29,7 @@ import type {
   GhostOpponentProfile,
   InternalQuestionItem,
   JlptLevel,
+  RoomChatMessageItem,
   VerifiedMistakeItem,
   VerifiedTicketPayload,
   VersusActiveRoundView,
@@ -76,6 +90,11 @@ interface InternalVersusPlayer {
   correctCount: number;
   wrongCount: number;
   critCount: number;
+  chatMutedByHost?: boolean;
+  chatAutoMutedUntil?: number | null;
+  chatStrikeCount?: number;
+  spamFlagged?: boolean;
+  recentChatMessages?: RecentChatMessage[];
   roundTimings: Array<{ correct: boolean; answerMs: number }>;
   mistakes: VerifiedMistakeItem[];
   cosmetics: VerifiedTicketPayload["cosmetics"];
@@ -116,6 +135,9 @@ interface StoredVersusState {
   lastReveal: VersusRoundRevealView | null;
   rematchRequestedBy: string[];
   matchSummary: VersusMatchSummaryPayload | null;
+  chatHistory?: RoomChatMessageItem[];
+  kickedCharacterIds?: string[];
+  lastGlobalShareAt?: number | null;
   opponentJoinDeadlineAt: number | null;
   lastActivityAt: number;
 }
@@ -184,6 +206,10 @@ export class VersusRoom implements DurableObject {
       correctCount: p.correctCount,
       wrongCount: p.wrongCount,
       critCount: p.critCount,
+      chatMuted:
+        Boolean(p.chatMutedByHost) ||
+        Boolean(p.chatAutoMutedUntil && p.chatAutoMutedUntil > Date.now()),
+      spamFlagged: Boolean(p.spamFlagged),
       cosmetics: p.cosmetics,
     };
   }
@@ -238,6 +264,10 @@ export class VersusRoom implements DurableObject {
       roundReveal: state.lastReveal,
       rematchRequestedBy: state.rematchRequestedBy,
       matchSummary: state.matchSummary,
+      chatEnabled: state.mode === "versus_friendly",
+      chatHistory:
+        state.mode === "versus_friendly" ? (state.chatHistory ?? []) : [],
+      lastGlobalShareAt: state.lastGlobalShareAt ?? null,
     };
   }
 
@@ -599,6 +629,9 @@ export class VersusRoom implements DurableObject {
         lastReveal: null,
         rematchRequestedBy: [],
         matchSummary: null,
+        chatHistory: [],
+        kickedCharacterIds: [],
+        lastGlobalShareAt: null,
         opponentJoinDeadlineAt: null,
         lastActivityAt: nowMs,
       };
@@ -644,6 +677,11 @@ export class VersusRoom implements DurableObject {
       }
 
       const payload = verified.payload;
+      if ((state.kickedCharacterIds ?? []).includes(payload.characterId)) {
+        return new Response("Kamu telah dikeluarkan dari room ini.", {
+          status: 403,
+        });
+      }
       const existingPlayer = state.players[payload.characterId];
       const activeCount = Object.values(state.players).filter(
         (p) => !p.dropped,
@@ -917,6 +955,248 @@ export class VersusRoom implements DurableObject {
         return;
       }
 
+      case "SEND_CHAT": {
+        if (state.mode !== "versus_friendly") {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Chat teks tidak tersedia pada mode Versus Ranked.",
+          });
+          return;
+        }
+        if (typeof msg.text !== "string" || player.dropped) return;
+
+        if (player.chatMutedByHost) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Chat kamu sedang dibisukan oleh Host room.",
+          });
+          return;
+        }
+
+        if (player.chatAutoMutedUntil && player.chatAutoMutedUntil > nowMs) {
+          const retryAfterMs = player.chatAutoMutedUntil - nowMs;
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: `Kamu sedang dibisukan sementara (${Math.ceil(retryAfterMs / 1000)} dtk) karena spam.`,
+            retryAfterMs,
+          });
+          return;
+        }
+
+        const recent = player.recentChatMessages ?? [];
+        const validation = validateChatMessage({
+          rawText: msg.text,
+          scope: "room",
+          recentMessages: recent,
+          nowMs,
+        });
+        if (!validation.ok) {
+          if (validation.shouldStrike) {
+            const nextStrike = (player.chatStrikeCount ?? 0) + 1;
+            const durationMs = calculateRoomMuteDurationMs(nextStrike);
+            player.chatStrikeCount = nextStrike;
+            player.chatAutoMutedUntil = nowMs + durationMs;
+            player.spamFlagged = true;
+
+            const sysMsg = this.appendSystemChat(
+              state,
+              `${player.name} dibisukan otomatis ${Math.round(durationMs / 1000)} dtk karena spam.`,
+              nowMs,
+            );
+            await this.saveState(state);
+            this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
+            this.broadcast(this.buildRoomStateMsg(state));
+          }
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: validation.message,
+            retryAfterMs: validation.retryAfterMs,
+          });
+          return;
+        }
+
+        player.recentChatMessages = [
+          ...recent,
+          { text: validation.sanitizedText, sentAt: nowMs },
+        ].slice(-10);
+
+        const chatMsg: RoomChatMessageItem = {
+          id: `vc-${crypto.randomUUID()}`,
+          kind: "text",
+          sender: buildSenderFromCosmetics({
+            characterId: player.characterId,
+            name: player.name,
+            gender: player.gender,
+            level: player.level,
+            cosmetics: player.cosmetics,
+          }),
+          text: validation.sanitizedText,
+          sentAt: nowMs,
+        };
+        state.chatHistory = appendCappedHistory(
+          state.chatHistory ?? [],
+          chatMsg,
+          ROOM_CHAT_MAX_HISTORY,
+        );
+        await this.saveState(state);
+        this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: chatMsg });
+        return;
+      }
+
+      case "SHARE_TO_GLOBAL": {
+        if (state.mode !== "versus_friendly") {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Fitur bagikan hanya tersedia pada mode Friendly Duel.",
+          });
+          return;
+        }
+        if (state.phase !== "LOBBY") {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Undangan duel hanya dapat dibagikan dari Lobby.",
+          });
+          return;
+        }
+        const activeCount = Object.values(state.players).filter(
+          (p) => !p.dropped,
+        ).length;
+        if (activeCount >= 2) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Ruang duel sudah penuh (2/2).",
+          });
+          return;
+        }
+        const cooldown = checkRoomInviteCooldown(
+          state.lastGlobalShareAt,
+          nowMs,
+        );
+        if (!cooldown.allowed) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: `Tunggu ${Math.ceil(cooldown.retryAfterMs / 1000)} detik sebelum membagikan undangan lagi.`,
+            retryAfterMs: cooldown.retryAfterMs,
+          });
+          return;
+        }
+
+        const host = state.players[state.hostCharacterId] ?? player;
+        const globalChat = this.env.GLOBAL_CHAT_ROOM.get(
+          this.env.GLOBAL_CHAT_ROOM.idFromName("global-main"),
+        );
+        const inviteRes = await globalChat.fetch(
+          "https://internal/internal/invite",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sender: buildSenderFromCosmetics({
+                characterId: player.characterId,
+                name: player.name,
+                gender: player.gender,
+                level: player.level,
+                cosmetics: player.cosmetics,
+              }),
+              text: `Ayo Friendly Duel ${state.jlptLevel}!`,
+              invite: {
+                roomCode: state.code,
+                roomType: "versus_friendly",
+                jlptLevel: state.jlptLevel,
+                label: "Friendly Duel 1v1",
+                difficulty: state.friendlyConfig?.difficulty ?? "normal",
+                playerCount: activeCount,
+                maxPlayers: 2,
+                hostName: host.name,
+                expiresAt: nowMs + ROOM_INVITE_TTL_MS,
+              },
+            }),
+          },
+        );
+        if (!inviteRes.ok) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Gagal membagikan undangan ke #cari-party.",
+          });
+          return;
+        }
+
+        state.lastGlobalShareAt = nowMs;
+        await this.saveState(state);
+        this.send(ws, { type: "GLOBAL_SHARE_OK", sharedAt: nowMs });
+        this.broadcast(this.buildRoomStateMsg(state));
+        return;
+      }
+
+      case "MUTE_ROOM_PLAYER": {
+        if (state.mode !== "versus_friendly") return;
+        if (state.hostCharacterId !== player.characterId) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Hanya Host yang dapat membisukan chat lawan.",
+          });
+          return;
+        }
+        if (msg.targetCharacterId === player.characterId) return;
+        const target = state.players[msg.targetCharacterId];
+        if (!target || target.dropped) return;
+
+        target.chatMutedByHost = Boolean(msg.muted);
+        const sysMsg = this.appendSystemChat(
+          state,
+          target.chatMutedByHost
+            ? `${player.name} membisukan chat ${target.name} di room ini.`
+            : `${player.name} membuka kembali chat ${target.name}.`,
+          nowMs,
+        );
+        await this.saveState(state);
+        this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
+        this.broadcast(this.buildRoomStateMsg(state));
+        return;
+      }
+
+      case "KICK_PLAYER": {
+        if (state.mode !== "versus_friendly") return;
+        if (
+          state.phase !== "LOBBY" ||
+          state.hostCharacterId !== player.characterId
+        ) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message:
+              "Host hanya dapat mengeluarkan lawan saat masih berada di Lobby Friendly Duel.",
+          });
+          return;
+        }
+        if (msg.targetCharacterId === player.characterId) return;
+        const target = state.players[msg.targetCharacterId];
+        if (!target || target.dropped) return;
+
+        const kicked = state.kickedCharacterIds ?? [];
+        if (!kicked.includes(target.characterId)) {
+          kicked.push(target.characterId);
+          state.kickedCharacterIds = kicked;
+        }
+        const reason = `${player.name} mengeluarkan ${target.name} dari lobby.`;
+        const sysMsg = this.appendSystemChat(state, reason, nowMs);
+
+        for (const otherWs of this.ctx.getWebSockets()) {
+          const otherMeta =
+            otherWs.deserializeAttachment() as SocketMeta | null;
+          if (otherMeta?.characterId !== target.characterId) continue;
+          this.send(otherWs, { type: "KICKED", reason, by: "host" });
+          try {
+            otherWs.close(WS_CLOSE_KICKED, "KICKED");
+          } catch {
+            // Koneksi WebSocket lawan sudah tertutup sebelum proses kick selesai
+          }
+        }
+
+        await this.handlePlayerLeave(state, target.characterId);
+        this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
+        return;
+      }
+
       case "REQUEST_REMATCH": {
         if (state.phase !== "MATCH_ENDED" || state.isShadowMatch) return;
         const combatants = Object.values(state.players).filter(
@@ -1021,6 +1301,26 @@ export class VersusRoom implements DurableObject {
 
   async webSocketError(ws: WebSocket): Promise<void> {
     await this.webSocketClose(ws);
+  }
+
+  private appendSystemChat(
+    state: StoredVersusState,
+    text: string,
+    nowMs = Date.now(),
+  ): RoomChatMessageItem {
+    const sysMsg: RoomChatMessageItem = {
+      id: `vc-sys-${crypto.randomUUID()}`,
+      kind: "system",
+      sender: null,
+      text,
+      sentAt: nowMs,
+    };
+    state.chatHistory = appendCappedHistory(
+      state.chatHistory ?? [],
+      sysMsg,
+      ROOM_CHAT_MAX_HISTORY,
+    );
+    return sysMsg;
   }
 
   private async handlePlayerLeave(

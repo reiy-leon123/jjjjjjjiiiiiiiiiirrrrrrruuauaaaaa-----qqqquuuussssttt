@@ -1,4 +1,20 @@
 import {
+  calculateRoomMuteDurationMs,
+  type RecentChatMessage,
+  validateChatMessage,
+} from "../lib/chat-moderation";
+import {
+  appendCappedHistory,
+  buildSenderFromCosmetics,
+  canHostKickImmediately,
+  checkRoomInviteCooldown,
+  evaluateVoteKick,
+  ROOM_CHAT_MAX_HISTORY,
+  ROOM_INVITE_TTL_MS,
+  VOTE_KICK_TTL_MS,
+  WS_CLOSE_KICKED,
+} from "../lib/chat-room-logic";
+import {
   applyBossDisconnectDiscount,
   assignCoopMvpAwards,
   COOP_MAX_ITEMS_PER_PLAYER,
@@ -32,10 +48,12 @@ import type {
   MatchSummaryPayload,
   MpDifficulty,
   RaidBossView,
+  RoomChatMessageItem,
   RoundRevealView,
   ServerToClientMessage,
   VerifiedMistakeItem,
   VerifiedTicketPayload,
+  VoteKickStateView,
 } from "../types";
 
 const MAX_PAYLOAD_BYTES = 2048;
@@ -91,6 +109,12 @@ interface InternalPlayerRecord {
   critCount: number;
   correctAnswerMsSum: number;
   revivesGiven: number;
+  chatMutedByHost?: boolean;
+  chatAutoMutedUntil?: number | null;
+  chatStrikeCount?: number;
+  spamFlagged?: boolean;
+  recentChatMessages?: RecentChatMessage[];
+  consecutiveMissedRounds?: number;
   mistakes: VerifiedMistakeItem[];
   cosmetics: VerifiedTicketPayload["cosmetics"];
 }
@@ -122,6 +146,10 @@ interface StoredRoomState {
   revealEndsAt: number | null;
   lastReveal: RoundRevealView | null;
   matchSummary: MatchSummaryPayload | null;
+  chatHistory?: RoomChatMessageItem[];
+  kickedCharacterIds?: string[];
+  lastGlobalShareAt?: number | null;
+  activeVoteKick?: VoteKickStateView | null;
   lastActivityAt: number;
 }
 
@@ -189,6 +217,11 @@ export class CoopRaidRoom implements DurableObject {
       correctCount: p.correctCount,
       wrongCount: p.wrongCount,
       critCount: p.critCount,
+      chatMuted:
+        Boolean(p.chatMutedByHost) ||
+        Boolean(p.chatAutoMutedUntil && p.chatAutoMutedUntil > Date.now()),
+      spamFlagged: Boolean(p.spamFlagged),
+      missedRounds: p.consecutiveMissedRounds ?? 0,
       cosmetics: p.cosmetics,
     };
   }
@@ -242,6 +275,9 @@ export class CoopRaidRoom implements DurableObject {
       activeRound: this.toActiveRoundView(state),
       roundReveal: state.lastReveal,
       matchSummary: state.matchSummary,
+      chatHistory: state.chatHistory ?? [],
+      lastGlobalShareAt: state.lastGlobalShareAt ?? null,
+      activeVoteKick: state.activeVoteKick ?? null,
     };
   }
 
@@ -367,6 +403,10 @@ export class CoopRaidRoom implements DurableObject {
       deadlines.push(state.lastActivityAt + IDLE_DESTROY_MS);
     }
 
+    if (state.activeVoteKick) {
+      deadlines.push(state.activeVoteKick.expiresAt);
+    }
+
     if (deadlines.length > 0) {
       const next = Math.max(nowMs + 50, Math.min(...deadlines));
       await this.ctx.storage.setAlarm(next);
@@ -465,6 +505,10 @@ export class CoopRaidRoom implements DurableObject {
         revealEndsAt: null,
         lastReveal: null,
         matchSummary: null,
+        chatHistory: [],
+        kickedCharacterIds: [],
+        lastGlobalShareAt: null,
+        activeVoteKick: null,
         lastActivityAt: nowMs,
       };
 
@@ -510,6 +554,11 @@ export class CoopRaidRoom implements DurableObject {
       }
 
       const payload = verified.payload;
+      if ((state.kickedCharacterIds ?? []).includes(payload.characterId)) {
+        return new Response("Kamu telah dikeluarkan dari room ini.", {
+          status: 403,
+        });
+      }
       const existingPlayer = state.players[payload.characterId];
       const activeCount = Object.values(state.players).filter(
         (p) => !p.dropped,
@@ -887,6 +936,285 @@ export class CoopRaidRoom implements DurableObject {
         return;
       }
 
+      case "SEND_CHAT": {
+        if (typeof msg.text !== "string") return;
+        if (player.dropped) return;
+
+        if (player.chatMutedByHost) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Chat kamu sedang dibisukan oleh Host room.",
+          });
+          return;
+        }
+
+        if (player.chatAutoMutedUntil && player.chatAutoMutedUntil > nowMs) {
+          const retryAfterMs = player.chatAutoMutedUntil - nowMs;
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: `Kamu sedang dibisukan sementara (${Math.ceil(retryAfterMs / 1000)} dtk) karena spam.`,
+            retryAfterMs,
+          });
+          return;
+        }
+
+        const recent = player.recentChatMessages ?? [];
+        const validation = validateChatMessage({
+          rawText: msg.text,
+          scope: "room",
+          recentMessages: recent,
+          nowMs,
+        });
+        if (!validation.ok) {
+          if (validation.shouldStrike) {
+            const nextStrike = (player.chatStrikeCount ?? 0) + 1;
+            const durationMs = calculateRoomMuteDurationMs(nextStrike);
+            player.chatStrikeCount = nextStrike;
+            player.chatAutoMutedUntil = nowMs + durationMs;
+            player.spamFlagged = true;
+
+            const sysMsg = this.appendSystemChat(
+              state,
+              `${player.name} dibisukan otomatis ${Math.round(durationMs / 1000)} dtk karena spam.`,
+              nowMs,
+            );
+            await this.saveState(state);
+            this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
+            this.broadcast(this.buildRoomStateMsg(state));
+          }
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: validation.message,
+            retryAfterMs: validation.retryAfterMs,
+          });
+          return;
+        }
+
+        player.recentChatMessages = [
+          ...recent,
+          { text: validation.sanitizedText, sentAt: nowMs },
+        ].slice(-10);
+
+        const chatMsg: RoomChatMessageItem = {
+          id: `rc-${crypto.randomUUID()}`,
+          kind: "text",
+          sender: buildSenderFromCosmetics({
+            characterId: player.characterId,
+            name: player.name,
+            gender: player.gender,
+            level: player.level,
+            cosmetics: player.cosmetics,
+          }),
+          text: validation.sanitizedText,
+          sentAt: nowMs,
+        };
+        state.chatHistory = appendCappedHistory(
+          state.chatHistory ?? [],
+          chatMsg,
+          ROOM_CHAT_MAX_HISTORY,
+        );
+        await this.saveState(state);
+        this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: chatMsg });
+        return;
+      }
+
+      case "SHARE_TO_GLOBAL": {
+        if (state.phase !== "LOBBY") {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Undangan party hanya dapat dibagikan dari Lobby.",
+          });
+          return;
+        }
+        const activeCount = Object.values(state.players).filter(
+          (p) => !p.dropped,
+        ).length;
+        if (activeCount >= MAX_PLAYERS) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Party sudah penuh (4/4).",
+          });
+          return;
+        }
+        const cooldown = checkRoomInviteCooldown(
+          state.lastGlobalShareAt,
+          nowMs,
+        );
+        if (!cooldown.allowed) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: `Tunggu ${Math.ceil(cooldown.retryAfterMs / 1000)} detik sebelum membagikan undangan lagi.`,
+            retryAfterMs: cooldown.retryAfterMs,
+          });
+          return;
+        }
+
+        const host = state.players[state.hostCharacterId] ?? player;
+        const globalChat = this.env.GLOBAL_CHAT_ROOM.get(
+          this.env.GLOBAL_CHAT_ROOM.idFromName("global-main"),
+        );
+        const inviteRes = await globalChat.fetch(
+          "https://internal/internal/invite",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sender: buildSenderFromCosmetics({
+                characterId: player.characterId,
+                name: player.name,
+                gender: player.gender,
+                level: player.level,
+                cosmetics: player.cosmetics,
+              }),
+              text: `Yuk gabung Co-op Boss Raid ${state.jlptLevel}!`,
+              invite: {
+                roomCode: state.code,
+                roomType: "coop",
+                jlptLevel: state.jlptLevel,
+                label: "Co-op Boss Raid",
+                difficulty: state.difficulty ?? "normal",
+                playerCount: activeCount,
+                maxPlayers: MAX_PLAYERS,
+                hostName: host.name,
+                expiresAt: nowMs + ROOM_INVITE_TTL_MS,
+              },
+            }),
+          },
+        );
+        if (!inviteRes.ok) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Gagal membagikan undangan ke #cari-party.",
+          });
+          return;
+        }
+
+        state.lastGlobalShareAt = nowMs;
+        await this.saveState(state);
+        this.send(ws, { type: "GLOBAL_SHARE_OK", sharedAt: nowMs });
+        this.broadcast(this.buildRoomStateMsg(state));
+        return;
+      }
+
+      case "MUTE_ROOM_PLAYER": {
+        if (state.hostCharacterId !== player.characterId) {
+          this.send(ws, {
+            type: "CHAT_ERROR",
+            message: "Hanya Host yang dapat membisukan chat rekan tim.",
+          });
+          return;
+        }
+        if (msg.targetCharacterId === player.characterId) return;
+        const target = state.players[msg.targetCharacterId];
+        if (!target || target.dropped) return;
+
+        target.chatMutedByHost = Boolean(msg.muted);
+        const sysMsg = this.appendSystemChat(
+          state,
+          target.chatMutedByHost
+            ? `${player.name} membisukan chat ${target.name} di room ini.`
+            : `${player.name} membuka kembali chat ${target.name}.`,
+          nowMs,
+        );
+        await this.saveState(state);
+        this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
+        this.broadcast(this.buildRoomStateMsg(state));
+        return;
+      }
+
+      case "KICK_PLAYER": {
+        const target = state.players[msg.targetCharacterId];
+        if (!target || target.dropped) return;
+        const check = canHostKickImmediately({
+          phase: state.phase,
+          isHost: state.hostCharacterId === player.characterId,
+          isTargetHost: state.hostCharacterId === target.characterId,
+          targetSpamFlagged: Boolean(target.spamFlagged),
+          targetConnected: target.connected,
+          targetMissedRounds: target.consecutiveMissedRounds ?? 0,
+        });
+        if (!check.allowed) {
+          this.send(ws, { type: "CHAT_ERROR", message: check.message });
+          return;
+        }
+
+        await this.kickPlayerFromRoom(
+          state,
+          target.characterId,
+          "host",
+          state.phase === "LOBBY"
+            ? `${player.name} mengeluarkan ${target.name} dari lobby.`
+            : `${player.name} mengeluarkan ${target.name} (spam/AFK).`,
+        );
+        return;
+      }
+
+      case "VOTE_KICK": {
+        const target = state.players[msg.targetCharacterId];
+        if (!target || target.dropped) return;
+
+        const currentVote =
+          state.activeVoteKick &&
+          state.activeVoteKick.targetCharacterId === target.characterId &&
+          nowMs < state.activeVoteKick.expiresAt
+            ? state.activeVoteKick
+            : null;
+
+        const evaluation = evaluateVoteKick({
+          phase: state.phase,
+          voterId: player.characterId,
+          targetId: target.characterId,
+          targetSpamFlagged: Boolean(target.spamFlagged),
+          targetConnected: target.connected,
+          targetMissedRounds: target.consecutiveMissedRounds ?? 0,
+          activePlayers: Object.values(state.players).map((p) => ({
+            characterId: p.characterId,
+            dropped: p.dropped,
+            connected: p.connected,
+          })),
+          existingVoterIds: currentVote?.voterIds ?? [],
+        });
+        if (!evaluation.ok) {
+          this.send(ws, { type: "CHAT_ERROR", message: evaluation.message });
+          return;
+        }
+
+        if (evaluation.passed) {
+          state.activeVoteKick = null;
+          this.broadcast({ type: "VOTE_KICK_UPDATE", voteKick: null });
+          await this.kickPlayerFromRoom(
+            state,
+            target.characterId,
+            "vote",
+            `${target.name} dikeluarkan melalui Vote-Kick tim.`,
+          );
+          return;
+        }
+
+        const nextVote: VoteKickStateView = {
+          targetCharacterId: target.characterId,
+          targetName: target.name,
+          voterIds: evaluation.voterIds,
+          requiredVotes: evaluation.requiredVotes,
+          startedAt: currentVote?.startedAt ?? nowMs,
+          expiresAt: currentVote?.expiresAt ?? nowMs + VOTE_KICK_TTL_MS,
+        };
+        state.activeVoteKick = nextVote;
+        if (!currentVote) {
+          const sysMsg = this.appendSystemChat(
+            state,
+            `${player.name} memulai Vote-Kick terhadap ${target.name} (${nextVote.voterIds.length}/${nextVote.requiredVotes} suara).`,
+            nowMs,
+          );
+          this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
+        }
+        await this.saveState(state);
+        await this.scheduleNextAlarm(state);
+        this.broadcast({ type: "VOTE_KICK_UPDATE", voteKick: nextVote });
+        this.broadcast(this.buildRoomStateMsg(state));
+        return;
+      }
+
       case "LEAVE_ROOM":
         await this.dropPlayer(state, player.characterId);
         try {
@@ -933,6 +1261,13 @@ export class CoopRaidRoom implements DurableObject {
       ) {
         await this.dropPlayer(state, p.characterId);
       }
+    }
+
+    if (state.activeVoteKick && nowMs >= state.activeVoteKick.expiresAt) {
+      state.activeVoteKick = null;
+      await this.saveState(state);
+      this.broadcast({ type: "VOTE_KICK_UPDATE", voteKick: null });
+      this.broadcast(this.buildRoomStateMsg(state));
     }
 
     if (state.phase === "COUNTDOWN" && state.countdownEndsAt) {
@@ -1038,6 +1373,55 @@ export class CoopRaidRoom implements DurableObject {
     await this.scheduleNextAlarm(state);
   }
 
+  private appendSystemChat(
+    state: StoredRoomState,
+    text: string,
+    nowMs = Date.now(),
+  ): RoomChatMessageItem {
+    const sysMsg: RoomChatMessageItem = {
+      id: `rc-sys-${crypto.randomUUID()}`,
+      kind: "system",
+      sender: null,
+      text,
+      sentAt: nowMs,
+    };
+    state.chatHistory = appendCappedHistory(
+      state.chatHistory ?? [],
+      sysMsg,
+      ROOM_CHAT_MAX_HISTORY,
+    );
+    return sysMsg;
+  }
+
+  private async kickPlayerFromRoom(
+    state: StoredRoomState,
+    targetId: string,
+    by: "host" | "vote",
+    reason: string,
+  ): Promise<void> {
+    const kickedList = state.kickedCharacterIds ?? [];
+    if (!kickedList.includes(targetId)) {
+      kickedList.push(targetId);
+      state.kickedCharacterIds = kickedList;
+    }
+
+    const sysMsg = this.appendSystemChat(state, reason);
+
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta = ws.deserializeAttachment() as SocketMeta | null;
+      if (meta?.characterId !== targetId) continue;
+      this.send(ws, { type: "KICKED", reason, by });
+      try {
+        ws.close(WS_CLOSE_KICKED, "KICKED");
+      } catch {
+        // Koneksi WebSocket target sudah tertutup sebelum proses kick selesai
+      }
+    }
+
+    await this.dropPlayer(state, targetId);
+    this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
+  }
+
   private async dropPlayer(
     state: StoredRoomState,
     characterId: string,
@@ -1048,6 +1432,27 @@ export class CoopRaidRoom implements DurableObject {
     player.connected = false;
     player.disconnectDeadlineAt = null;
 
+    if (state.activeVoteKick) {
+      if (state.activeVoteKick.targetCharacterId === characterId) {
+        state.activeVoteKick = null;
+        this.broadcast({ type: "VOTE_KICK_UPDATE", voteKick: null });
+      } else {
+        const filteredVoters = state.activeVoteKick.voterIds.filter(
+          (id) => id !== characterId,
+        );
+        if (filteredVoters.length !== state.activeVoteKick.voterIds.length) {
+          state.activeVoteKick = {
+            ...state.activeVoteKick,
+            voterIds: filteredVoters,
+          };
+          this.broadcast({
+            type: "VOTE_KICK_UPDATE",
+            voteKick: state.activeVoteKick,
+          });
+        }
+      }
+    }
+
     if (state.phase === "LOBBY") {
       delete state.players[characterId];
       const remaining = Object.values(state.players);
@@ -1057,6 +1462,18 @@ export class CoopRaidRoom implements DurableObject {
       await this.syncPublicListing(state);
     } else if (state.phase !== "MATCH_ENDED") {
       player.dropped = true;
+      if (state.hostCharacterId === characterId) {
+        const remainingConnected = Object.values(state.players).filter(
+          (p) => !p.dropped && p.connected,
+        );
+        const remainingAny = Object.values(state.players).filter(
+          (p) => !p.dropped,
+        );
+        const nextHost = remainingConnected[0] ?? remainingAny[0];
+        if (nextHost) {
+          state.hostCharacterId = nextHost.characterId;
+        }
+      }
       if (state.boss.hp > 0) {
         state.boss.hp = applyBossDisconnectDiscount(
           state.boss.hp,
@@ -1079,10 +1496,27 @@ export class CoopRaidRoom implements DurableObject {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ characterId, roomCode: state.code }),
       })
-      .catch(() => {});
+      .catch(() => {
+        // Kegagalan pelepas sesi Matchmaker tidak boleh menggagalkan drop pemain
+      });
 
     await this.saveState(state);
     this.broadcast(this.buildRoomStateMsg(state));
+
+    if (state.phase === "ROUND_ACTIVE") {
+      const remainingActive = Object.values(state.players).filter(
+        (p) => !p.dropped,
+      );
+      if (remainingActive.length === 0) {
+        await this.finishMatch(state);
+      } else if (
+        remainingActive.every((p) =>
+          Boolean(state.answersThisRound[p.characterId]),
+        )
+      ) {
+        await this.completeActiveRound(state);
+      }
+    }
   }
 
   private async startNextRound(state: StoredRoomState): Promise<void> {
@@ -1118,6 +1552,12 @@ export class CoopRaidRoom implements DurableObject {
 
     const participants = Object.values(state.players).filter((p) => !p.dropped);
     const diffProfile = getCoopDifficultyProfile(state.difficulty ?? "normal");
+    for (const p of participants) {
+      p.consecutiveMissedRounds = state.answersThisRound[p.characterId]
+        ? 0
+        : (p.consecutiveMissedRounds ?? 0) + 1;
+    }
+
     const resolution = resolveCoopRound({
       players: participants.map((p) => {
         const ans = state.answersThisRound[p.characterId];

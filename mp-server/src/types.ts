@@ -11,9 +11,117 @@ export interface Env {
   COOP_RAID_ROOM: DurableObjectNamespace;
   VERSUS_ROOM: DurableObjectNamespace;
   MATCHMAKER: DurableObjectNamespace;
+  GLOBAL_CHAT_ROOM: DurableObjectNamespace;
   MULTIPLAYER_SECRET?: string;
   APP_ORIGIN?: string;
   VERCEL_APP_URL?: string;
+}
+
+export interface MultiplayerChatClaims {
+  canGlobalChat: boolean;
+  isModerator: boolean;
+  mutedUntil: number | null;
+  isChatBanned: boolean;
+}
+
+export type GlobalChatChannel = "umum" | "cari-party";
+
+export interface ChatSenderView {
+  characterId: string;
+  name: string;
+  gender: CharacterGender;
+  level: number;
+  titleLabel: string | null;
+  titleBadgeClass: string | null;
+  frameId: string | null;
+  frameMeta: EquippedCosmeticsSnapshot["frameMeta"];
+  isModerator?: boolean;
+}
+
+export interface GlobalChatInviteCard {
+  roomCode: string;
+  roomType: "coop" | "versus_friendly";
+  jlptLevel: JlptLevel;
+  label: string;
+  difficulty: MpDifficulty;
+  playerCount: number;
+  maxPlayers: number;
+  hostName: string;
+  expiresAt: number;
+}
+
+export interface GlobalChatMessageItem {
+  id: string;
+  channel: GlobalChatChannel;
+  kind: "text" | "invite" | "system";
+  sender: ChatSenderView | null;
+  text: string;
+  invite?: GlobalChatInviteCard;
+  sentAt: number;
+}
+
+export interface GlobalChatSanctionState {
+  canGlobalChat: boolean;
+  isModerator: boolean;
+  mutedUntil: number | null;
+  isChatBanned: boolean;
+  reason?: string | null;
+}
+
+export type GlobalChatClientMessage =
+  | { type: "PING"; ts: number }
+  | { type: "SEND_CHAT"; channel: GlobalChatChannel; text: string }
+  | {
+      type: "REPORT_MESSAGE";
+      channel: GlobalChatChannel;
+      messageId: string;
+    }
+  | {
+      type: "MOD_DELETE_MESSAGE";
+      channel: GlobalChatChannel;
+      messageId: string;
+    };
+
+export type GlobalChatServerMessage =
+  | { type: "PONG"; ts: number }
+  | {
+      type: "GLOBAL_CHAT_INIT";
+      channels: Record<GlobalChatChannel, GlobalChatMessageItem[]>;
+      onlineCount: number;
+      sanction: GlobalChatSanctionState;
+    }
+  | { type: "GLOBAL_CHAT_MESSAGE"; message: GlobalChatMessageItem }
+  | {
+      type: "GLOBAL_CHAT_MESSAGE_DELETED";
+      channel: GlobalChatChannel;
+      messageId: string;
+      reason: "moderator" | "community_report";
+    }
+  | { type: "GLOBAL_CHAT_ONLINE"; onlineCount: number }
+  | { type: "CHAT_SANCTION_UPDATED"; sanction: GlobalChatSanctionState }
+  | {
+      type: "REPORT_ACK";
+      messageId: string;
+      ok: boolean;
+      message: string;
+    }
+  | { type: "CHAT_ERROR"; message: string; retryAfterMs?: number };
+
+export interface RoomChatMessageItem {
+  id: string;
+  kind: "text" | "system";
+  sender: ChatSenderView | null;
+  text: string;
+  sentAt: number;
+}
+
+export interface VoteKickStateView {
+  targetCharacterId: string;
+  targetName: string;
+  voterIds: string[];
+  requiredVotes: number;
+  startedAt: number;
+  expiresAt: number;
 }
 
 export interface EquippedCosmeticsSnapshot {
@@ -44,6 +152,7 @@ export interface VerifiedTicketPayload {
     timeScroll: number;
   };
   mmrByJlpt?: Partial<Record<JlptLevel, number>>;
+  chat?: MultiplayerChatClaims;
   iat: number;
   exp: number;
 }
@@ -95,6 +204,9 @@ export interface CoopPlayerView {
   correctCount: number;
   wrongCount: number;
   critCount: number;
+  chatMuted: boolean;
+  spamFlagged: boolean;
+  missedRounds: number;
   cosmetics: EquippedCosmeticsSnapshot;
 }
 
@@ -211,6 +323,11 @@ export type ClientToServerMessage =
   | { type: "SUBMIT_ANSWER"; roundId: string; selectedIndex: number }
   | { type: "USE_ITEM"; item: "onigiri" | "time_scroll" }
   | { type: "SEND_EMOTE"; emoteId: string }
+  | { type: "SEND_CHAT"; text: string }
+  | { type: "SHARE_TO_GLOBAL" }
+  | { type: "MUTE_ROOM_PLAYER"; targetCharacterId: string; muted: boolean }
+  | { type: "KICK_PLAYER"; targetCharacterId: string }
+  | { type: "VOTE_KICK"; targetCharacterId: string }
   | { type: "LEAVE_ROOM" };
 
 export type ServerToClientMessage =
@@ -233,6 +350,9 @@ export type ServerToClientMessage =
       activeRound: ActiveRoundView | null;
       roundReveal: RoundRevealView | null;
       matchSummary: MatchSummaryPayload | null;
+      chatHistory: RoomChatMessageItem[];
+      lastGlobalShareAt: number | null;
+      activeVoteKick: VoteKickStateView | null;
     }
   | { type: "COUNTDOWN"; sec: number }
   | { type: "ROUND_START"; round: ActiveRoundView }
@@ -269,6 +389,11 @@ export type ServerToClientMessage =
     }
   | { type: "BOSS_HP_ADJUSTED"; reason: string; boss: RaidBossView }
   | { type: "MATCH_SUMMARY"; summary: MatchSummaryPayload }
+  | { type: "ROOM_CHAT_MESSAGE"; message: RoomChatMessageItem }
+  | { type: "VOTE_KICK_UPDATE"; voteKick: VoteKickStateView | null }
+  | { type: "KICKED"; reason: string; by: "host" | "vote" }
+  | { type: "CHAT_ERROR"; message: string; retryAfterMs?: number }
+  | { type: "GLOBAL_SHARE_OK"; sharedAt: number }
   | { type: "ERROR"; message: string };
 
 // --- Kontrak Versus 1v1 Arena (Tahap 6B) ---
@@ -329,6 +454,8 @@ export interface VersusPlayerView {
   correctCount: number;
   wrongCount: number;
   critCount: number;
+  chatMuted: boolean;
+  spamFlagged: boolean;
   cosmetics: EquippedCosmeticsSnapshot;
 }
 
@@ -409,6 +536,10 @@ export type VersusClientToServerMessage =
   | { type: "START_MATCH" }
   | { type: "SUBMIT_ANSWER"; roundId: string; selectedIndex: number }
   | { type: "SEND_EMOTE"; emoteId: string }
+  | { type: "SEND_CHAT"; text: string }
+  | { type: "SHARE_TO_GLOBAL" }
+  | { type: "MUTE_ROOM_PLAYER"; targetCharacterId: string; muted: boolean }
+  | { type: "KICK_PLAYER"; targetCharacterId: string }
   | { type: "REQUEST_REMATCH" }
   | { type: "LEAVE_ROOM" };
 
@@ -429,6 +560,9 @@ export type VersusServerToClientMessage =
       roundReveal: VersusRoundRevealView | null;
       rematchRequestedBy: string[];
       matchSummary: VersusMatchSummaryPayload | null;
+      chatEnabled: boolean;
+      chatHistory: RoomChatMessageItem[];
+      lastGlobalShareAt: number | null;
     }
   | { type: "COUNTDOWN"; sec: number }
   | { type: "ROUND_START"; round: VersusActiveRoundView }
@@ -447,6 +581,10 @@ export type VersusServerToClientMessage =
     }
   | { type: "REMATCH_STATE"; rematchRequestedBy: string[] }
   | { type: "VERSUS_MATCH_SUMMARY"; summary: VersusMatchSummaryPayload }
+  | { type: "ROOM_CHAT_MESSAGE"; message: RoomChatMessageItem }
+  | { type: "KICKED"; reason: string; by: "host" }
+  | { type: "CHAT_ERROR"; message: string; retryAfterMs?: number }
+  | { type: "GLOBAL_SHARE_OK"; sharedAt: number }
   | { type: "ERROR"; message: string };
 
 export type QueueServerMessage =

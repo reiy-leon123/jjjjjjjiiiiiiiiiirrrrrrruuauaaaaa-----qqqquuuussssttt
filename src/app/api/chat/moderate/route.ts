@@ -3,6 +3,10 @@ import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { isChatModeratorEmail } from "@/lib/chat-moderation";
 import { applyModeratorChatSanction } from "@/lib/chat-service";
+import {
+  resolveMultiplayerSecret,
+  signInternalMultiplayerPayload,
+} from "@/lib/mp-internal-guard";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
 import { enforceRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 
@@ -74,6 +78,46 @@ export async function POST(request: Request) {
 
   if (!outcome.ok) {
     return apiError(404, "NOT_FOUND", "Karakter target tidak ditemukan.");
+  }
+
+  const mpWsUrl = (process.env.NEXT_PUBLIC_MP_WS_URL ?? "").trim();
+  const secret = resolveMultiplayerSecret();
+  if (mpWsUrl && secret) {
+    const mpBase = mpWsUrl
+      .replace(/^wss:\/\//i, "https://")
+      .replace(/^ws:\/\//i, "http://")
+      .replace(/\/+$/, "");
+    const rawBody = JSON.stringify({
+      characterId: parsed.data.targetCharacterId,
+      action: parsed.data.action,
+      mutedUntil: outcome.sanction.mutedUntil,
+      isChatBanned: outcome.sanction.isPermanentBan,
+      reason: outcome.sanction.lastReason,
+    });
+    const ts = Date.now();
+    const signature = signInternalMultiplayerPayload(ts, rawBody, secret);
+    try {
+      const syncRes = await fetch(`${mpBase}/internal/global-chat/sanction`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-MP-Timestamp": String(ts),
+          "X-MP-Signature": signature,
+        },
+        body: rawBody,
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!syncRes.ok) {
+        console.error(
+          `[chat-moderate] Gagal sinkronisasi sanksi realtime (${syncRes.status}).`,
+        );
+      }
+    } catch (error) {
+      console.error(
+        "[chat-moderate] Koneksi sinkronisasi sanksi realtime gagal:",
+        error,
+      );
+    }
   }
 
   return noStoreJson({ ok: true, sanction: outcome.sanction });

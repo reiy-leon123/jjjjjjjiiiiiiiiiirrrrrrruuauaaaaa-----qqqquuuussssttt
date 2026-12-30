@@ -9,6 +9,8 @@ import {
   isAllowedOrigin,
   MP_MAX_JSON_BODY_BYTES,
   readBoundedJson,
+  readBoundedText,
+  verifyS2sHeaders,
   verifyTicketJwt,
 } from "./lib/security";
 import type {
@@ -21,6 +23,7 @@ import type {
 } from "./types";
 
 export { CoopRaidRoom } from "./rooms/CoopRaidRoom";
+export { GlobalChatRoom } from "./rooms/GlobalChatRoom";
 export { Matchmaker } from "./rooms/Matchmaker";
 export { VersusRoom } from "./rooms/VersusRoom";
 
@@ -349,6 +352,104 @@ export default {
       });
 
       return jsonWithCors({ code, config }, 201, corsHeaders);
+    }
+
+    if (
+      url.pathname === "/ws/global-chat" &&
+      request.headers.get("Upgrade") === "websocket"
+    ) {
+      if (!isAllowedOrigin(origin, env.APP_ORIGIN)) {
+        return new Response("Origin tidak diizinkan.", { status: 403 });
+      }
+      const ticket = url.searchParams.get("ticket") ?? "";
+      const verified = await verifyTicketJwt(ticket, env.MULTIPLAYER_SECRET);
+      if (!verified.valid) {
+        return new Response("Tiket tidak valid atau kedaluwarsa.", {
+          status: 401,
+        });
+      }
+      const chatStub = env.GLOBAL_CHAT_ROOM.get(
+        env.GLOBAL_CHAT_ROOM.idFromName("global-main"),
+      );
+      return chatStub.fetch(
+        `https://internal/ws?ticket=${encodeURIComponent(ticket)}`,
+        { headers: request.headers },
+      );
+    }
+
+    if (
+      url.pathname === "/internal/global-chat/sanction" &&
+      request.method === "POST"
+    ) {
+      const read = await readBoundedText(request, MP_MAX_JSON_BODY_BYTES);
+      if (!read.ok) {
+        return jsonWithCors({ error: read.error }, read.status, corsHeaders);
+      }
+
+      const guard = await verifyS2sHeaders(
+        request,
+        read.text,
+        env.MULTIPLAYER_SECRET,
+      );
+      if (!guard.ok) {
+        return jsonWithCors(
+          {
+            error:
+              guard.reason === "missing_secret"
+                ? "Konfigurasi rahasia multiplayer belum siap."
+                : "Tanda tangan S2S tidak valid.",
+          },
+          guard.reason === "missing_secret" ? 500 : 401,
+          corsHeaders,
+        );
+      }
+
+      let payload: {
+        characterId?: string;
+        action?: "mute" | "ban" | "unmute";
+        mutedUntil?: number | null;
+        isChatBanned?: boolean;
+        reason?: string | null;
+      };
+      try {
+        payload = JSON.parse(read.text) as typeof payload;
+      } catch {
+        return jsonWithCors(
+          { error: "Format JSON tidak valid." },
+          400,
+          corsHeaders,
+        );
+      }
+
+      if (
+        !payload.characterId ||
+        (payload.action !== "mute" &&
+          payload.action !== "ban" &&
+          payload.action !== "unmute")
+      ) {
+        return jsonWithCors(
+          { error: "Payload sanksi chat tidak valid." },
+          400,
+          corsHeaders,
+        );
+      }
+
+      const chatStub = env.GLOBAL_CHAT_ROOM.get(
+        env.GLOBAL_CHAT_ROOM.idFromName("global-main"),
+      );
+      const res = await chatStub.fetch("https://internal/internal/sanction", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        return jsonWithCors(
+          { error: "Gagal memperbarui sanksi chat realtime." },
+          502,
+          corsHeaders,
+        );
+      }
+      return jsonWithCors({ ok: true }, 200, corsHeaders);
     }
 
     if (
