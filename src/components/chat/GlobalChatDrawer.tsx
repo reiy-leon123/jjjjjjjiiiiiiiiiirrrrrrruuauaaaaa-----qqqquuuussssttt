@@ -1055,8 +1055,10 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
               {/* Stream Pesan Room */}
               <div className="flex-1 space-y-2 overflow-y-auto px-3 py-3 text-xs">
                 {visibleRoomMessages.length === 0 ? (
-                  <p className="py-10 text-center text-xs text-slate-500">
-                    Belum ada pesan di {roomTabLabel}.
+                  <p className="py-10 text-center text-xs leading-relaxed text-slate-500">
+                    {roomMode === "coop"
+                      ? "Chat khusus anggota Party ini — pemain di luar room tidak dapat melihat pesan di sini."
+                      : "Chat khusus peserta Duel ini — pemain di luar room tidak dapat melihat pesan di sini."}
                   </p>
                 ) : (
                   visibleRoomMessages.map((msg) =>

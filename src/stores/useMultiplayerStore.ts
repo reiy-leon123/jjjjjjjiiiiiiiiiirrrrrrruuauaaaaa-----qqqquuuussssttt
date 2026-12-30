@@ -485,8 +485,16 @@ const INITIAL_STATE = {
 export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
   ...INITIAL_STATE,
 
-  reset: () => set({ ...INITIAL_STATE }),
-  resetVersus: () => set({ ...INITIAL_STATE }),
+  reset: () =>
+    set((state) => ({
+      ...INITIAL_STATE,
+      roomChatBridge: state.roomChatBridge,
+    })),
+  resetVersus: () =>
+    set((state) => ({
+      ...INITIAL_STATE,
+      roomChatBridge: state.roomChatBridge,
+    })),
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
   setPingMs: (pingMs) => set({ pingMs }),
   setErrorMessage: (errorMessage) => set({ errorMessage }),

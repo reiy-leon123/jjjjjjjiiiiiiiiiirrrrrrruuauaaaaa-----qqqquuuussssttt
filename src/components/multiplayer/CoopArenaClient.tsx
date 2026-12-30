@@ -195,26 +195,6 @@ export function CoopArenaClient({
     }
   }, []);
 
-  useEffect(() => {
-    const st = useMultiplayerStore.getState();
-    st.setRoomChatBridge({
-      mode: "coop",
-      myCharacterId: character.id,
-      maxPlayers: 4,
-      onSendChat: (text) => sendWs({ type: "SEND_CHAT", text }),
-      onShareToGlobal: () => sendWs({ type: "SHARE_TO_GLOBAL" }),
-      onMuteRoomPlayer: (targetCharacterId, muted) =>
-        sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted }),
-      onKickPlayer: (targetCharacterId) =>
-        sendWs({ type: "KICK_PLAYER", targetCharacterId }),
-      onVoteKick: (targetCharacterId) =>
-        sendWs({ type: "VOTE_KICK", targetCharacterId }),
-    });
-    return () => {
-      useMultiplayerStore.getState().setRoomChatBridge(null);
-    };
-  }, [character.id, sendWs]);
-
   const connectWithFreshTicket = useCallback(async () => {
     if (!wsUrl || intentionalLeaveRef.current || isSubmittingRef.current)
       return;
@@ -481,6 +461,26 @@ export function CoopArenaClient({
       wsRef.current = null;
     };
   }, [connectWithFreshTicket, sendWs]);
+
+  useEffect(() => {
+    const st = useMultiplayerStore.getState();
+    st.setRoomChatBridge({
+      mode: "coop",
+      myCharacterId: character.id,
+      maxPlayers: 4,
+      onSendChat: (text) => sendWs({ type: "SEND_CHAT", text }),
+      onShareToGlobal: () => sendWs({ type: "SHARE_TO_GLOBAL" }),
+      onMuteRoomPlayer: (targetCharacterId, muted) =>
+        sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted }),
+      onKickPlayer: (targetCharacterId) =>
+        sendWs({ type: "KICK_PLAYER", targetCharacterId }),
+      onVoteKick: (targetCharacterId) =>
+        sendWs({ type: "VOTE_KICK", targetCharacterId }),
+    });
+    return () => {
+      useMultiplayerStore.getState().setRoomChatBridge(null);
+    };
+  }, [character.id, sendWs]);
 
   async function handleCopyInvite() {
     const inviteUrl = `${window.location.origin}/multiplayer/coop/${code}`;

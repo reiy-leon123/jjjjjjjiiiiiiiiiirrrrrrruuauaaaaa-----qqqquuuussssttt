@@ -155,28 +155,6 @@ export function VersusArenaClient({
     }
   }, []);
 
-  useEffect(() => {
-    const st = useMultiplayerStore.getState();
-    if (versusMode === "versus_friendly" && roomChatEnabled) {
-      st.setRoomChatBridge({
-        mode: "versus_friendly",
-        myCharacterId: character.id,
-        maxPlayers: 2,
-        onSendChat: (text) => sendWs({ type: "SEND_CHAT", text }),
-        onShareToGlobal: () => sendWs({ type: "SHARE_TO_GLOBAL" }),
-        onMuteRoomPlayer: (targetCharacterId, muted) =>
-          sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted }),
-        onKickPlayer: (targetCharacterId) =>
-          sendWs({ type: "KICK_PLAYER", targetCharacterId }),
-      });
-    } else {
-      st.setRoomChatBridge(null);
-    }
-    return () => {
-      useMultiplayerStore.getState().setRoomChatBridge(null);
-    };
-  }, [versusMode, roomChatEnabled, character.id, sendWs]);
-
   const connectWithFreshTicket = useCallback(async () => {
     if (!wsUrl || intentionalLeaveRef.current || isSubmittingRef.current)
       return;
@@ -439,6 +417,28 @@ export function VersusArenaClient({
       wsRef.current = null;
     };
   }, [connectWithFreshTicket, sendWs]);
+
+  useEffect(() => {
+    const st = useMultiplayerStore.getState();
+    if (versusMode === "versus_friendly" && roomChatEnabled) {
+      st.setRoomChatBridge({
+        mode: "versus_friendly",
+        myCharacterId: character.id,
+        maxPlayers: 2,
+        onSendChat: (text) => sendWs({ type: "SEND_CHAT", text }),
+        onShareToGlobal: () => sendWs({ type: "SHARE_TO_GLOBAL" }),
+        onMuteRoomPlayer: (targetCharacterId, muted) =>
+          sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted }),
+        onKickPlayer: (targetCharacterId) =>
+          sendWs({ type: "KICK_PLAYER", targetCharacterId }),
+      });
+    } else {
+      st.setRoomChatBridge(null);
+    }
+    return () => {
+      useMultiplayerStore.getState().setRoomChatBridge(null);
+    };
+  }, [versusMode, roomChatEnabled, character.id, sendWs]);
 
   async function handleCopyInvite() {
     const inviteUrl = `${window.location.origin}/multiplayer/versus/${code}`;
