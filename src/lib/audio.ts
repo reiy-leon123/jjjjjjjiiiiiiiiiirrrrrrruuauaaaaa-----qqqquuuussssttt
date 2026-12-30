@@ -177,6 +177,27 @@ const BGM_VOLUME_SCALE = 0.42;
 const AMBIENCE_VOLUME_SCALE = 0.22;
 const BGM_DUCK_FACTOR = 0.35;
 const AMBIENCE_DUCK_FACTOR = 0.4;
+export const VOICE_BGM_DUCK_FACTOR = 0.5;
+
+export function computeEffectiveBackgroundVolume(
+  volume: number,
+  scale: number,
+  speechDuckActive: boolean,
+  speechDuckFactor: number,
+  voiceDuckActive: boolean,
+): number {
+  const clamped = Number.isFinite(volume)
+    ? Math.max(0, Math.min(1, volume))
+    : 0;
+  let effective = clamped * scale;
+  if (voiceDuckActive) {
+    effective *= VOICE_BGM_DUCK_FACTOR;
+  }
+  if (speechDuckActive) {
+    effective *= speechDuckFactor;
+  }
+  return effective;
+}
 
 const BGM_BASE_NAMES: Record<BgmTrack, string> = {
   hub: "bgm-hub",
@@ -432,6 +453,7 @@ class ArujiAudioEngine {
   private activeAmbienceUrl: string | null = null;
 
   private duckActive = false;
+  private voiceDuckActive = false;
   private duckTimer: number | null = null;
   private autoplayUnlockBound = false;
 
@@ -481,13 +503,33 @@ class ArujiAudioEngine {
   }
 
   private getBgmTargetVolume(): number {
-    const base = this.prefs.volume * BGM_VOLUME_SCALE;
-    return this.duckActive ? base * BGM_DUCK_FACTOR : base;
+    return computeEffectiveBackgroundVolume(
+      this.prefs.volume,
+      BGM_VOLUME_SCALE,
+      this.duckActive,
+      BGM_DUCK_FACTOR,
+      this.voiceDuckActive,
+    );
   }
 
   private getAmbienceTargetVolume(): number {
-    const base = this.prefs.volume * AMBIENCE_VOLUME_SCALE;
-    return this.duckActive ? base * AMBIENCE_DUCK_FACTOR : base;
+    return computeEffectiveBackgroundVolume(
+      this.prefs.volume,
+      AMBIENCE_VOLUME_SCALE,
+      this.duckActive,
+      AMBIENCE_DUCK_FACTOR,
+      this.voiceDuckActive,
+    );
+  }
+
+  public setVoiceDucking(active: boolean): void {
+    if (this.voiceDuckActive === active) return;
+    this.voiceDuckActive = active;
+    this.syncBackgroundVolumes();
+  }
+
+  public isVoiceDuckingActive(): boolean {
+    return this.voiceDuckActive;
   }
 
   private syncBackgroundVolumes(): void {
@@ -841,11 +883,18 @@ class ArujiAudioEngine {
       const freq = config.notes[this.synthStep % config.notes.length] ?? 293.66;
       this.synthStep += 1;
       const baseGain = track === "hub" || track === "dojo" ? 0.032 : 0.042;
+      const effectiveGain = computeEffectiveBackgroundVolume(
+        1,
+        baseGain,
+        this.duckActive,
+        BGM_DUCK_FACTOR,
+        this.voiceDuckActive,
+      );
       this.playTone(
         freq,
         Math.min(0.45, config.intervalMs / 1200),
         track === "boss" ? "triangle" : "sine",
-        this.duckActive ? baseGain * BGM_DUCK_FACTOR : baseGain,
+        effectiveGain,
       );
     }, config.intervalMs);
   }

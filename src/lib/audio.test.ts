@@ -5,12 +5,14 @@ import staticManifest from "./asset-manifest.generated.json";
 import {
   audioEngine,
   buildSpeechCandidateUrls,
+  computeEffectiveBackgroundVolume,
   extractSpeakableJapanese,
   GAME_AUDIO_EXPECTED_TRACKS,
   normalizeAmbienceZone,
   resolveAnnouncerBaseName,
   resolveSfxVariantBaseNames,
   resolveVoiceVariantBaseNames,
+  VOICE_BGM_DUCK_FACTOR,
 } from "./audio";
 import {
   BASIC_KANA_AUDIO_SLUGS,
@@ -264,5 +266,27 @@ describe("game-audio manifest & helpers", () => {
       expect(p.startsWith("/assets/audio/ja/kana-")).toBe(true);
       expect(available.has(path.basename(p))).toBe(true);
     }
+  });
+
+  test("computeEffectiveBackgroundVolume dan setVoiceDucking menerapkan ducking BGM lapis 1 (-50%)", () => {
+    expect(VOICE_BGM_DUCK_FACTOR).toBe(0.5);
+    expect(
+      computeEffectiveBackgroundVolume(0.8, 0.42, false, 0.35, false),
+    ).toBeCloseTo(0.336, 5);
+    expect(
+      computeEffectiveBackgroundVolume(0.8, 0.42, false, 0.35, true),
+    ).toBeCloseTo(0.168, 5);
+    expect(
+      computeEffectiveBackgroundVolume(0.8, 0.42, true, 0.35, true),
+    ).toBeCloseTo(0.0588, 5);
+    expect(
+      computeEffectiveBackgroundVolume(2, 0.5, false, 0.35, false),
+    ).toBeCloseTo(0.5, 5);
+
+    expect(audioEngine.isVoiceDuckingActive()).toBe(false);
+    audioEngine.setVoiceDucking(true);
+    expect(audioEngine.isVoiceDuckingActive()).toBe(true);
+    audioEngine.setVoiceDucking(false);
+    expect(audioEngine.isVoiceDuckingActive()).toBe(false);
   });
 });
