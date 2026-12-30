@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
+import { getCharacterChatStatus } from "@/lib/chat-service";
 import { getCharacterMultiplayerSummary } from "@/lib/mp-service";
 import { signMultiplayerTicket } from "@/lib/mp-ticket";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
@@ -32,7 +33,10 @@ export async function POST(request: Request) {
   }
 
   const { user, character } = authResult;
-  const summary = await getCharacterMultiplayerSummary(character.id);
+  const [summary, chatStatus] = await Promise.all([
+    getCharacterMultiplayerSummary(character.id),
+    getCharacterChatStatus(character.id, character.level, user.email),
+  ]);
   const signed = signMultiplayerTicket({
     userId: user.id,
     characterId: character.id,
@@ -43,6 +47,12 @@ export async function POST(request: Request) {
     cosmetics: summary.cosmetics,
     consumables: summary.consumables,
     mmrByJlpt: summary.mmrByJlpt,
+    chat: {
+      canGlobalChat: chatStatus.canGlobalChat,
+      isModerator: chatStatus.isModerator,
+      mutedUntil: chatStatus.mutedUntil,
+      isChatBanned: chatStatus.isPermanentBan,
+    },
   });
 
   if (!signed) {
@@ -60,5 +70,6 @@ export async function POST(request: Request) {
     expiresAt: signed.expiresAt,
     wsUrl,
     summary,
+    chatStatus,
   });
 }

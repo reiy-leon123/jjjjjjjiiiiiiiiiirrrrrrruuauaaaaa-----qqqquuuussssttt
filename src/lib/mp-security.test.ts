@@ -139,4 +139,74 @@ describe("mp-ticket (Short-Lived JWT HS256)", () => {
     const bad = verifyMultiplayerTicket(tampered, nowSec + 10, TEST_SECRET);
     expect(bad.valid).toBe(false);
   });
+
+  test("mendukung round-trip klaim chat valid dan menolak klaim chat rusak", () => {
+    const nowSec = 1_700_000_000;
+    const signed = signMultiplayerTicket(
+      {
+        userId: "u-1",
+        characterId: "c-1",
+        name: "Kenji",
+        gender: "male",
+        level: 4,
+        weaponBonus: 5,
+        cosmetics: EMPTY_EQUIPPED_COSMETICS,
+        consumables: { onigiri: 1, timeScroll: 1 },
+        chat: {
+          canGlobalChat: true,
+          isModerator: false,
+          mutedUntil: nowSec * 1000 + 60_000,
+          isChatBanned: false,
+        },
+      },
+      nowSec,
+      TEST_SECRET,
+    );
+    expect(signed).not.toBeNull();
+    if (!signed) return;
+
+    const verified = verifyMultiplayerTicket(
+      signed.ticket,
+      nowSec + 5,
+      TEST_SECRET,
+    );
+    expect(verified.valid).toBe(true);
+    if (verified.valid) {
+      expect(verified.payload.chat?.canGlobalChat).toBe(true);
+      expect(verified.payload.chat?.isModerator).toBe(false);
+      expect(verified.payload.chat?.isChatBanned).toBe(false);
+      expect(verified.payload.chat?.mutedUntil).toBe(nowSec * 1000 + 60_000);
+    }
+
+    const malformedSigned = signMultiplayerTicket(
+      {
+        userId: "u-1",
+        characterId: "c-1",
+        name: "Kenji",
+        gender: "male",
+        level: 4,
+        weaponBonus: 5,
+        cosmetics: EMPTY_EQUIPPED_COSMETICS,
+        consumables: { onigiri: 1, timeScroll: 1 },
+        chat: {
+          canGlobalChat: true,
+          isModerator: false,
+          mutedUntil: "not-a-timestamp" as unknown as number,
+          isChatBanned: false,
+        },
+      },
+      nowSec,
+      TEST_SECRET,
+    );
+    expect(malformedSigned).not.toBeNull();
+    if (!malformedSigned) return;
+
+    const rejected = verifyMultiplayerTicket(
+      malformedSigned.ticket,
+      nowSec + 5,
+      TEST_SECRET,
+    );
+    expect(rejected.valid).toBe(false);
+    if (!rejected.valid) expect(rejected.reason).toBe("malformed");
+  });
 });

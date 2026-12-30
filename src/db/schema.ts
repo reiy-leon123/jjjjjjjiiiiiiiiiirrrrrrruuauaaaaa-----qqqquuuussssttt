@@ -638,3 +638,50 @@ export type HonorShopItem = typeof honorShopItems.$inferSelect;
 export type CharacterCosmetic = typeof characterCosmetics.$inferSelect;
 export type RateLimitRecord = typeof rateLimits.$inferSelect;
 export type AdventureEncounter = typeof adventureEncounters.$inferSelect;
+
+// --- 2 Tabel Moderasi & Blokir Chat (Global & Room Chat) ---
+
+export const chatUserBlocks = sqliteTable(
+  "chat_user_blocks",
+  {
+    id: text("id").primaryKey(),
+    blockerCharacterId: text("blocker_character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    blockedCharacterId: text("blocked_character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("chat_blocks_pair_uidx").on(
+      table.blockerCharacterId,
+      table.blockedCharacterId,
+    ),
+    index("chat_blocks_blocker_idx").on(
+      table.blockerCharacterId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const chatSanctions = sqliteTable(
+  "chat_sanctions",
+  {
+    characterId: text("character_id")
+      .primaryKey()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    strikeCount: integer("strike_count").notNull().default(0),
+    mutedUntil: integer("muted_until"),
+    isPermanentBan: integer("is_permanent_ban", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    lastReason: text("last_reason"),
+    updatedByEmail: text("updated_by_email"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [index("chat_sanctions_muted_until_idx").on(table.mutedUntil)],
+);
+
+export type ChatUserBlock = typeof chatUserBlocks.$inferSelect;
+export type ChatSanction = typeof chatSanctions.$inferSelect;

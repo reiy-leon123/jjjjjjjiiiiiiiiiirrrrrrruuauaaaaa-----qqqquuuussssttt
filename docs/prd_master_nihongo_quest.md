@@ -214,6 +214,10 @@ Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel d
     - `activeChallengeId` (TEXT nullable — nonce single-use anti-replay `challengeToken`), `activeEncounterKey` (TEXT nullable), `monsterHp` (INTEGER nullable), `monsterMaxHp` (INTEGER nullable)
     - `defeatedSlotsMask` (INTEGER), `shortcutAttempted` (INTEGER boolean), `shortcutCleared` (INTEGER boolean), `ambushPending` (INTEGER boolean), `bossDefeated` (INTEGER boolean)
     - `bossRageCountUsed` (INTEGER), `turnsSinceLastRage` (INTEGER), `monstersDefeatedInSegment` (INTEGER), `questionsCorrectInSegment` (INTEGER), `questionsWrongInSegment` (INTEGER), `updatedAt` (INTEGER)
+20. **`chat_user_blocks`** *(Chat — Daftar Blokir Pribadi Antar Pemain; Unique: `blockerCharacterId + blockedCharacterId`)*
+    - `id` (TEXT PK), `blockerCharacterId` (TEXT FK -> characters.id cascade), `blockedCharacterId` (TEXT FK -> characters.id cascade), `createdAt` (INTEGER)
+21. **`chat_sanctions`** *(Chat — Sanksi Auto-Mute Eskalatif, Report Komunitas & Moderasi Global Chat; 1-to-1 `characters`)*
+    - `characterId` (TEXT PK FK -> characters.id cascade), `strikeCount` (INTEGER), `mutedUntil` (INTEGER nullable), `isPermanentBan` (INTEGER boolean), `lastReason` (TEXT nullable), `updatedByEmail` (TEXT nullable), `updatedAt` (INTEGER)
 
 ---
 

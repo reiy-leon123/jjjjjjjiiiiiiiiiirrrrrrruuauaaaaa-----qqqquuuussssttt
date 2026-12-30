@@ -10,6 +10,13 @@ export interface MultiplayerConsumableSnapshot {
   timeScroll: number;
 }
 
+export interface MultiplayerChatClaims {
+  canGlobalChat: boolean;
+  isModerator: boolean;
+  mutedUntil: number | null;
+  isChatBanned: boolean;
+}
+
 export interface MultiplayerTicketInput {
   userId: string;
   characterId: string;
@@ -20,6 +27,7 @@ export interface MultiplayerTicketInput {
   cosmetics: EquippedCosmeticsSnapshot;
   consumables: MultiplayerConsumableSnapshot;
   mmrByJlpt?: Record<JlptLevel, number>;
+  chat?: MultiplayerChatClaims;
 }
 
 export interface MultiplayerTicketPayload extends MultiplayerTicketInput {
@@ -124,6 +132,24 @@ export function verifyMultiplayerTicket(
 
     if (parsed.exp < nowSec || parsed.iat > nowSec + 15) {
       return { valid: false, reason: "expired" };
+    }
+
+    if (parsed.chat !== undefined) {
+      const chat = parsed.chat as Partial<MultiplayerChatClaims>;
+      if (
+        !chat ||
+        typeof chat !== "object" ||
+        typeof chat.canGlobalChat !== "boolean" ||
+        typeof chat.isModerator !== "boolean" ||
+        typeof chat.isChatBanned !== "boolean" ||
+        !(
+          chat.mutedUntil === null ||
+          (typeof chat.mutedUntil === "number" &&
+            Number.isFinite(chat.mutedUntil))
+        )
+      ) {
+        return { valid: false, reason: "malformed" };
+      }
     }
 
     return { valid: true, payload: parsed as MultiplayerTicketPayload };
