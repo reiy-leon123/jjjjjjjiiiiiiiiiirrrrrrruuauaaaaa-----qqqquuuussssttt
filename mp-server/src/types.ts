@@ -1,4 +1,6 @@
 export type JlptLevel = "N5" | "N4" | "N3" | "N2" | "N1";
+export type MpDifficulty = "normal" | "hard" | "extreme";
+export type RaidBossTier = "mini_boss" | "mega_boss";
 export type CoopCategory =
   "mixed" | "kana" | "kanji" | "vocab" | "grammar" | "listening";
 export type CharacterGender = "male" | "female";
@@ -104,6 +106,9 @@ export interface RaidBossView {
   jpTitle: string;
   spritePath: string;
   accentHex: string;
+  tier: RaidBossTier;
+  waveNumber: number;
+  totalWaves: number;
   hp: number;
   maxHp: number;
   enraged: boolean;
@@ -115,6 +120,7 @@ export interface PublicRoomSummary {
   hostName: string;
   jlptLevel: JlptLevel;
   category: CoopCategory;
+  difficulty: MpDifficulty;
   customLessonCount?: number;
   isPracticeSubset?: boolean;
   playerCount: number;
@@ -156,6 +162,8 @@ export interface RoundRevealView {
   allOutSlash: boolean;
   enrageTriggered: boolean;
   shieldBroken: boolean;
+  waveCleared?: boolean;
+  nextWaveBossName?: string;
   bossHpAfter: number;
   outcomes: RoundRevealPlayerOutcome[];
 }
@@ -180,6 +188,7 @@ export interface FinalizedPlayerSummary {
 export interface MatchSummaryPayload {
   matchId: string;
   jlptLevel: JlptLevel;
+  difficulty?: MpDifficulty;
   won: boolean;
   roundsPlayed: number;
   customLessonCount?: number;
@@ -194,6 +203,7 @@ export type ClientToServerMessage =
       type: "UPDATE_CONFIG";
       jlptLevel: JlptLevel;
       category: CoopCategory;
+      difficulty?: MpDifficulty;
       isPublic: boolean;
       customLessonIds?: string[];
     }
@@ -211,6 +221,7 @@ export type ServerToClientMessage =
       phase: CoopRoomPhase;
       jlptLevel: JlptLevel;
       category: CoopCategory;
+      difficulty: MpDifficulty;
       customLessonIds: string[];
       customLessonCount: number;
       isPracticeSubset: boolean;
@@ -231,6 +242,14 @@ export type ServerToClientMessage =
       reveal: RoundRevealView;
       players: CoopPlayerView[];
       boss: RaidBossView;
+    }
+  | {
+      type: "WAVE_TRANSITION";
+      waveNumber: number;
+      totalWaves: number;
+      healedAmount: number;
+      boss: RaidBossView;
+      players: CoopPlayerView[];
     }
   | {
       type: "ITEM_USED";
@@ -270,6 +289,7 @@ export interface VersusFriendlyConfig {
   totalRounds: 5 | 8 | 10;
   timeLimitSec: 5 | 10 | 12;
   modifier: VersusModifier;
+  difficulty?: MpDifficulty;
   customLessonIds?: string[];
 }
 

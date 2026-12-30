@@ -5,8 +5,8 @@ import { useEffect, useRef } from "react";
 import type { CharacterGender, JlptLevel } from "@/db/schema";
 import { JLPT_STAGE_PALETTES } from "@/lib/assets";
 import {
-  getBossForStage,
   getMonsterForEncounter,
+  getStageEnderForStage,
   isBossCheckpointSegment,
 } from "@/lib/combat";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
@@ -111,7 +111,9 @@ export function PixiStage({
       playerEntityRef.current = player;
       const monster = new MonsterEntity(
         assets.monsterFrames,
-        assets.bossFrames,
+        assets.bossFramesList,
+        assets.miniBossFrames,
+        assets.captainFrames,
       );
       const floatingText = new FloatingTextManager();
 
@@ -179,20 +181,51 @@ export function PixiStage({
           } else if (state.phase === "ENCOUNTER") {
             toriiSprite.visible = false;
             shrineSprite.visible = false;
-            const isBoss = Boolean(state.currentMonster?.isBoss);
-            parallax.setBossAtmosphere(isBoss);
-            monster.spawn(
-              state.currentCheckpoint + state.encounterIndex,
-              isBoss,
+            const current = state.currentMonster;
+            const tier = current?.tier ?? "normal";
+            const isAtmosphereBoss =
+              tier === "mega_boss" || tier === "mini_boss";
+            parallax.setBossAtmosphere(isAtmosphereBoss);
+            monster.spawnByTier(
+              tier,
+              current?.spriteIndex ??
+                state.currentCheckpoint + state.encounterIndex,
             );
-            if (isBoss) {
-              shakeTimer = 0.25;
+            if (current?.isAmbush) {
+              shakeTimer = 0.28;
               floatingText.spawn(
-                "BOSS MUNCUL!",
+                "JEBAKAN! MINI-BOSS!",
                 monsterX,
                 floatY(126),
+                0xfb923c,
+                20,
+              );
+            } else if (tier === "mega_boss") {
+              shakeTimer = 0.32;
+              floatingText.spawn(
+                "MEGA BOSS MUNCUL!",
+                monsterX,
+                floatY(128),
                 0xfbbf24,
                 22,
+              );
+            } else if (tier === "mini_boss") {
+              shakeTimer = 0.22;
+              floatingText.spawn(
+                "MINI-BOSS MUNCUL!",
+                monsterX,
+                floatY(122),
+                0xfb923c,
+                20,
+              );
+            } else if (tier === "captain") {
+              shakeTimer = 0.16;
+              floatingText.spawn(
+                "CAPTAIN MUNCUL!",
+                monsterX,
+                floatY(120),
+                0x38bdf8,
+                20,
               );
             }
           } else if (state.phase === "SHORTCUT_GATE") {
@@ -432,7 +465,7 @@ export function PixiStage({
         ) {
           state.markMilestone("boss");
           state.spawnEncounter(
-            getBossForStage(state.jlptLevel, state.currentStage),
+            getStageEnderForStage(state.jlptLevel, state.currentStage),
             3,
           );
           state.setPhase("ENCOUNTER");
@@ -499,12 +532,16 @@ export function PixiStage({
       {/* Bar HP monster aktif di pojok kanan atas arena */}
       {currentMonster ? (
         <div
-          className={`pointer-events-none absolute top-3 right-3 w-44 rounded-xl border bg-night-950/85 p-2.5 backdrop-blur-sm sm:w-56 ${
+          className={`pointer-events-none absolute top-3 right-3 w-48 rounded-xl border bg-night-950/85 p-2.5 backdrop-blur-sm sm:w-60 ${
             bossRageActive
               ? "border-rose-400 shadow-lg shadow-rose-600/50 ring-1 ring-rose-500/60"
-              : currentMonster.isBoss
-                ? "border-gold-400/70 shadow-lg shadow-rose-950/60"
-                : "border-rose-500/40"
+              : currentMonster.tier === "mega_boss"
+                ? "border-gold-400/80 shadow-lg shadow-rose-950/60"
+                : currentMonster.tier === "mini_boss"
+                  ? "border-amber-400/70 shadow-lg shadow-amber-950/50"
+                  : currentMonster.tier === "captain"
+                    ? "border-sky-400/65 shadow-lg shadow-sky-950/40"
+                    : "border-rose-500/40"
           }`}
         >
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -512,16 +549,26 @@ export function PixiStage({
               className={`truncate font-bold ${
                 bossRageActive
                   ? "text-rose-300"
-                  : currentMonster.isBoss
+                  : currentMonster.tier === "mega_boss"
                     ? "text-gold-400"
-                    : "text-rose-200"
+                    : currentMonster.tier === "mini_boss"
+                      ? "text-amber-300"
+                      : currentMonster.tier === "captain"
+                        ? "text-sky-300"
+                        : "text-rose-200"
               }`}
             >
               {bossRageActive
                 ? `暴走 · ${currentMonster.name}`
-                : currentMonster.isBoss
-                  ? `BOSS · ${currentMonster.name}`
-                  : currentMonster.name}
+                : currentMonster.isAmbush
+                  ? `JEBAKAN · ${currentMonster.name}`
+                  : currentMonster.tier === "mega_boss"
+                    ? `MEGA BOSS · ${currentMonster.name}`
+                    : currentMonster.tier === "mini_boss"
+                      ? `MINI-BOSS · ${currentMonster.name}`
+                      : currentMonster.tier === "captain"
+                        ? `CAPTAIN · ${currentMonster.name}`
+                        : currentMonster.name}
             </span>
             <span className="font-mono text-[11px] text-rose-300">
               {currentMonster.hp}/{currentMonster.maxHp}
@@ -535,14 +582,22 @@ export function PixiStage({
               <span className="animate-pulse rounded bg-rose-600/80 px-1.5 py-0.5 text-[9px] font-black text-white uppercase">
                 RAGE
               </span>
+            ) : currentMonster.isAmbush ? (
+              <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[9px] font-black text-amber-300 uppercase">
+                AMBUSH
+              </span>
             ) : null}
           </div>
           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-900">
             <div
               className={`h-full rounded-full transition-all duration-300 ${
-                currentMonster.isBoss
+                currentMonster.tier === "mega_boss"
                   ? "bg-gradient-to-r from-crimson-600 via-rose-500 to-gold-400"
-                  : "bg-gradient-to-r from-rose-600 to-amber-500"
+                  : currentMonster.tier === "mini_boss"
+                    ? "bg-gradient-to-r from-amber-600 to-orange-400"
+                    : currentMonster.tier === "captain"
+                      ? "bg-gradient-to-r from-sky-600 to-cyan-400"
+                      : "bg-gradient-to-r from-rose-600 to-amber-500"
               }`}
               style={{ width: `${monsterHpPct}%` }}
             />

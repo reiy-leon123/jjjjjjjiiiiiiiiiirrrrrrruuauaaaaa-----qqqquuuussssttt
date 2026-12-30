@@ -59,6 +59,8 @@ export interface QuizAnswerFeedback {
   isBossDefeated: boolean;
   isBossRage?: boolean;
   rageBroken?: boolean;
+  shortcutAmbush?: boolean;
+  ambushMonsterName?: string;
   playerHealedAmount?: number;
   bossHealedAmount?: number;
   isGameOver: boolean;
@@ -745,17 +747,19 @@ export function QuizModal({
                   feedback.isCorrect ? "text-emerald-300" : "text-rose-300"
                 }`}
               >
-                {feedback.rageBroken
-                  ? `RAGE BREAK! (-${feedback.damageDealt} HP Boss)`
-                  : feedback.isBossRage && !feedback.isCorrect
-                    ? `BOSS SIPHON! (-${feedback.damageTaken} HP)`
-                    : feedback.isCorrect
-                      ? feedback.isCritical
-                        ? `CRITICAL HIT! (-${feedback.damageDealt} HP Monster)`
-                        : `Benar! (-${feedback.damageDealt} HP Monster)`
-                      : feedback.isTimeout
-                        ? `Waktu Habis! (-${feedback.damageTaken} HP)`
-                        : `Salah! (-${feedback.damageTaken} HP)`}
+                {feedback.shortcutAmbush
+                  ? `Jebakan Terbuka! ${feedback.ambushMonsterName ?? "Mini-Boss"} Menyergap! (Tanpa Damage Awal)`
+                  : feedback.rageBroken
+                    ? `RAGE BREAK! (-${feedback.damageDealt} HP Boss)`
+                    : feedback.isBossRage && !feedback.isCorrect
+                      ? `BOSS SIPHON! (-${feedback.damageTaken} HP)`
+                      : feedback.isCorrect
+                        ? feedback.isCritical
+                          ? `CRITICAL HIT! (-${feedback.damageDealt} HP Monster)`
+                          : `Benar! (-${feedback.damageDealt} HP Monster)`
+                        : feedback.isTimeout
+                          ? `Waktu Habis! (-${feedback.damageTaken} HP)`
+                          : `Salah! (-${feedback.damageTaken} HP)`}
               </span>
               {(feedback.playerHealedAmount ?? 0) > 0 ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-bold text-emerald-300">

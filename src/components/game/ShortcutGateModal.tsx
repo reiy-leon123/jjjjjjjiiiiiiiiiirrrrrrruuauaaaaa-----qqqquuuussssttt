@@ -37,8 +37,13 @@ export function ShortcutGateModal({
               <strong>+25 EXP</strong>.
             </li>
             <li>
-              <strong>Jika salah / habis waktu:</strong> terkena damage ringan
-              (70% ATK monster) dan lanjut lewat jalur normal.
+              <strong>Jika salah / habis waktu:</strong> tidak terkena damage
+              penalti langsung, tetapi kamu{" "}
+              <strong className="text-amber-300">
+                disergap Mini-Boss di tempat
+              </strong>{" "}
+              — dan setelah mengalahkannya tetap harus melewati Monster 2 &amp;
+              3 di jalur normal!
             </li>
           </ul>
         </div>

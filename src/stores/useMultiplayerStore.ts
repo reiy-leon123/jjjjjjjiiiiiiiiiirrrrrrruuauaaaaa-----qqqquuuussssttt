@@ -13,6 +13,8 @@ export type MpConnectionStatus =
 
 export type CoopRoomPhase =
   "LOBBY" | "COUNTDOWN" | "ROUND_ACTIVE" | "ROUND_REVEAL" | "MATCH_ENDED";
+export type MpDifficulty = "normal" | "hard" | "extreme";
+export type MpRaidBossTier = "mini_boss" | "mega_boss";
 
 export interface MpPlayerView {
   characterId: string;
@@ -45,6 +47,9 @@ export interface MpRaidBossView {
   jpTitle: string;
   spritePath: string;
   accentHex: string;
+  tier?: MpRaidBossTier;
+  waveNumber?: number;
+  totalWaves?: number;
   hp: number;
   maxHp: number;
   enraged: boolean;
@@ -84,6 +89,8 @@ export interface MpRoundRevealView {
   allOutSlash: boolean;
   enrageTriggered: boolean;
   shieldBroken: boolean;
+  waveCleared?: boolean;
+  nextWaveBossName?: string;
   bossHpAfter: number;
   outcomes: MpRoundRevealOutcome[];
 }
@@ -120,6 +127,7 @@ export interface MpFinalizedPlayer {
 export interface MpMatchSummary {
   matchId: string;
   jlptLevel: JlptLevel;
+  difficulty?: MpDifficulty;
   won: boolean;
   roundsPlayed: number;
   customLessonCount?: number;
@@ -143,7 +151,8 @@ export interface MpVisualCue {
     | "team_heal"
     | "time_extend"
     | "round_resolved"
-    | "boss_discount";
+    | "boss_discount"
+    | "wave_transition";
   label?: string;
   value?: number;
   outcomes?: MpRoundRevealOutcome[];
@@ -167,6 +176,7 @@ export interface MpVersusFriendlyConfig {
   totalRounds: 5 | 8 | 10;
   timeLimitSec: 5 | 10 | 12;
   modifier: MpVersusModifier;
+  difficulty?: MpDifficulty;
   customLessonIds?: string[];
 }
 
@@ -277,6 +287,7 @@ interface MultiplayerStoreState {
   roomPhase: CoopRoomPhase;
   jlptLevel: JlptLevel;
   category: CoopQuestionCategory;
+  difficulty: MpDifficulty;
   customLessonIds: string[];
   customLessonCount: number;
   isPracticeSubset: boolean;
@@ -317,6 +328,7 @@ interface MultiplayerStoreState {
     phase: CoopRoomPhase;
     jlptLevel: JlptLevel;
     category: CoopQuestionCategory;
+    difficulty?: MpDifficulty;
     customLessonIds?: string[];
     customLessonCount?: number;
     isPracticeSubset?: boolean;
@@ -328,6 +340,13 @@ interface MultiplayerStoreState {
     activeRound: MpActiveRoundView | null;
     roundReveal: MpRoundRevealView | null;
     matchSummary: MpMatchSummary | null;
+  }) => void;
+  applyWaveTransition: (payload: {
+    waveNumber: number;
+    totalWaves: number;
+    healedAmount: number;
+    boss: MpRaidBossView;
+    players: MpPlayerView[];
   }) => void;
   applyRoundStart: (round: MpActiveRoundView) => void;
   markPlayerAnswered: (characterId: string) => void;
@@ -381,6 +400,7 @@ const INITIAL_STATE = {
   roomPhase: "LOBBY" as CoopRoomPhase,
   jlptLevel: "N5" as JlptLevel,
   category: "mixed" as CoopQuestionCategory,
+  difficulty: "normal" as MpDifficulty,
   customLessonIds: [] as string[],
   customLessonCount: 0,
   isPracticeSubset: false,
@@ -432,6 +452,7 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
       roomPhase: payload.phase,
       jlptLevel: payload.jlptLevel,
       category: payload.category,
+      difficulty: payload.difficulty ?? "normal",
       customLessonIds: payload.customLessonIds ?? [],
       customLessonCount:
         payload.customLessonCount ?? payload.customLessonIds?.length ?? 0,
@@ -449,6 +470,22 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
           ? state.selectedIndex
           : null,
     })),
+
+  applyWaveTransition: (payload) =>
+    set((state) => {
+      const nextSeq = state.cueSeq + 1;
+      return {
+        boss: payload.boss,
+        players: payload.players,
+        cueSeq: nextSeq,
+        combatCue: {
+          seq: nextSeq,
+          kind: "wave_transition",
+          label: `WAVE ${payload.waveNumber}/${payload.totalWaves} · ${payload.boss.name}!`,
+          value: payload.healedAmount,
+        },
+      };
+    }),
 
   applyRoundStart: (round) =>
     set({

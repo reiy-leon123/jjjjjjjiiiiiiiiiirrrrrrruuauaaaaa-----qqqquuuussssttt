@@ -3,11 +3,13 @@
 import { Coins, Crown, Heart, Home, Play, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { Modal } from "@/components/ui/Modal";
+import type { StageEnderTier } from "@/lib/combat";
 
 interface StageClearModalProps {
   open: boolean;
   jlptLevel: string;
   bossName: string;
+  enderTier?: StageEnderTier;
   unlockedStage: number;
   coinsGained: number;
   maxHp: number;
@@ -18,16 +20,30 @@ export function StageClearModal({
   open,
   jlptLevel,
   bossName,
+  enderTier = "mega_boss",
   unlockedStage,
   coinsGained,
   maxHp,
   onContinue,
 }: StageClearModalProps) {
+  const tierHeading =
+    enderTier === "mega_boss"
+      ? "Stage Clear! Mega Boss Dikalahkan!"
+      : enderTier === "captain"
+        ? "Stage Clear! Captain Pemanasan Tumbang!"
+        : "Stage Clear! Mini-Boss Dikalahkan!";
+  const coinLabel =
+    enderTier === "mega_boss"
+      ? "Bonus Koin Mega Boss"
+      : enderTier === "captain"
+        ? "Bonus Koin Captain"
+        : "Bonus Koin Mini-Boss";
+
   return (
     <Modal
       open={open}
       onClose={onContinue}
-      title="Stage Clear! Boss Dikalahkan!"
+      title={tierHeading}
       description={`${bossName} di zona JLPT ${jlptLevel} berhasil ditaklukkan. Stage ${unlockedStage} kini terbuka.`}
       dismissible={false}
     >
@@ -42,7 +58,7 @@ export function StageClearModal({
           </div>
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-center">
             <Coins className="mx-auto h-5 w-5 text-amber-400" />
-            <p className="mt-1 text-[11px] text-amber-200">Bonus Koin Boss</p>
+            <p className="mt-1 text-[11px] text-amber-200">{coinLabel}</p>
             <p className="text-base font-bold text-gold-400">
               +{coinsGained} Koin
             </p>

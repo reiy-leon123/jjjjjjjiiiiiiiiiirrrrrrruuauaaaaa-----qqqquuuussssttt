@@ -38,7 +38,10 @@ interface StaticAssetManifestFile {
   character: Record<CharacterGender, CharacterSpriteManifest>;
   zones: Record<
     JlptLevel,
-    Pick<AdventureAssetManifest, "monsters" | "boss" | "backgrounds">
+    Pick<
+      AdventureAssetManifest,
+      "monsters" | "miniBosses" | "captain" | "boss" | "bosses" | "backgrounds"
+    >
   >;
   audioTracks: string[];
   jaAudioFiles: string[];
@@ -91,6 +94,26 @@ function matchFrames(files: Candidate[], pattern: RegExp): string[] {
   return files.filter((f) => pattern.test(f.baseName)).map((f) => f.publicPath);
 }
 
+function isSpecialMonsterBase(baseName: string): boolean {
+  return (
+    baseName.startsWith("boss") ||
+    baseName.startsWith("miniboss") ||
+    baseName.startsWith("captain")
+  );
+}
+
+function sortBossCandidates(files: Candidate[]): string[] {
+  return files
+    .filter((f) => f.baseName.startsWith("boss"))
+    .sort((a, b) => {
+      const aPrimary = a.baseName.startsWith("boss-") ? 0 : 1;
+      const bPrimary = b.baseName.startsWith("boss-") ? 0 : 1;
+      if (aPrimary !== bPrimary) return aPrimary - bPrimary;
+      return naturalCompare(a.baseName, b.baseName);
+    })
+    .map((f) => f.publicPath);
+}
+
 export function buildStaticAssetManifest(
   publicRoot = PUBLIC_DIR,
 ): StaticAssetManifestFile {
@@ -117,11 +140,9 @@ export function buildStaticAssetManifest(
     "/monsters",
   );
   const regularShared = sharedMonsters
-    .filter((f) => !f.baseName.startsWith("boss"))
+    .filter((f) => !isSpecialMonsterBase(f.baseName))
     .map((f) => f.publicPath);
-  const sharedBoss =
-    sharedMonsters.find((f) => f.baseName.startsWith("boss"))?.publicPath ??
-    null;
+  const sharedBosses = sortBossCandidates(sharedMonsters);
 
   const zones = {} as StaticAssetManifestFile["zones"];
   for (const level of LEVELS) {
@@ -131,11 +152,17 @@ export function buildStaticAssetManifest(
       `/monsters/${slug}`,
     );
     const regularLevel = levelMonsters
-      .filter((f) => !f.baseName.startsWith("boss"))
+      .filter((f) => !isSpecialMonsterBase(f.baseName))
       .map((f) => f.publicPath);
-    const boss =
-      levelMonsters.find((f) => f.baseName.startsWith("boss"))?.publicPath ??
-      sharedBoss;
+    const miniBosses = levelMonsters
+      .filter((f) => f.baseName.startsWith("miniboss"))
+      .map((f) => f.publicPath);
+    const captain =
+      levelMonsters.find((f) => f.baseName.startsWith("captain"))?.publicPath ??
+      null;
+    const levelBosses = sortBossCandidates(levelMonsters);
+    const bosses = levelBosses.length > 0 ? levelBosses : sharedBosses;
+    const boss = bosses[0] ?? null;
 
     const bgFiles = scanImages(
       path.join(publicRoot, "backgrounds", slug),
@@ -143,7 +170,10 @@ export function buildStaticAssetManifest(
     );
     zones[level] = {
       monsters: regularLevel.length > 0 ? regularLevel : regularShared,
+      miniBosses,
+      captain,
       boss,
+      bosses,
       backgrounds: {
         ...(bgFiles.find((f) => f.baseName === "far")
           ? { far: bgFiles.find((f) => f.baseName === "far")?.publicPath }

@@ -2,6 +2,7 @@ import {
   getRankNameForMmr,
   getVersusStartingHp,
   getVersusTimeLimitMs,
+  normalizeMpDifficulty,
   resolveVersusRound,
   sanitizeCustomLessonIds,
   VERSUS_MAX_CONSECUTIVE_TIMEOUTS,
@@ -382,6 +383,11 @@ export class VersusRoom implements DurableObject {
     const payload: Record<string, unknown> = {
       jlptLevel: state.jlptLevel,
       category,
+      difficulty:
+        state.mode === "versus_friendly"
+          ? normalizeMpDifficulty(state.friendlyConfig?.difficulty)
+          : "normal",
+      progressive: true,
       count: Math.min(20, state.totalRounds + 1),
     };
     const customIds = state.friendlyConfig?.customLessonIds ?? [];
@@ -810,6 +816,7 @@ export class VersusRoom implements DurableObject {
           totalRounds: cfg.totalRounds,
           timeLimitSec: cfg.modifier === "blitz_5s" ? 5 : cfg.timeLimitSec,
           modifier: cfg.modifier,
+          difficulty: normalizeMpDifficulty(cfg.difficulty),
           customLessonIds: nextCustomIds,
         };
         state.jlptLevel = cfg.jlptLevel;

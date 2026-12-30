@@ -101,7 +101,10 @@ export function MultiplayerPixiStage({
             jump: [...KENJI_SPRITE_FRAMES.jump],
           },
           monsters: [],
+          miniBosses: effectiveBossPath ? [effectiveBossPath] : [],
+          captain: null,
           boss: effectiveBossPath,
+          bosses: effectiveBossPath ? [effectiveBossPath] : [],
           backgrounds: {
             far: resolveAssetUrl(`/backgrounds/${levelSlug}/far.webp`),
             mid: resolveAssetUrl(`/backgrounds/${levelSlug}/mid.webp`),
@@ -118,7 +121,10 @@ export function MultiplayerPixiStage({
             jump: [...YUKI_SPRITE_FRAMES.jump],
           },
           monsters: [],
+          miniBosses: effectiveBossPath ? [effectiveBossPath] : [],
+          captain: null,
           boss: effectiveBossPath,
+          bosses: effectiveBossPath ? [effectiveBossPath] : [],
           backgrounds: {},
         }),
       ]);
@@ -357,7 +363,9 @@ export function MultiplayerPixiStage({
       // --- Jalur Render Co-op Boss Raid ---
       const bossEntity = new MonsterEntity(
         maleAssets.monsterFrames,
-        maleAssets.bossFrames,
+        maleAssets.bossFramesList,
+        maleAssets.miniBossFrames,
+        maleAssets.captainFrames,
       );
       const shieldDome = new Graphics();
       shieldDome.circle(0, -84, 88).fill({ color: 0x38bdf8, alpha: 0.14 });
@@ -460,7 +468,11 @@ export function MultiplayerPixiStage({
         syncPartyVisuals(useMultiplayerStore.getState().players);
       };
 
-      bossEntity.spawn(0, true);
+      const initialBossTier =
+        useMultiplayerStore.getState().boss?.tier === "mini_boss"
+          ? "mini_boss"
+          : "mega_boss";
+      bossEntity.spawnByTier(initialBossTier, 0);
       syncBossLayout();
 
       resizeObserver = new ResizeObserver(syncBossLayout);
@@ -530,6 +542,15 @@ export function MultiplayerPixiStage({
               groundY - 118,
               0x38bdf8,
               20,
+            );
+          } else if (cue.kind === "wave_transition") {
+            shakeTimer = 0.5;
+            floatingText.spawn(
+              cue.label ?? "WAVE 2 · MEGA BOSS!",
+              stageW * 0.5,
+              groundY - 130,
+              0xfbbf24,
+              22,
             );
           } else if (cue.kind === "boss_discount" && cue.label) {
             floatingText.spawn(
@@ -654,15 +675,25 @@ export function MultiplayerPixiStage({
 
       {mode === "coop" && boss ? (
         <div
-          className={`pointer-events-none absolute top-3 right-3 w-52 rounded-xl border bg-night-950/88 p-2.5 backdrop-blur-sm sm:w-64 ${
+          className={`pointer-events-none absolute top-3 right-3 w-56 rounded-xl border bg-night-950/88 p-2.5 backdrop-blur-sm sm:w-68 ${
             boss.enraged
               ? "border-rose-400 shadow-lg shadow-rose-700/40"
-              : "border-gold-400/60"
+              : boss.tier === "mini_boss"
+                ? "border-amber-400/70 shadow-lg shadow-amber-950/40"
+                : "border-gold-400/60"
           }`}
         >
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="truncate font-bold text-gold-400">
-              {boss.enraged ? `暴走 · ${boss.name}` : boss.name}
+            <span
+              className={`truncate font-bold ${
+                boss.tier === "mini_boss" ? "text-amber-300" : "text-gold-400"
+              }`}
+            >
+              {boss.enraged
+                ? `暴走 · ${boss.name}`
+                : boss.tier === "mini_boss"
+                  ? `MINI-BOSS · ${boss.name}`
+                  : boss.name}
             </span>
             <span className="font-mono text-[11px] text-rose-200">
               {boss.hp}/{boss.maxHp}
@@ -671,6 +702,11 @@ export function MultiplayerPixiStage({
           <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px]">
             <span className="font-jp text-slate-400">{boss.jpTitle}</span>
             <div className="flex items-center gap-1">
+              {(boss.totalWaves ?? 1) > 1 ? (
+                <span className="rounded bg-amber-500/25 px-1.5 py-0.5 font-bold text-amber-200 uppercase">
+                  Wave {boss.waveNumber ?? 1}/{boss.totalWaves}
+                </span>
+              ) : null}
               {boss.shieldRoundsLeft > 0 ? (
                 <span className="rounded bg-sky-500/80 px-1.5 py-0.5 font-bold text-white uppercase">
                   Shield {boss.shieldRoundsLeft}
@@ -685,7 +721,11 @@ export function MultiplayerPixiStage({
           </div>
           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-900">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-crimson-600 via-rose-500 to-gold-400 transition-all duration-300"
+              className={`h-full rounded-full transition-all duration-300 ${
+                boss.tier === "mini_boss"
+                  ? "bg-gradient-to-r from-amber-600 to-orange-400"
+                  : "bg-gradient-to-r from-crimson-600 via-rose-500 to-gold-400"
+              }`}
               style={{ width: `${bossHpPct}%` }}
             />
           </div>

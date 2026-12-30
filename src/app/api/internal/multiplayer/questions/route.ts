@@ -13,6 +13,8 @@ const questionsRequestSchema = z
     jlptLevel: z.enum(JLPT_LEVELS),
     category: z.enum(COOP_CATEGORIES).default("mixed"),
     count: z.number().int().min(1).max(20).default(12),
+    difficulty: z.enum(["normal", "hard", "extreme"]).default("normal"),
+    progressive: z.boolean().default(false),
     customLessonIds: z
       .array(z.string().min(1).max(80))
       .min(5)
@@ -46,6 +48,8 @@ export async function POST(request: Request) {
     jlptLevel: parsed.data.jlptLevel,
     category: parsed.data.category,
     count: parsed.data.count,
+    difficulty: parsed.data.difficulty,
+    progressive: parsed.data.progressive,
     customLessonIds: parsed.data.customLessonIds,
   });
 

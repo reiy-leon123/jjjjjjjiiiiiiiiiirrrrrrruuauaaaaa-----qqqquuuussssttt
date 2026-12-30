@@ -33,10 +33,12 @@ import {
   calculateSrsNextReview,
   clampTimeRatio,
   EXP_REWARDS,
-  getBossForStage,
   getMonsterForEncounter,
   getQuestionTimeLimitSec,
+  getShortcutAmbushMiniBoss,
+  getStageEnderForStage,
   isBossCheckpointSegment,
+  type MonsterSpec,
 } from "@/lib/combat";
 import { gradeFromAdventureAnswer, scheduleFsrsCard } from "@/lib/fsrs";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
@@ -208,6 +210,7 @@ export async function POST(request: Request) {
         {
           textLength: (question.subPrompt ?? question.prompt).length,
           questionFormat: question.questionFormat,
+          stage: stage.currentStage,
         },
       ) * 1000;
   }
@@ -232,15 +235,22 @@ export async function POST(request: Request) {
   const isBossFight =
     data.difficulty === "boss" || data.difficulty === "boss_rage";
   const isBossRage = data.difficulty === "boss_rage";
+  const isAmbushFight = data.difficulty === "normal" && data.isAmbush;
 
-  const monster = isBossFight
-    ? getBossForStage(data.jlptLevel, stage.currentStage)
-    : getMonsterForEncounter(
-        data.jlptLevel,
-        stage.currentStage,
-        stage.lastCheckpoint,
-        data.encounterIndex,
-      );
+  const monster: MonsterSpec = isBossFight
+    ? getStageEnderForStage(data.jlptLevel, stage.currentStage)
+    : isAmbushFight
+      ? getShortcutAmbushMiniBoss(
+          data.jlptLevel,
+          stage.currentStage,
+          stage.lastCheckpoint,
+        )
+      : getMonsterForEncounter(
+          data.jlptLevel,
+          stage.currentStage,
+          stage.lastCheckpoint,
+          data.encounterIndex,
+        );
 
   const isCorrect =
     questionFormat === "sentence_builder"
@@ -262,6 +272,8 @@ export async function POST(request: Request) {
   let playerHealedAmount = 0;
   let bossHealedAmount = 0;
   let rageBroken = false;
+  let shortcutAmbush = false;
+  let ambushMonster: MonsterSpec | undefined;
   let monsterHpAfter = Math.min(
     monster.maxHp,
     Math.max(1, data.monsterRemainingHp ?? monster.maxHp),
@@ -289,9 +301,11 @@ export async function POST(request: Request) {
       rageBroken = true;
       monsterHpAfter = Math.max(0, monsterHpAfter - damageDealt);
       monsterDefeated = monsterHpAfter <= 0;
-      expGained =
-        EXP_REWARDS.bossRage +
-        (monsterDefeated ? EXP_REWARDS.monsterDefeatBonus : 0);
+      const defeatBonus =
+        monster.tier === "mega_boss"
+          ? EXP_REWARDS.megaBossDefeatBonus
+          : EXP_REWARDS.monsterDefeatBonus;
+      expGained = EXP_REWARDS.bossRage + (monsterDefeated ? defeatBonus : 0);
 
       const healResult = calculateBossRagePlayerHeal(
         stage.currentHp,
@@ -315,9 +329,19 @@ export async function POST(request: Request) {
       } else {
         monsterHpAfter = Math.max(0, monsterHpAfter - damageDealt);
         monsterDefeated = monsterHpAfter <= 0;
-        const baseExp = isBossFight ? EXP_REWARDS.boss : EXP_REWARDS.normal;
-        expGained =
-          baseExp + (monsterDefeated ? EXP_REWARDS.monsterDefeatBonus : 0);
+        const baseExp =
+          monster.tier === "mega_boss"
+            ? EXP_REWARDS.boss
+            : monster.tier === "mini_boss"
+              ? EXP_REWARDS.miniBoss
+              : monster.tier === "captain"
+                ? EXP_REWARDS.captain
+                : EXP_REWARDS.normal;
+        const defeatBonus =
+          monster.tier === "mega_boss"
+            ? EXP_REWARDS.megaBossDefeatBonus
+            : EXP_REWARDS.monsterDefeatBonus;
+        expGained = baseExp + (monsterDefeated ? defeatBonus : 0);
       }
     }
 
@@ -355,9 +379,19 @@ export async function POST(request: Request) {
     monsterHpAfter = rageFail.bossHpAfter;
     nextStageHp = Math.max(0, stage.currentHp - damageTaken);
     isGameOver = nextStageHp <= 0;
+  } else if (data.difficulty === "shortcut") {
+    // Gagal di Jalan Pintas: tanpa damage penalti awal, langsung disergap Ambush Mini-Boss!
+    damageTaken = 0;
+    nextStageHp = stage.currentHp;
+    isGameOver = false;
+    shortcutAmbush = true;
+    ambushMonster = getShortcutAmbushMiniBoss(
+      data.jlptLevel,
+      stage.currentStage,
+      stage.lastCheckpoint,
+    );
   } else {
     damageTaken = calculateMonsterDamage(monster.atk, character.def, {
-      isShortcutFail: data.difficulty === "shortcut",
       armorBonus: bonuses.armorBonus,
     });
     nextStageHp = Math.max(0, stage.currentHp - damageTaken);
@@ -368,6 +402,10 @@ export async function POST(request: Request) {
     data.difficulty,
     isCorrect,
     monsterDefeated,
+    {
+      monsterTier: monster.tier,
+      isAmbush: Boolean(monster.isAmbush),
+    },
   );
   const isBossDefeated = isBossFight && monsterDefeated;
   const now = Date.now();
@@ -519,6 +557,8 @@ export async function POST(request: Request) {
     isBossDefeated,
     isBossRage,
     rageBroken,
+    shortcutAmbush,
+    ambushMonster,
     playerHealedAmount,
     bossHealedAmount,
     monsterHpAfter,

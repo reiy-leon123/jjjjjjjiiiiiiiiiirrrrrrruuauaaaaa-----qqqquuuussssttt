@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BookOpen,
   Coins,
   Crown,
   Flag,
@@ -16,7 +17,10 @@ import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import type { StudyMode } from "@/db/schema";
 import { JLPT_ZONE_META } from "@/lib/assets";
-import { isBossCheckpointSegment } from "@/lib/combat";
+import {
+  getStageDifficultyProfile,
+  isBossCheckpointSegment,
+} from "@/lib/combat";
 import { STUDY_MODE_OPTIONS } from "@/lib/study-modes";
 import { useGameStore } from "@/stores/useGameStore";
 
@@ -24,6 +28,7 @@ interface AdventureHUDProps {
   studyMode: StudyMode;
   updatingStudyMode?: boolean;
   onChangeStudyMode: (mode: StudyMode) => void;
+  onOpenBriefing: () => void;
   onOpenSave: () => void;
   onTogglePause: () => void;
 }
@@ -32,6 +37,7 @@ export function AdventureHUD({
   studyMode,
   updatingStudyMode = false,
   onChangeStudyMode,
+  onOpenBriefing,
   onOpenSave,
   onTogglePause,
 }: AdventureHUDProps) {
@@ -46,6 +52,13 @@ export function AdventureHUD({
   const playerStats = useGameStore((s) => s.playerStats);
 
   const zoneMeta = JLPT_ZONE_META[jlptLevel];
+  const stageDiff = getStageDifficultyProfile(currentStage);
+  const enderLabel =
+    stageDiff.stageEnderTier === "mega_boss"
+      ? "Mega Boss Akhir Stage"
+      : stageDiff.stageEnderTier === "captain"
+        ? "Captain Pemanasan"
+        : "Mini-Boss Akhir Stage";
   const hpPct = Math.max(
     0,
     Math.min(100, Math.round((playerStats.hp / playerStats.maxHp) * 100)),
@@ -149,15 +162,32 @@ export function AdventureHUD({
         {/* Info Zona & Tombol Aksi */}
         <div className="flex flex-wrap items-center justify-between gap-2 lg:justify-end">
           <div className="rounded-xl border border-slate-800 bg-night-950/80 px-2.5 py-1 text-right">
-            <p className="text-[10px] font-semibold tracking-wider text-gold-400 uppercase">
-              JLPT {jlptLevel} · {zoneMeta.label}
-            </p>
+            <div className="flex items-center justify-end gap-1.5">
+              <p className="text-[10px] font-semibold tracking-wider text-gold-400 uppercase">
+                JLPT {jlptLevel} · {zoneMeta.label}
+              </p>
+              <span
+                className={`rounded-full border px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${stageDiff.badgeClass}`}
+              >
+                {stageDiff.label}
+              </span>
+            </div>
             <p className="text-[11px] font-bold text-slate-100">
               Stage {currentStage} · Checkpoint {currentCheckpoint}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!canSave}
+              onClick={onOpenBriefing}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>Target Huruf</span>
+            </button>
+
             <select
               aria-label="Mode pengerjaan soal petualangan"
               disabled={updatingStudyMode}
@@ -235,8 +265,14 @@ export function AdventureHUD({
           ))}
           {isBossCheckpointSegment(currentCheckpoint) ? (
             <span
-              title="Boss Battle Akhir Stage"
-              className="absolute -top-1.5 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border border-gold-400 bg-crimson-600 text-gold-300"
+              title={enderLabel}
+              className={`absolute -top-1.5 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border ${
+                stageDiff.stageEnderTier === "mega_boss"
+                  ? "border-gold-400 bg-crimson-600 text-gold-300"
+                  : stageDiff.stageEnderTier === "captain"
+                    ? "border-sky-400 bg-sky-700 text-sky-100"
+                    : "border-amber-400 bg-amber-600 text-amber-100"
+              }`}
               style={{ left: "96%" }}
             >
               <Crown className="h-3 w-3" />

@@ -389,6 +389,12 @@ export function CoopHUD({
                 Boss Enrage!
               </span>
             ) : null}
+            {roundReveal.waveCleared ? (
+              <span className="rounded-full bg-amber-500/25 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+                Wave 1 Selesai! {roundReveal.nextWaveBossName ?? "Mega Boss"}{" "}
+                turun ke arena! (+20 HP Tim)
+              </span>
+            ) : null}
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
             {roundReveal.explanation}

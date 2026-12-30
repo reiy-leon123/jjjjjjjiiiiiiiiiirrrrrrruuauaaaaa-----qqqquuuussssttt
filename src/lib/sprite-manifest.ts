@@ -16,7 +16,10 @@ export interface CharacterSpriteManifest {
 export interface AdventureAssetManifest {
   character: CharacterSpriteManifest;
   monsters: string[];
+  miniBosses: string[];
+  captain: string | null;
   boss: string | null;
+  bosses: string[];
   backgrounds: {
     far?: string;
     mid?: string;
@@ -101,7 +104,10 @@ function mapAdventureManifest(
   return {
     character: mapCharacterManifest(manifest.character, baseUrl),
     monsters: manifest.monsters.map(mapUrl),
+    miniBosses: manifest.miniBosses.map(mapUrl),
+    captain: manifest.captain ? mapUrl(manifest.captain) : null,
     boss: manifest.boss ? mapUrl(manifest.boss) : null,
+    bosses: manifest.bosses.map(mapUrl),
     backgrounds: {
       ...(manifest.backgrounds.far
         ? { far: mapUrl(manifest.backgrounds.far) }
@@ -116,18 +122,54 @@ function mapAdventureManifest(
   };
 }
 
+function isSpecialMonsterBaseName(baseName: string): boolean {
+  return (
+    baseName.startsWith("boss") ||
+    baseName.startsWith("miniboss") ||
+    baseName.startsWith("captain")
+  );
+}
+
+function sortBossFiles(files: CandidateFile[]): string[] {
+  return files
+    .filter((f) => f.baseName.startsWith("boss"))
+    .sort((a, b) => {
+      const aPrimary = a.baseName.startsWith("boss-") ? 0 : 1;
+      const bPrimary = b.baseName.startsWith("boss-") ? 0 : 1;
+      if (aPrimary !== bPrimary) return aPrimary - bPrimary;
+      return naturalCompare(a.baseName, b.baseName);
+    })
+    .map((f) => f.publicPath);
+}
+
 function resolveStaticAdventureManifest(
   gender: CharacterGender,
   jlptLevel: JlptLevel,
   baseUrl?: string,
 ): AdventureAssetManifest {
   const charData = staticManifest.character[gender];
-  const zoneData = staticManifest.zones[jlptLevel];
+  const zoneData = staticManifest.zones[jlptLevel] as {
+    monsters: string[];
+    miniBosses?: string[];
+    captain?: string | null;
+    boss: string | null;
+    bosses?: string[];
+    backgrounds: AdventureAssetManifest["backgrounds"];
+  };
+  const bosses =
+    zoneData.bosses && zoneData.bosses.length > 0
+      ? zoneData.bosses
+      : zoneData.boss
+        ? [zoneData.boss]
+        : [];
   return mapAdventureManifest(
     {
       character: charData,
       monsters: zoneData.monsters,
-      boss: zoneData.boss,
+      miniBosses: zoneData.miniBosses ?? [],
+      captain: zoneData.captain ?? null,
+      boss: zoneData.boss ?? bosses[0] ?? null,
+      bosses,
       backgrounds: zoneData.backgrounds,
     },
     baseUrl,
@@ -179,20 +221,28 @@ export function resolveAdventureAssetManifest(
   );
 
   const regularLevelMonsters = levelMonsterFiles
-    .filter((f) => !f.baseName.startsWith("boss"))
+    .filter((f) => !isSpecialMonsterBaseName(f.baseName))
     .map((f) => f.publicPath);
   const regularSharedMonsters = sharedMonsterFiles
-    .filter((f) => !f.baseName.startsWith("boss"))
+    .filter((f) => !isSpecialMonsterBaseName(f.baseName))
     .map((f) => f.publicPath);
   const monsters =
     regularLevelMonsters.length > 0
       ? regularLevelMonsters
       : regularSharedMonsters;
 
-  const boss =
-    levelMonsterFiles.find((f) => f.baseName.startsWith("boss"))?.publicPath ??
-    sharedMonsterFiles.find((f) => f.baseName.startsWith("boss"))?.publicPath ??
-    null;
+  const miniBosses = levelMonsterFiles
+    .filter((f) => f.baseName.startsWith("miniboss"))
+    .map((f) => f.publicPath);
+
+  const captain =
+    levelMonsterFiles.find((f) => f.baseName.startsWith("captain"))
+      ?.publicPath ?? null;
+
+  const levelBosses = sortBossFiles(levelMonsterFiles);
+  const sharedBosses = sortBossFiles(sharedMonsterFiles);
+  const bosses = levelBosses.length > 0 ? levelBosses : sharedBosses;
+  const boss = bosses[0] ?? null;
 
   const bgDir = path.join(PUBLIC_ROOT, "backgrounds", levelSlug);
   const bgFiles = readDeduplicatedImages(bgDir, `/backgrounds/${levelSlug}`);
@@ -203,7 +253,7 @@ export function resolveAdventureAssetManifest(
   };
 
   return mapAdventureManifest(
-    { character, monsters, boss, backgrounds },
+    { character, monsters, miniBosses, captain, boss, bosses, backgrounds },
     baseUrl,
   );
 }

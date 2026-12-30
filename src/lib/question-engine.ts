@@ -324,13 +324,17 @@ export function buildDynamicLessonQuestion(
   jlptContext: JlptLevel,
   rng: () => number = Math.random,
   availableAudio?: ReadonlySet<string>,
+  options?: {
+    difficulty?: QuestionDifficulty;
+    stage?: number;
+  },
 ): PreparedAdventureCandidate | null {
   const direction = normalizeDirectionForLesson(lesson, rawDirection);
   const distractors = pickSmartDistractors(lesson, allLessons, direction, rng);
   if (distractors.length < 3) return null;
 
   const entries = shuffle([lesson, ...distractors], rng);
-  const options = entries.map((item) =>
+  const optionsList = entries.map((item) =>
     getOptionLabelForDirection(item, direction),
   );
   const answerIndex = entries.findIndex((item) => item.id === lesson.id);
@@ -338,15 +342,21 @@ export function buildDynamicLessonQuestion(
 
   const { prompt, subPrompt } = getPromptForDirection(lesson, direction);
   const category: QuestionCategory = lesson.category;
+  const difficulty: QuestionDifficulty = options?.difficulty ?? "normal";
   const cardKey = buildCardKey("lesson", lesson.id, direction);
   const id = `dyn:${lesson.id}:${direction}`;
   const audioUrl = resolveLessonAudioUrl(lesson.id, availableAudio);
-  const timeLimitSec = getQuestionTimeLimitSec(jlptContext, category, "normal");
+  const timeLimitSec = getQuestionTimeLimitSec(
+    jlptContext,
+    category,
+    difficulty,
+    { stage: options?.stage },
+  );
 
   const sealedAnswer = sealAnswerData({
     format: "mcq",
     answerIndex,
-    answerText: options[answerIndex] ?? "",
+    answerText: optionsList[answerIndex] ?? "",
     explanation: buildLessonExplanation(lesson),
     sourceType: "lesson",
     sourceId: lesson.id,
@@ -361,12 +371,12 @@ export function buildDynamicLessonQuestion(
     id,
     jlptLevel: jlptContext,
     category,
-    difficulty: "normal",
+    difficulty,
     questionFormat: "mcq",
     direction,
     prompt,
     subPrompt,
-    options,
+    options: optionsList,
     lessonId: lesson.id,
     audioUrl,
     isBossRage: false,
@@ -395,6 +405,7 @@ export async function getStaticAdventurePool(
   jlptLevel: JlptLevel,
   difficulty: QuestionDifficulty,
   rng: () => number = Math.random,
+  stage?: number,
 ): Promise<PreparedAdventureCandidate[]> {
   let rows = await db
     .select({
@@ -474,6 +485,7 @@ export async function getStaticAdventurePool(
       {
         textLength: (row.subPrompt ?? row.prompt).length,
         questionFormat: row.questionFormat,
+        stage,
       },
     );
 
@@ -561,6 +573,10 @@ export async function getDynamicAdventurePool(
   jlptLevel: JlptLevel,
   studyMode: StudyMode,
   rng: () => number = Math.random,
+  options?: {
+    difficulty?: QuestionDifficulty;
+    stage?: number;
+  },
 ): Promise<PreparedAdventureCandidate[]> {
   const allLessons = await db
     .select({
@@ -641,11 +657,54 @@ export async function getDynamicAdventurePool(
       jlptLevel,
       rng,
       availableAudio,
+      options,
     );
     if (built) pool.push(built);
   }
 
   return pool;
+}
+
+export function pickStagePrioritizedCandidates(params: {
+  candidates: readonly PreparedAdventureCandidate[];
+  targetLessonIds: ReadonlySet<string>;
+  reviewLessonIds: ReadonlySet<string>;
+  preferredCategories: ReadonlySet<QuestionCategory>;
+  targetRatio?: number;
+  rng?: () => number;
+}): PreparedAdventureCandidate[] {
+  const {
+    candidates,
+    targetLessonIds,
+    reviewLessonIds,
+    preferredCategories,
+    targetRatio = 0.75,
+    rng = Math.random,
+  } = params;
+  if (candidates.length === 0) return [];
+  if (targetLessonIds.size === 0) return [...candidates];
+
+  const stageTargetPool: PreparedAdventureCandidate[] = [];
+  const reviewPool: PreparedAdventureCandidate[] = [];
+
+  for (const candidate of candidates) {
+    if (candidate.lessonId && targetLessonIds.has(candidate.lessonId)) {
+      stageTargetPool.push(candidate);
+    } else if (candidate.lessonId && reviewLessonIds.has(candidate.lessonId)) {
+      reviewPool.push(candidate);
+    } else if (
+      !candidate.lessonId &&
+      preferredCategories.has(candidate.category)
+    ) {
+      stageTargetPool.push(candidate);
+    } else if (reviewLessonIds.size > 0) {
+      reviewPool.push(candidate);
+    }
+  }
+
+  if (stageTargetPool.length === 0) return [...candidates];
+  if (reviewPool.length === 0) return stageTargetPool;
+  return rng() < targetRatio ? stageTargetPool : reviewPool;
 }
 
 export interface BuildPracticeSessionInput {

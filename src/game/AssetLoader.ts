@@ -37,7 +37,10 @@ export interface LoadedMonsterFrames {
 export interface LoadedGameAssets {
   playerFrames: LoadedPlayerFrames;
   monsterFrames: LoadedMonsterFrames[];
+  miniBossFrames: LoadedMonsterFrames[];
+  captainFrames: LoadedMonsterFrames;
   bossFrames: LoadedMonsterFrames;
+  bossFramesList: LoadedMonsterFrames[];
   parallaxTextures: {
     far: Texture;
     mid: Texture;
@@ -451,15 +454,35 @@ export async function loadGameAssets(
     return t;
   };
 
-  const [idleRaw, runRaw, attackRaw, hurtRaw, jumpRaw, monsterRaw] =
-    await Promise.all([
-      safeLoadTextures(manifest.character.idle),
-      safeLoadTextures(manifest.character.run),
-      safeLoadTextures(manifest.character.attack),
-      safeLoadTextures(manifest.character.hurt),
-      safeLoadTextures(manifest.character.jump),
-      safeLoadTextures(manifest.monsters),
-    ]);
+  const [
+    idleRaw,
+    runRaw,
+    attackRaw,
+    hurtRaw,
+    jumpRaw,
+    monsterRaw,
+    miniBossRaw,
+    bossListRaw,
+    captainLoaded,
+  ] = await Promise.all([
+    safeLoadTextures(manifest.character.idle),
+    safeLoadTextures(manifest.character.run),
+    safeLoadTextures(manifest.character.attack),
+    safeLoadTextures(manifest.character.hurt),
+    safeLoadTextures(manifest.character.jump),
+    safeLoadTextures(manifest.monsters),
+    safeLoadTextures(manifest.miniBosses ?? []),
+    safeLoadTextures(
+      manifest.bosses && manifest.bosses.length > 0
+        ? manifest.bosses
+        : manifest.boss
+          ? [manifest.boss]
+          : [],
+    ),
+    manifest.captain
+      ? safeLoadTexture(manifest.captain)
+      : Promise.resolve(null),
+  ]);
 
   const fallbackHero = track(createProceduralHeroTexture(app, gender));
   const idle = idleRaw.length > 0 ? idleRaw : [fallbackHero];
@@ -481,12 +504,23 @@ export async function loadGameAssets(
     buildMonsterFrames(tex, trackSliced),
   );
 
-  const bossLoaded = manifest.boss
-    ? await safeLoadTexture(manifest.boss)
-    : null;
-  const bossBaseTexture =
-    bossLoaded ?? track(createProceduralBossTexture(app, jlptLevel));
-  const bossFrames = buildMonsterFrames(bossBaseTexture, trackSliced);
+  const fallbackBossTexture =
+    bossListRaw.length === 0
+      ? track(createProceduralBossTexture(app, jlptLevel))
+      : null;
+  const bossFramesList =
+    bossListRaw.length > 0
+      ? bossListRaw.map((tex) => buildMonsterFrames(tex, trackSliced))
+      : [buildMonsterFrames(fallbackBossTexture as Texture, trackSliced)];
+  const bossFrames = bossFramesList[0] as LoadedMonsterFrames;
+
+  const miniBossFrames =
+    miniBossRaw.length > 0
+      ? miniBossRaw.map((tex) => buildMonsterFrames(tex, trackSliced))
+      : [bossFrames];
+  const captainFrames = captainLoaded
+    ? buildMonsterFrames(captainLoaded, trackSliced)
+    : (monsterFrames[monsterFrames.length - 1] ?? bossFrames);
 
   const [farLoaded, midLoaded, groundLoaded] = await Promise.all([
     manifest.backgrounds.far
@@ -512,7 +546,10 @@ export async function loadGameAssets(
   return {
     playerFrames: { idle, run, attack, hurt, jump },
     monsterFrames,
+    miniBossFrames,
+    captainFrames,
     bossFrames,
+    bossFramesList,
     parallaxTextures,
     toriiTexture,
     shrineTexture,

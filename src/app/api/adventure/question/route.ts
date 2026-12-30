@@ -6,7 +6,8 @@ import { apiError } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { createChallengeToken } from "@/lib/challenge-token";
 import {
-  getBossForStage,
+  getStageDifficultyProfile,
+  getStageEnderForStage,
   isBossCheckpointSegment,
   shouldTriggerBossRage,
 } from "@/lib/combat";
@@ -15,7 +16,9 @@ import {
   getDynamicAdventurePool,
   getStaticAdventurePool,
   type PreparedAdventureCandidate,
+  pickStagePrioritizedCandidates,
 } from "@/lib/question-engine";
+import { getStageQuestionCurriculum } from "@/lib/stage-curriculum";
 import { questionQuerySchema } from "@/lib/validators";
 
 function parseOptionalInt(raw: string | null): number | undefined {
@@ -69,21 +72,24 @@ export async function GET(request: Request) {
   const { jlptLevel, difficulty } = parsed;
   let effectiveDifficulty: QuestionDifficulty = difficulty;
 
-  if (difficulty === "boss" || difficulty === "boss_rage") {
-    const [stage] = await db
-      .select({
-        currentStage: stageProgress.currentStage,
-        lastCheckpoint: stageProgress.lastCheckpoint,
-      })
-      .from(stageProgress)
-      .where(
-        and(
-          eq(stageProgress.characterId, auth.character.id),
-          eq(stageProgress.jlptLevel, jlptLevel),
-        ),
-      )
-      .limit(1);
+  const [stage] = await db
+    .select({
+      currentStage: stageProgress.currentStage,
+      lastCheckpoint: stageProgress.lastCheckpoint,
+    })
+    .from(stageProgress)
+    .where(
+      and(
+        eq(stageProgress.characterId, auth.character.id),
+        eq(stageProgress.jlptLevel, jlptLevel),
+      ),
+    )
+    .limit(1);
 
+  const currentStage = stage?.currentStage ?? 1;
+  const diffProfile = getStageDifficultyProfile(currentStage);
+
+  if (difficulty === "boss" || difficulty === "boss_rage") {
     if (!stage || !isBossCheckpointSegment(stage.lastCheckpoint)) {
       return apiError(
         403,
@@ -92,13 +98,18 @@ export async function GET(request: Request) {
       );
     }
 
-    const bossSpec = getBossForStage(jlptLevel, stage.currentStage);
+    const stageEnder = getStageEnderForStage(jlptLevel, currentStage);
     const shouldRage = shouldTriggerBossRage({
       isBoss: true,
-      monsterHp: Math.min(bossSpec.maxHp, parsed.monsterHp ?? bossSpec.maxHp),
-      monsterMaxHp: bossSpec.maxHp,
+      canRage: stageEnder.canRage,
+      monsterHp: Math.min(
+        stageEnder.maxHp,
+        parsed.monsterHp ?? stageEnder.maxHp,
+      ),
+      monsterMaxHp: stageEnder.maxHp,
       rageCountUsed: parsed.rageCountUsed ?? 0,
       turnsSinceLastRage: parsed.turnsSinceLastRage ?? 0,
+      maxRageCount: diffProfile.maxBossRageCount,
     });
     if (shouldRage) {
       effectiveDifficulty = "boss_rage";
@@ -111,25 +122,62 @@ export async function GET(request: Request) {
   let candidates: PreparedAdventureCandidate[] = [];
 
   if (effectiveDifficulty === "boss_rage") {
-    candidates = await getStaticAdventurePool(jlptLevel, "boss_rage");
+    candidates = await getStaticAdventurePool(
+      jlptLevel,
+      "boss_rage",
+      Math.random,
+      currentStage,
+    );
     if (candidates.length === 0) {
       effectiveDifficulty = "boss";
-      candidates = await getStaticAdventurePool(jlptLevel, "boss");
+      candidates = await getStaticAdventurePool(
+        jlptLevel,
+        "boss",
+        Math.random,
+        currentStage,
+      );
     }
   } else if (effectiveDifficulty === "boss") {
-    candidates = await getStaticAdventurePool(jlptLevel, "boss");
+    const [staticBossPool, dynamicBossPool] = await Promise.all([
+      getStaticAdventurePool(jlptLevel, "boss", Math.random, currentStage),
+      getDynamicAdventurePool(jlptLevel, effectiveMode, Math.random, {
+        difficulty: "boss",
+        stage: currentStage,
+      }),
+    ]);
+    candidates = [...dynamicBossPool, ...staticBossPool];
   } else if (effectiveDifficulty === "shortcut") {
-    candidates = await getStaticAdventurePool(jlptLevel, "shortcut");
+    const [staticShortcutPool, dynamicShortcutPool] = await Promise.all([
+      getStaticAdventurePool(jlptLevel, "shortcut", Math.random, currentStage),
+      getDynamicAdventurePool(jlptLevel, effectiveMode, Math.random, {
+        difficulty: "shortcut",
+        stage: currentStage,
+      }),
+    ]);
+    candidates = [...staticShortcutPool, ...dynamicShortcutPool];
   } else if (effectiveMode === "mixed") {
     const [staticPool, dynamicPool] = await Promise.all([
-      getStaticAdventurePool(jlptLevel, "normal"),
-      getDynamicAdventurePool(jlptLevel, "mixed"),
+      getStaticAdventurePool(jlptLevel, "normal", Math.random, currentStage),
+      getDynamicAdventurePool(jlptLevel, "mixed", Math.random, {
+        difficulty: "normal",
+        stage: currentStage,
+      }),
     ]);
     candidates = [...staticPool, ...dynamicPool];
   } else {
-    const dynamicPool = await getDynamicAdventurePool(jlptLevel, effectiveMode);
+    const dynamicPool = await getDynamicAdventurePool(
+      jlptLevel,
+      effectiveMode,
+      Math.random,
+      { difficulty: "normal", stage: currentStage },
+    );
     if (dynamicPool.length < 8) {
-      const staticPool = await getStaticAdventurePool(jlptLevel, "normal");
+      const staticPool = await getStaticAdventurePool(
+        jlptLevel,
+        "normal",
+        Math.random,
+        currentStage,
+      );
       candidates = [...dynamicPool, ...staticPool];
     } else {
       candidates = dynamicPool;
@@ -142,6 +190,21 @@ export async function GET(request: Request) {
       "NOT_FOUND",
       `Belum ada soal tersedia untuk tingkat ${jlptLevel}.`,
     );
+  }
+
+  // Sinkronisasi kurikulum 75% target Stage + 25% review SRS stage sebelumnya
+  if (effectiveDifficulty !== "boss_rage") {
+    const stageCurriculum = await getStageQuestionCurriculum(
+      jlptLevel,
+      currentStage,
+    );
+    candidates = pickStagePrioritizedCandidates({
+      candidates,
+      targetLessonIds: stageCurriculum.targetLessonIds,
+      reviewLessonIds: stageCurriculum.reviewLessonIds,
+      preferredCategories: stageCurriculum.preferredCategories,
+      targetRatio: 0.75,
+    });
   }
 
   const [srsRows, learningLessonRows] = await Promise.all([

@@ -22,8 +22,13 @@ import {
   calculateSrsNextReview,
   getBossForStage,
   getBossRageTimeLimitSec,
+  getHighestUnlockedStage,
   getMonsterForEncounter,
   getQuestionTimeLimitSec,
+  getShortcutAmbushMiniBoss,
+  getStageDifficultyProfile,
+  getStageEnderForStage,
+  getStageEnderTier,
   isBossCheckpointSegment,
   shouldTriggerBossRage,
 } from "./combat";
@@ -149,26 +154,32 @@ describe("getMonsterForEncounter", () => {
     N1: [100, 130, 40, 50],
   };
 
-  test("menskalakan HP dan ATK monster dalam batas PRD untuk semua zona N5–N1", () => {
+  test("menskalakan HP bertahap antar Stage sementara ATK tetap dalam batas aman zona N5–N1", () => {
     for (const jlpt of JLPT_LEVELS) {
-      const [minHp, maxHp, minAtk, maxAtk] = bounds[jlpt];
-      for (const stage of [1, 3, 10]) {
+      const [minHp, , minAtk, maxAtk] = bounds[jlpt];
+      for (const stage of [1, 3, 5, 10]) {
         for (const cp of [0, 1, 2]) {
           for (const idx of [0, 1, 2]) {
             const m = getMonsterForEncounter(jlpt, stage, cp, idx);
             expect(m.maxHp).toBeGreaterThanOrEqual(minHp);
-            expect(m.maxHp).toBeLessThanOrEqual(maxHp);
             expect(m.atk).toBeGreaterThanOrEqual(minAtk);
             expect(m.atk).toBeLessThanOrEqual(maxAtk);
             expect(m.isBoss).toBe(false);
+            expect(m.tier).toBe("normal");
           }
         }
       }
+      const s1 = getMonsterForEncounter(jlpt, 1, 2, 2);
+      const s5 = getMonsterForEncounter(jlpt, 5, 2, 2);
+      const s10 = getMonsterForEncounter(jlpt, 10, 2, 2);
+      expect(s5.maxHp).toBeGreaterThan(s1.maxHp);
+      expect(s10.maxHp).toBeGreaterThan(s5.maxHp);
+      expect(s10.atk).toBeLessThanOrEqual(maxAtk);
     }
   });
 });
 
-describe("Fase 4 Boss Battle & coin rewards", () => {
+describe("Siklus 5-Stage (Mini-Boss, Captain, Mega Boss), Ambush & Difficulty", () => {
   test("isBossCheckpointSegment aktif tepat di akhir setiap 3 checkpoint", () => {
     expect(isBossCheckpointSegment(0)).toBe(false);
     expect(isBossCheckpointSegment(1)).toBe(false);
@@ -178,25 +189,99 @@ describe("Fase 4 Boss Battle & coin rewards", () => {
     expect(isBossCheckpointSegment(5)).toBe(true);
   });
 
-  test("getBossForStage menghasilkan HP 3x monster biasa untuk semua zona N5–N1", () => {
+  test("siklus 5-Stage menetapkan Stage 1-3 Mini-Boss, Stage 4 Captain, Stage 5 Mega Boss", () => {
+    expect(getStageEnderTier(1)).toBe("mini_boss");
+    expect(getStageEnderTier(2)).toBe("mini_boss");
+    expect(getStageEnderTier(3)).toBe("mini_boss");
+    expect(getStageEnderTier(4)).toBe("captain");
+    expect(getStageEnderTier(5)).toBe("mega_boss");
+    expect(getStageEnderTier(6)).toBe("mini_boss");
+    expect(getStageEnderTier(8)).toBe("mini_boss");
+    expect(getStageEnderTier(9)).toBe("captain");
+    expect(getStageEnderTier(10)).toBe("mega_boss");
+    expect(getHighestUnlockedStage(0)).toBe(1);
+    expect(getHighestUnlockedStage(14)).toBe(5);
+    expect(getHighestUnlockedStage(15)).toBe(6);
+  });
+
+  test("hierarki HP: Captain < Mini-Boss < Mega Boss, sementara ATK Mega Boss tetap stabil", () => {
     for (const jlpt of JLPT_LEVELS) {
-      const normalBase = getMonsterForEncounter(jlpt, 1, 2, 2);
-      const boss = getBossForStage(jlpt, 1);
-      expect(boss.isBoss).toBe(true);
-      expect(boss.maxHp).toBe(normalBase.maxHp * 3);
-      expect(boss.atk).toBeGreaterThan(normalBase.atk);
+      const mini1 = getStageEnderForStage(jlpt, 1);
+      const captain4 = getStageEnderForStage(jlpt, 4);
+      const mega5 = getStageEnderForStage(jlpt, 5);
+      const mega10 = getStageEnderForStage(jlpt, 10);
+      const ambush = getShortcutAmbushMiniBoss(jlpt, 2, 3);
+
+      expect(mini1.tier).toBe("mini_boss");
+      expect(mini1.isBoss).toBe(true);
+      expect(mini1.canRage).toBe(false);
+      expect(getBossForStage(jlpt, 1).id).toBe(mini1.id);
+
+      expect(captain4.tier).toBe("captain");
+      expect(captain4.isBoss).toBe(true);
+      expect(captain4.canRage).toBe(false);
+
+      expect(mega5.tier).toBe("mega_boss");
+      expect(mega5.isBoss).toBe(true);
+      expect(mega5.canRage).toBe(true);
+      expect(mega5.maxHp).toBeGreaterThan(mini1.maxHp * 2);
+      expect(mega10.maxHp).toBeGreaterThan(mega5.maxHp);
+      // ATK Mega Boss Stage 10 tetap sama dengan Stage 5 (darah tebal, damage tetap)
+      expect(mega10.atk).toBe(mega5.atk);
+      expect(mega10.slug).not.toBe(mega5.slug);
+
+      expect(ambush.tier).toBe("mini_boss");
+      expect(ambush.isBoss).toBe(false);
+      expect(ambush.isAmbush).toBe(true);
+      expect(ambush.canRage).toBe(false);
     }
   });
 
-  test("calculateCoinReward memberi +10 normal, +25 shortcut, +100 boss", () => {
+  test("timer Difficulty bertahap lembut sesuai Stage", () => {
+    expect(getStageDifficultyProfile(1).timerDeltaSec).toBe(2);
+    expect(getStageDifficultyProfile(4).timerDeltaSec).toBe(0);
+    expect(getStageDifficultyProfile(8).timerDeltaSec).toBe(-1);
+    expect(getStageDifficultyProfile(12).timerDeltaSec).toBe(-2);
+    expect(
+      getQuestionTimeLimitSec("N5", "hiragana", "normal", { stage: 1 }),
+    ).toBe(12);
+    expect(
+      getQuestionTimeLimitSec("N5", "hiragana", "normal", { stage: 4 }),
+    ).toBe(10);
+    expect(
+      getQuestionTimeLimitSec("N5", "hiragana", "normal", { stage: 8 }),
+    ).toBe(9);
+    expect(
+      getQuestionTimeLimitSec("N5", "hiragana", "normal", { stage: 12 }),
+    ).toBe(8);
+    expect(
+      getQuestionTimeLimitSec("N5", "vocab", "shortcut", { stage: 12 }),
+    ).toBe(8);
+  });
+
+  test("calculateCoinReward memberi hadiah proporsional per tier musuh", () => {
     expect(calculateCoinReward("normal", false, false)).toBe(0);
     expect(calculateCoinReward("normal", true, false)).toBe(0);
     expect(calculateCoinReward("normal", true, true)).toBe(10);
     expect(calculateCoinReward("shortcut", true, false)).toBe(25);
+    expect(
+      calculateCoinReward("normal", true, true, {
+        monsterTier: "mini_boss",
+        isAmbush: true,
+      }),
+    ).toBe(50);
+    expect(
+      calculateCoinReward("boss", true, true, { monsterTier: "captain" }),
+    ).toBe(60);
+    expect(
+      calculateCoinReward("boss", true, true, { monsterTier: "mini_boss" }),
+    ).toBe(80);
     expect(calculateCoinReward("boss", true, false)).toBe(0);
-    expect(calculateCoinReward("boss", true, true)).toBe(100);
+    expect(
+      calculateCoinReward("boss", true, true, { monsterTier: "mega_boss" }),
+    ).toBe(150);
     expect(calculateCoinReward("boss_rage", true, false)).toBe(25);
-    expect(calculateCoinReward("boss_rage", true, true)).toBe(125);
+    expect(calculateCoinReward("boss_rage", true, true)).toBe(175);
   });
 
   test("Boss Rage Mode mematuhi batas trigger, timer 20-35d, dan rumus high-risk high-reward", () => {
@@ -359,12 +444,15 @@ describe("Animated Monster Sheet (3x4 & 9x6) & Manifest", () => {
     });
   });
 
-  test("resolveAdventureAssetManifest memuat 3 monster terurut + 1 boss WebP di setiap zona N5-N1", () => {
+  test("resolveAdventureAssetManifest memuat 3 monster, 3 mini-boss, 1 captain, dan 2 boss WebP di setiap zona N5-N1", () => {
     const publicDir = path.join(process.cwd(), "public");
     for (const jlpt of JLPT_LEVELS) {
       const manifest = resolveAdventureAssetManifest("male", jlpt);
       expect(manifest.monsters.length).toBe(3);
+      expect(manifest.miniBosses.length).toBe(3);
+      expect(manifest.captain).toBeTruthy();
       expect(manifest.boss).toBeTruthy();
+      expect(manifest.bosses.length).toBe(2);
 
       for (let i = 0; i < manifest.monsters.length; i++) {
         const rel = manifest.monsters[i];
@@ -374,12 +462,29 @@ describe("Animated Monster Sheet (3x4 & 9x6) & Manifest", () => {
         expect(fs.existsSync(path.join(publicDir, rel ?? ""))).toBe(true);
       }
 
+      for (let i = 0; i < manifest.miniBosses.length; i++) {
+        const rel = manifest.miniBosses[i];
+        expect(rel).toMatch(
+          new RegExp(
+            `^/monsters/${jlpt.toLowerCase()}/miniboss-0${i + 1}-.+\\.webp$`,
+          ),
+        );
+        expect(fs.existsSync(path.join(publicDir, rel ?? ""))).toBe(true);
+      }
+
+      expect(manifest.captain).toMatch(
+        new RegExp(`^/monsters/${jlpt.toLowerCase()}/captain-.+\\.webp$`),
+      );
+      expect(fs.existsSync(path.join(publicDir, manifest.captain ?? ""))).toBe(
+        true,
+      );
+
       expect(manifest.boss).toMatch(
         new RegExp(`^/monsters/${jlpt.toLowerCase()}/boss-.+\\.webp$`),
       );
-      expect(fs.existsSync(path.join(publicDir, manifest.boss ?? ""))).toBe(
-        true,
-      );
+      for (const bossRel of manifest.bosses) {
+        expect(fs.existsSync(path.join(publicDir, bossRel))).toBe(true);
+      }
     }
   });
 

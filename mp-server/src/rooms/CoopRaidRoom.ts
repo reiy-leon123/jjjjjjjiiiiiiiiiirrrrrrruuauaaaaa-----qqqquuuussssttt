@@ -2,13 +2,18 @@ import {
   applyBossDisconnectDiscount,
   assignCoopMvpAwards,
   COOP_MAX_ITEMS_PER_PLAYER,
-  COOP_MAX_ROUNDS,
+  COOP_WAVE_CLEAR_HEAL,
   calcCoopBossHp,
+  calcCoopMiniBossHp,
   calcCoopPlayerStats,
+  getCoopDifficultyProfile,
+  getCoopMaxRounds,
+  getCoopMiniBossInfo,
   getCoopTimeLimitMs,
   getWeeklyRaidBossInfo,
   isPracticeSubsetCount,
   normalizeCoopCategory,
+  normalizeMpDifficulty,
   resolveCoopRound,
   sanitizeCustomLessonIds,
 } from "../lib/combat";
@@ -25,6 +30,7 @@ import type {
   InternalQuestionItem,
   JlptLevel,
   MatchSummaryPayload,
+  MpDifficulty,
   RaidBossView,
   RoundRevealView,
   ServerToClientMessage,
@@ -96,6 +102,9 @@ interface StoredRoomState {
   phase: CoopRoomPhase;
   jlptLevel: JlptLevel;
   category: CoopCategory;
+  difficulty: MpDifficulty;
+  currentWave: number;
+  totalWaves: number;
   customLessonIds?: string[];
   isPublic: boolean;
   hostCharacterId: string;
@@ -217,6 +226,7 @@ export class CoopRaidRoom implements DurableObject {
       phase: state.phase,
       jlptLevel: state.jlptLevel,
       category: state.category,
+      difficulty: state.difficulty ?? "normal",
       customLessonIds: customIds,
       customLessonCount: customIds.length,
       isPracticeSubset: isPracticeSubsetCount(customIds.length),
@@ -232,6 +242,42 @@ export class CoopRaidRoom implements DurableObject {
       activeRound: this.toActiveRoundView(state),
       roundReveal: state.lastReveal,
       matchSummary: state.matchSummary,
+    };
+  }
+
+  private buildBossForWave(
+    jlptLevel: JlptLevel,
+    difficulty: MpDifficulty,
+    playerCount: number,
+    waveNumber: number,
+  ): RaidBossView {
+    const profile = getCoopDifficultyProfile(difficulty);
+    const totalWaves = profile.totalWaves;
+    if (totalWaves > 1 && waveNumber === 1) {
+      const miniMeta = getCoopMiniBossInfo(jlptLevel);
+      const miniHp = calcCoopMiniBossHp(playerCount, jlptLevel, difficulty);
+      return {
+        ...miniMeta,
+        tier: "mini_boss",
+        waveNumber: 1,
+        totalWaves,
+        hp: miniHp,
+        maxHp: miniHp,
+        enraged: false,
+        shieldRoundsLeft: 0,
+      };
+    }
+    const bossMeta = getWeeklyRaidBossInfo();
+    const bossHp = calcCoopBossHp(playerCount, jlptLevel, difficulty);
+    return {
+      ...bossMeta,
+      tier: "mega_boss",
+      waveNumber: totalWaves,
+      totalWaves,
+      hp: bossHp,
+      maxHp: bossHp,
+      enraged: false,
+      shieldRoundsLeft: 0,
     };
   }
 
@@ -287,6 +333,7 @@ export class CoopRaidRoom implements DurableObject {
           hostName: host?.name ?? "Host",
           jlptLevel: state.jlptLevel,
           category: state.category,
+          difficulty: state.difficulty ?? "normal",
           customLessonCount: customIds.length,
           isPracticeSubset: isPracticeSubsetCount(customIds.length),
           playerCount: activePlayers.length,
@@ -342,6 +389,7 @@ export class CoopRaidRoom implements DurableObject {
         code: string;
         jlptLevel: JlptLevel;
         category: CoopCategory;
+        difficulty?: MpDifficulty;
         customLessonIds?: string[];
         isPublic: boolean;
         host: VerifiedTicketPayload;
@@ -353,9 +401,9 @@ export class CoopRaidRoom implements DurableObject {
 
       const customSanitized = sanitizeCustomLessonIds(body.customLessonIds);
       const customLessonIds = customSanitized.ok ? customSanitized.ids : [];
-
-      const bossMeta = getWeeklyRaidBossInfo();
-      const baseHp = calcCoopBossHp(2, body.jlptLevel);
+      const difficulty = normalizeMpDifficulty(body.difficulty);
+      const profile = getCoopDifficultyProfile(difficulty);
+      const bossView = this.buildBossForWave(body.jlptLevel, difficulty, 2, 1);
       const stats = calcCoopPlayerStats(body.host.level, body.host.weaponBonus);
       const nowMs = Date.now();
       const state: StoredRoomState = {
@@ -365,6 +413,9 @@ export class CoopRaidRoom implements DurableObject {
         phase: "LOBBY",
         jlptLevel: body.jlptLevel,
         category: normalizeCoopCategory(body.jlptLevel, body.category),
+        difficulty,
+        currentWave: 1,
+        totalWaves: profile.totalWaves,
         customLessonIds,
         isPublic: body.isPublic,
         hostCharacterId: body.host.characterId,
@@ -401,19 +452,13 @@ export class CoopRaidRoom implements DurableObject {
             cosmetics: body.host.cosmetics,
           },
         },
-        boss: {
-          ...bossMeta,
-          hp: baseHp,
-          maxHp: baseHp,
-          enraged: false,
-          shieldRoundsLeft: 0,
-        },
+        boss: bossView,
         questions: [],
         currentRoundIndex: 0,
         currentRoundId: null,
         roundStartedAt: null,
         roundEndsAt: null,
-        roundTimeLimitMs: getCoopTimeLimitMs(body.jlptLevel),
+        roundTimeLimitMs: getCoopTimeLimitMs(body.jlptLevel, difficulty),
         answersThisRound: {},
         countdownEndsAt: null,
         lastCountdownSecSent: 3,
@@ -639,15 +684,20 @@ export class CoopRaidRoom implements DurableObject {
         }
         state.jlptLevel = msg.jlptLevel;
         state.category = normalizeCoopCategory(msg.jlptLevel, msg.category);
+        if (msg.difficulty !== undefined) {
+          state.difficulty = normalizeMpDifficulty(msg.difficulty);
+        }
+        const diff = state.difficulty ?? "normal";
+        const profile = getCoopDifficultyProfile(diff);
+        state.currentWave = 1;
+        state.totalWaves = profile.totalWaves;
         state.isPublic = Boolean(msg.isPublic);
-        state.roundTimeLimitMs = getCoopTimeLimitMs(state.jlptLevel);
+        state.roundTimeLimitMs = getCoopTimeLimitMs(state.jlptLevel, diff);
         const count = Math.max(
           MIN_PLAYERS,
           Object.values(state.players).filter((p) => !p.dropped).length,
         );
-        const hp = calcCoopBossHp(count, state.jlptLevel);
-        state.boss.maxHp = hp;
-        state.boss.hp = hp;
+        state.boss = this.buildBossForWave(state.jlptLevel, diff, count, 1);
         await this.saveState(state);
         await this.syncPublicListing(state);
         this.broadcast(this.buildRoomStateMsg(state));
@@ -679,10 +729,13 @@ export class CoopRaidRoom implements DurableObject {
           return;
         }
 
+        const diff = state.difficulty ?? "normal";
+        const profile = getCoopDifficultyProfile(diff);
         const fetched = await this.fetchQuestions(
           state.jlptLevel,
           state.category,
           state.customLessonIds ?? [],
+          diff,
         );
         if (fetched.length < 4) {
           this.send(ws, {
@@ -697,12 +750,15 @@ export class CoopRaidRoom implements DurableObject {
         state.countdownEndsAt = nowMs + COUNTDOWN_MS;
         state.lastCountdownSecSent = 3;
         state.currentRoundIndex = 0;
-        const bossHp = calcCoopBossHp(activePlayers.length, state.jlptLevel);
-        state.boss.maxHp = bossHp;
-        state.boss.hp = bossHp;
-        state.boss.enraged = false;
-        state.boss.shieldRoundsLeft = 0;
-        state.roundTimeLimitMs = getCoopTimeLimitMs(state.jlptLevel);
+        state.currentWave = 1;
+        state.totalWaves = profile.totalWaves;
+        state.boss = this.buildBossForWave(
+          state.jlptLevel,
+          diff,
+          activePlayers.length,
+          1,
+        );
+        state.roundTimeLimitMs = getCoopTimeLimitMs(state.jlptLevel, diff);
 
         await this.saveState(state);
         await this.syncPublicListing(state);
@@ -911,10 +967,50 @@ export class CoopRaidRoom implements DurableObject {
       const alivePlayers = Object.values(state.players).filter(
         (p) => !p.dropped && p.hp > 0,
       );
+      const outOfRounds = state.currentRoundIndex + 1 >= state.questions.length;
+
+      // Transisi Wave 1 (Mini-Boss) -> Wave 2 (Mega Raid Boss) pada Difficulty Sulit/Ekstrem
+      if (
+        state.boss.hp <= 0 &&
+        state.currentWave < state.totalWaves &&
+        alivePlayers.length > 0 &&
+        !outOfRounds
+      ) {
+        state.currentWave += 1;
+        const activeCount = Object.values(state.players).filter(
+          (p) => !p.dropped,
+        ).length;
+        state.boss = this.buildBossForWave(
+          state.jlptLevel,
+          state.difficulty ?? "normal",
+          Math.max(MIN_PLAYERS, activeCount),
+          state.currentWave,
+        );
+        for (const p of Object.values(state.players)) {
+          if (!p.dropped && p.hp > 0) {
+            p.hp = Math.min(p.maxHp, p.hp + COOP_WAVE_CLEAR_HEAL);
+          }
+        }
+        await this.saveState(state);
+        this.broadcast({
+          type: "WAVE_TRANSITION",
+          waveNumber: state.currentWave,
+          totalWaves: state.totalWaves,
+          healedAmount: COOP_WAVE_CLEAR_HEAL,
+          boss: state.boss,
+          players: Object.values(state.players).map((p) =>
+            this.toPlayerView(p, state),
+          ),
+        });
+        state.currentRoundIndex += 1;
+        await this.startNextRound(state);
+        return;
+      }
+
+      const finalBossDead =
+        state.boss.hp <= 0 && state.currentWave >= state.totalWaves;
       const reachedEnd =
-        state.boss.hp <= 0 ||
-        alivePlayers.length === 0 ||
-        state.currentRoundIndex + 1 >= state.questions.length;
+        finalBossDead || alivePlayers.length === 0 || outOfRounds;
 
       if (reachedEnd) {
         await this.finishMatch(state);
@@ -998,7 +1094,10 @@ export class CoopRaidRoom implements DurableObject {
 
     const nowMs = Date.now();
     state.phase = "ROUND_ACTIVE";
-    state.roundTimeLimitMs = getCoopTimeLimitMs(state.jlptLevel);
+    state.roundTimeLimitMs = getCoopTimeLimitMs(
+      state.jlptLevel,
+      state.difficulty ?? "normal",
+    );
     state.currentRoundId = `r${state.currentRoundIndex + 1}-${crypto.randomUUID().slice(0, 8)}`;
     state.roundStartedAt = nowMs;
     state.roundEndsAt = nowMs + state.roundTimeLimitMs;
@@ -1018,6 +1117,7 @@ export class CoopRaidRoom implements DurableObject {
     if (!q || !state.currentRoundId) return;
 
     const participants = Object.values(state.players).filter((p) => !p.dropped);
+    const diffProfile = getCoopDifficultyProfile(state.difficulty ?? "normal");
     const resolution = resolveCoopRound({
       players: participants.map((p) => {
         const ans = state.answersThisRound[p.characterId];
@@ -1039,6 +1139,8 @@ export class CoopRaidRoom implements DurableObject {
       bossMaxHp: state.boss.maxHp,
       bossEnraged: state.boss.enraged,
       bossShieldRoundsLeft: state.boss.shieldRoundsLeft,
+      canEnrage: state.boss.tier === "mega_boss",
+      enrageThresholdRatio: diffProfile.enrageThresholdRatio,
     });
 
     for (const upd of resolution.updatedPlayers) {
@@ -1081,6 +1183,12 @@ export class CoopRaidRoom implements DurableObject {
     state.boss.enraged = resolution.bossEnragedAfter;
     state.boss.shieldRoundsLeft = resolution.bossShieldRoundsAfter;
 
+    const waveCleared =
+      resolution.bossHpAfter <= 0 && state.currentWave < state.totalWaves;
+    const nextWaveBossName = waveCleared
+      ? getWeeklyRaidBossInfo().name
+      : undefined;
+
     const reveal: RoundRevealView = {
       roundId: state.currentRoundId,
       revealedAnswerIndex: q.correctIndex,
@@ -1089,6 +1197,8 @@ export class CoopRaidRoom implements DurableObject {
       allOutSlash: resolution.allOutSlash,
       enrageTriggered: resolution.enrageTriggered,
       shieldBroken: resolution.shieldBroken,
+      waveCleared,
+      nextWaveBossName,
       bossHpAfter: resolution.bossHpAfter,
       outcomes: resolution.outcomes,
     };
@@ -1110,7 +1220,8 @@ export class CoopRaidRoom implements DurableObject {
   }
 
   private async finishMatch(state: StoredRoomState): Promise<void> {
-    const won = state.boss.hp <= 0;
+    const won = state.boss.hp <= 0 && state.currentWave >= state.totalWaves;
+    const diff = state.difficulty ?? "normal";
     const roundsPlayed = Math.min(
       state.questions.length,
       state.currentRoundIndex + 1,
@@ -1136,6 +1247,7 @@ export class CoopRaidRoom implements DurableObject {
       matchId: state.matchId,
       mode: "coop_raid" as const,
       jlptLevel: state.jlptLevel,
+      difficulty: diff,
       roundsPlayed,
       isPracticeSubset,
       participants: allPlayers.map((p) => ({
@@ -1180,6 +1292,7 @@ export class CoopRaidRoom implements DurableObject {
     const summary: MatchSummaryPayload = {
       matchId: state.matchId,
       jlptLevel: state.jlptLevel,
+      difficulty: diff,
       won,
       roundsPlayed,
       customLessonCount: customIds.length,
@@ -1200,11 +1313,14 @@ export class CoopRaidRoom implements DurableObject {
     jlptLevel: JlptLevel,
     category: CoopCategory,
     customLessonIds: readonly string[],
+    difficulty: MpDifficulty = "normal",
   ): Promise<InternalQuestionItem[]> {
     const payload: Record<string, unknown> = {
       jlptLevel,
       category,
-      count: COOP_MAX_ROUNDS,
+      difficulty,
+      progressive: true,
+      count: getCoopMaxRounds(difficulty),
     };
     if (customLessonIds.length >= 5) {
       payload.customLessonIds = [...customLessonIds];

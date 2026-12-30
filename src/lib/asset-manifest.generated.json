@@ -65,7 +65,17 @@
         "/monsters/n5/02-kelinci-tanduk.webp",
         "/monsters/n5/03-roh-wispia.webp"
       ],
+      "miniBosses": [
+        "/monsters/n5/miniboss-01-raja-tikus.webp",
+        "/monsters/n5/miniboss-02-kelelawar-malam.webp",
+        "/monsters/n5/miniboss-03-slime-kembar.webp"
+      ],
+      "captain": "/monsters/n5/captain-kobra-desa.webp",
       "boss": "/monsters/n5/boss-minotaur.webp",
+      "bosses": [
+        "/monsters/n5/boss-minotaur.webp",
+        "/monsters/n5/boss2-leviathan-danau.webp"
+      ],
       "backgrounds": {
         "far": "/backgrounds/n5/far.webp",
         "mid": "/backgrounds/n5/mid.webp",
@@ -78,7 +88,17 @@
         "/monsters/n4/02-tanaman-pemangsa.webp",
         "/monsters/n4/03-burung-hantu-agung.webp"
       ],
+      "miniBosses": [
+        "/monsters/n4/miniboss-01-lamia-rawa.webp",
+        "/monsters/n4/miniboss-02-merak-mistis.webp",
+        "/monsters/n4/miniboss-03-kobra-bambu.webp"
+      ],
+      "captain": "/monsters/n4/captain-arriette.webp",
       "boss": "/monsters/n4/boss-garuda-es.webp",
+      "bosses": [
+        "/monsters/n4/boss-garuda-es.webp",
+        "/monsters/n4/boss2-naga-bumi.webp"
+      ],
       "backgrounds": {
         "far": "/backgrounds/n4/far.webp",
         "mid": "/backgrounds/n4/mid.webp",
@@ -91,7 +111,17 @@
         "/monsters/n3/02-golem-kuil.webp",
         "/monsters/n3/03-peti-mimic.webp"
       ],
+      "miniBosses": [
+        "/monsters/n3/miniboss-01-siluman-vi.webp",
+        "/monsters/n3/miniboss-02-kraken-kabut.webp",
+        "/monsters/n3/miniboss-03-lamia-kuil.webp"
+      ],
+      "captain": "/monsters/n3/captain-golem-emas.webp",
       "boss": "/monsters/n3/boss-phoenix.webp",
+      "bosses": [
+        "/monsters/n3/boss-phoenix.webp",
+        "/monsters/n3/boss2-quetzalcoatl.webp"
+      ],
       "backgrounds": {
         "far": "/backgrounds/n3/far.webp",
         "mid": "/backgrounds/n3/mid.webp",
@@ -104,7 +134,17 @@
         "/monsters/n2/02-siluman-merah.webp",
         "/monsters/n2/03-iblis-bangsawan.webp"
       ],
+      "miniBosses": [
+        "/monsters/n2/miniboss-01-naga-mekanik.webp",
+        "/monsters/n2/miniboss-02-lamia-kastel.webp",
+        "/monsters/n2/miniboss-03-iblis-senja.webp"
+      ],
+      "captain": "/monsters/n2/captain-golem-besi.webp",
       "boss": "/monsters/n2/boss-panglima-bertaring.webp",
+      "bosses": [
+        "/monsters/n2/boss-panglima-bertaring.webp",
+        "/monsters/n2/boss2-alfadriel.webp"
+      ],
       "backgrounds": {
         "far": "/backgrounds/n2/far.webp",
         "mid": "/backgrounds/n2/mid.webp",
@@ -117,7 +157,17 @@
         "/monsters/n1/02-naga-demios.webp",
         "/monsters/n1/03-titan-angin.webp"
       ],
+      "miniBosses": [
+        "/monsters/n1/miniboss-01-paus-waktu.webp",
+        "/monsters/n1/miniboss-02-dewi-surya.webp",
+        "/monsters/n1/miniboss-03-pengawas-kosmik.webp"
+      ],
+      "captain": "/monsters/n1/captain-jupiter.webp",
       "boss": "/monsters/n1/boss-tiamat.webp",
+      "bosses": [
+        "/monsters/n1/boss-tiamat.webp",
+        "/monsters/n1/boss2-god-novus.webp"
+      ],
       "backgrounds": {
         "far": "/backgrounds/n1/far.webp",
         "mid": "/backgrounds/n1/mid.webp",
@@ -1280,7 +1330,7 @@
     "chibi": 1071
   },
   "productionSummary": {
-    "fileCount": 3367,
-    "totalBytes": 35792775
+    "fileCount": 3392,
+    "totalBytes": 38783483
   }
 }

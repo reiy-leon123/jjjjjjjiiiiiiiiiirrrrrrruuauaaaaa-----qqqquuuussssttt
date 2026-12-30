@@ -19,6 +19,7 @@ import { type CharacterGender, JLPT_LEVELS, type JlptLevel } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import { getBasicKanaAudioPaths, getLessonAudioPath } from "@/lib/dojo-audio";
 import {
+  type MpDifficulty,
   type MpVersusModifier,
   useMultiplayerStore,
 } from "@/stores/useMultiplayerStore";
@@ -383,8 +384,14 @@ export function VersusArenaClient({
             </div>
             <p className="text-[11px] text-slate-400">
               {versusMode === "versus_ranked"
-                ? "Versus 1v1 Ranked Arena"
-                : "Friendly Duel (Kode Room)"}
+                ? "Versus 1v1 Ranked Arena · Kesulitan soal menanjak per ronde"
+                : `Friendly Duel · Kesulitan ${
+                    friendlyConfig?.difficulty === "extreme"
+                      ? "Ekstrem"
+                      : friendlyConfig?.difficulty === "hard"
+                        ? "Sulit"
+                        : "Normal"
+                  }`}
             </p>
           </div>
         </div>
@@ -645,6 +652,32 @@ export function VersusArenaClient({
                     </option>
                   ),
                 )}
+              </select>
+            </label>
+
+            <label
+              htmlFor="vs-cfg-difficulty"
+              className="block space-y-1 text-xs font-semibold text-slate-300"
+            >
+              <span>Tingkat Kesulitan Soal</span>
+              <select
+                id="vs-cfg-difficulty"
+                disabled={!isHost}
+                value={friendlyConfig.difficulty ?? "normal"}
+                onChange={(e) =>
+                  sendWs({
+                    type: "UPDATE_FRIENDLY_CONFIG",
+                    config: {
+                      ...friendlyConfig,
+                      difficulty: e.target.value as MpDifficulty,
+                    },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 disabled:opacity-60"
+              >
+                <option value="normal">Normal (Standar)</option>
+                <option value="hard">Sulit (Soal lebih berat · -1d)</option>
+                <option value="extreme">Ekstrem (Soal terberat · -2d)</option>
               </select>
             </label>
 

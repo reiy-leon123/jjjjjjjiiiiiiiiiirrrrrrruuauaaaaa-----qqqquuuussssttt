@@ -23,7 +23,10 @@ import {
   getValidCoopCategories,
 } from "@/lib/mp-categories";
 import type { WeeklyRaidBoss } from "@/lib/mp-raid-rotation";
-import { useMultiplayerStore } from "@/stores/useMultiplayerStore";
+import {
+  type MpDifficulty,
+  useMultiplayerStore,
+} from "@/stores/useMultiplayerStore";
 import { CoopHUD } from "./CoopHUD";
 import { EmoteBar } from "./EmoteBar";
 import { MatchSummaryModal } from "./MatchSummaryModal";
@@ -69,6 +72,28 @@ const CATEGORY_LABELS: Record<CoopQuestionCategory, string> = {
   listening: "Listening (Audio)",
 };
 
+const DIFFICULTY_META: Record<
+  MpDifficulty,
+  { label: string; badgeClass: string; summary: string }
+> = {
+  normal: {
+    label: "Normal",
+    badgeClass: "border-emerald-500/45 bg-emerald-500/15 text-emerald-300",
+    summary: "1 Wave Raid Boss · 12 ronde · 1× hadiah",
+  },
+  hard: {
+    label: "Sulit",
+    badgeClass: "border-amber-500/45 bg-amber-500/15 text-amber-300",
+    summary: "Wave 1 Mini-Boss → Wave 2 Mega Boss · 16 ronde · +40% hadiah",
+  },
+  extreme: {
+    label: "Ekstrem",
+    badgeClass: "border-rose-500/50 bg-rose-500/15 text-rose-300",
+    summary:
+      "Wave 1 Mini-Boss → Wave 2 Mega Boss Enrage 60% · 20 ronde · +80% hadiah",
+  },
+};
+
 export function CoopArenaClient({
   code,
   character,
@@ -93,6 +118,7 @@ export function CoopArenaClient({
   const roomPhase = useMultiplayerStore((s) => s.roomPhase);
   const jlptLevel = useMultiplayerStore((s) => s.jlptLevel);
   const category = useMultiplayerStore((s) => s.category);
+  const difficulty = useMultiplayerStore((s) => s.difficulty);
   const customLessonIds = useMultiplayerStore((s) => s.customLessonIds);
   const customLessonCount = useMultiplayerStore((s) => s.customLessonCount);
   const isPracticeSubset = useMultiplayerStore((s) => s.isPracticeSubset);
@@ -232,6 +258,13 @@ export function CoopArenaClient({
             audioEngine.playSfx(reveal.allOutSlash ? "crit" : "attack");
             return;
           }
+          case "WAVE_TRANSITION":
+            st.applyWaveTransition(
+              msg as Parameters<typeof st.applyWaveTransition>[0],
+            );
+            audioEngine.playSfx("boss_intro");
+            audioEngine.playSfx("heal");
+            return;
           case "ITEM_USED":
             st.applyItemUsed(msg as Parameters<typeof st.applyItemUsed>[0]);
             audioEngine.playSfx(msg.item === "onigiri" ? "heal" : "buff");
@@ -358,6 +391,11 @@ export function CoopArenaClient({
               </span>
               <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
                 {jlptLevel}
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${DIFFICULTY_META[difficulty].badgeClass}`}
+              >
+                {DIFFICULTY_META[difficulty].label}
               </span>
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -538,6 +576,7 @@ export function CoopArenaClient({
                     type: "UPDATE_CONFIG",
                     jlptLevel: nextLevel,
                     category: nextCat,
+                    difficulty,
                     isPublic,
                   });
                 }}
@@ -565,6 +604,7 @@ export function CoopArenaClient({
                     type: "UPDATE_CONFIG",
                     jlptLevel,
                     category: e.target.value as CoopQuestionCategory,
+                    difficulty,
                     isPublic,
                   })
                 }
@@ -576,6 +616,39 @@ export function CoopArenaClient({
                   </option>
                 ))}
               </select>
+            </label>
+
+            <label
+              htmlFor="coop-cfg-difficulty"
+              className="block space-y-1 text-xs font-semibold text-slate-300"
+            >
+              <span>Tingkat Kesulitan &amp; Wave</span>
+              <select
+                id="coop-cfg-difficulty"
+                disabled={!isHost}
+                value={difficulty}
+                onChange={(e) =>
+                  sendWs({
+                    type: "UPDATE_CONFIG",
+                    jlptLevel,
+                    category,
+                    difficulty: e.target.value as MpDifficulty,
+                    isPublic,
+                  })
+                }
+                className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 disabled:opacity-60"
+              >
+                <option value="normal">Normal (1 Wave · 1× Hadiah)</option>
+                <option value="hard">
+                  Sulit (Mini-Boss → Mega Boss · +40%)
+                </option>
+                <option value="extreme">
+                  Ekstrem (Mini-Boss → Mega Boss Enrage · +80%)
+                </option>
+              </select>
+              <p className="text-[11px] font-normal text-slate-400">
+                {DIFFICULTY_META[difficulty].summary}
+              </p>
             </label>
 
             <div className="space-y-1.5 rounded-2xl border border-slate-800 bg-night-950/80 p-3">
@@ -623,6 +696,7 @@ export function CoopArenaClient({
                     type: "UPDATE_CONFIG",
                     jlptLevel,
                     category,
+                    difficulty,
                     isPublic: e.target.checked,
                   })
                 }
@@ -734,6 +808,7 @@ export function CoopArenaClient({
             type: "UPDATE_CONFIG",
             jlptLevel,
             category,
+            difficulty,
             isPublic,
             customLessonIds: ids,
           })

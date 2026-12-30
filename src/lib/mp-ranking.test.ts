@@ -92,6 +92,38 @@ describe("mp-ranking (WIB Lazy Reset, MMR & Rewards)", () => {
     expect(firstClear.coinsGained).toBe(80);
     expect(firstClear.honorTokensGained).toBe(60);
 
+    const hardWin = calculateMultiplayerRewards({
+      mode: "coop_raid",
+      jlptLevel: "N5",
+      difficulty: "hard",
+      won: true,
+      correctCount: 10,
+      isDailyFirstClear: false,
+      hasMvpAward: false,
+      isShadowOpponent: false,
+      isWalkover: false,
+      dailyFriendlyRewardCount: 0,
+    });
+    expect(hardWin.expGained).toBe(84);
+    expect(hardWin.coinsGained).toBe(56);
+    expect(hardWin.honorTokensGained).toBe(35);
+
+    const extremeWin = calculateMultiplayerRewards({
+      mode: "coop_raid",
+      jlptLevel: "N5",
+      difficulty: "extreme",
+      won: true,
+      correctCount: 14,
+      isDailyFirstClear: false,
+      hasMvpAward: false,
+      isShadowOpponent: false,
+      isWalkover: false,
+      dailyFriendlyRewardCount: 0,
+    });
+    expect(extremeWin.expGained).toBe(108);
+    expect(extremeWin.coinsGained).toBe(72);
+    expect(extremeWin.honorTokensGained).toBe(45);
+
     const friendlyCapped = calculateMultiplayerRewards({
       mode: "versus_friendly",
       jlptLevel: "N3",

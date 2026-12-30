@@ -1,6 +1,7 @@
 import type {
   CoopCategory,
   JlptLevel,
+  MpDifficulty,
   RaidBossView,
   RoundRevealPlayerOutcome,
   VersusFriendlyConfig,
@@ -18,7 +19,72 @@ export const COOP_BOSS_FACTORS: Record<JlptLevel, number> = {
   N1: 1.4,
 };
 
+export interface CoopDifficultyProfile {
+  key: MpDifficulty;
+  label: string;
+  totalWaves: number;
+  miniBossHpFactor: number;
+  bossHpMultiplier: number;
+  maxRounds: number;
+  timerDeltaMs: number;
+  enrageThresholdRatio: number;
+  rewardMultiplier: number;
+}
+
+export const COOP_DIFFICULTY_PROFILES: Record<
+  MpDifficulty,
+  CoopDifficultyProfile
+> = {
+  normal: {
+    key: "normal",
+    label: "Normal",
+    totalWaves: 1,
+    miniBossHpFactor: 0,
+    bossHpMultiplier: 1.0,
+    maxRounds: 12,
+    timerDeltaMs: 0,
+    enrageThresholdRatio: 0.5,
+    rewardMultiplier: 1.0,
+  },
+  hard: {
+    key: "hard",
+    label: "Sulit",
+    totalWaves: 2,
+    miniBossHpFactor: 0.45,
+    bossHpMultiplier: 1.45,
+    maxRounds: 16,
+    timerDeltaMs: -1_000,
+    enrageThresholdRatio: 0.5,
+    rewardMultiplier: 1.4,
+  },
+  extreme: {
+    key: "extreme",
+    label: "Ekstrem",
+    totalWaves: 2,
+    miniBossHpFactor: 0.65,
+    bossHpMultiplier: 2.0,
+    maxRounds: 20,
+    timerDeltaMs: -2_000,
+    enrageThresholdRatio: 0.6,
+    rewardMultiplier: 1.8,
+  },
+};
+
+export function normalizeMpDifficulty(raw: unknown): MpDifficulty {
+  if (raw === "hard" || raw === "extreme") return raw;
+  return "normal";
+}
+
+export function getCoopDifficultyProfile(
+  difficulty: MpDifficulty = "normal",
+): CoopDifficultyProfile {
+  return (
+    COOP_DIFFICULTY_PROFILES[difficulty] ?? COOP_DIFFICULTY_PROFILES.normal
+  );
+}
+
 export const COOP_BOSS_COUNTER_DMG = 25;
+export const COOP_WAVE_CLEAR_HEAL = 20;
 export const COOP_CRIT_REMAINING_RATIO = 0.7;
 export const COOP_ALL_OUT_MULTIPLIER = 1.35;
 export const COOP_ENRAGE_SHIELD_FACTOR = 0.7;
@@ -123,9 +189,92 @@ const RAID_BOSS_ROTATION: ReadonlyArray<{
   },
 ];
 
+const RAID_MINI_BOSS_BY_JLPT: Record<
+  JlptLevel,
+  {
+    slug: string;
+    jlptOrigin: JlptLevel;
+    name: string;
+    title: string;
+    jpTitle: string;
+    spritePath: string;
+    accentHex: string;
+  }
+> = {
+  N5: {
+    slug: "raja-tikus",
+    jlptOrigin: "N5",
+    name: "Raja Tikus Ritz",
+    title: "Mini-Boss Gerbang Desa",
+    jpTitle: "大鼠リッツ",
+    spritePath: "/monsters/n5/miniboss-01-raja-tikus.webp",
+    accentHex: "#f59e0b",
+  },
+  N4: {
+    slug: "lamia-rawa",
+    jlptOrigin: "N4",
+    name: "Lamia Rawa",
+    title: "Mini-Boss Hutan Bambu",
+    jpTitle: "沼のラミア",
+    spritePath: "/monsters/n4/miniboss-01-lamia-rawa.webp",
+    accentHex: "#34d399",
+  },
+  N3: {
+    slug: "kraken-kabut",
+    jlptOrigin: "N3",
+    name: "Kraken Kabut",
+    title: "Mini-Boss Kuil Kabut",
+    jpTitle: "深霧のクラーケン",
+    spritePath: "/monsters/n3/miniboss-02-kraken-kabut.webp",
+    accentHex: "#38bdf8",
+  },
+  N2: {
+    slug: "naga-mekanik",
+    jlptOrigin: "N2",
+    name: "Naga Mekanik Gearex",
+    title: "Mini-Boss Kastel Senja",
+    jpTitle: "歯車龍ギアレクス",
+    spritePath: "/monsters/n2/miniboss-01-naga-mekanik.webp",
+    accentHex: "#fbbf24",
+  },
+  N1: {
+    slug: "paus-waktu",
+    jlptOrigin: "N1",
+    name: "Paus Waktu Khronos",
+    title: "Mini-Boss Puncak Aruji",
+    jpTitle: "時空鯨クロノス",
+    spritePath: "/monsters/n1/miniboss-01-paus-waktu.webp",
+    accentHex: "#818cf8",
+  },
+};
+
+export function getCoopMiniBossInfo(
+  jlptLevel: JlptLevel,
+): Omit<
+  RaidBossView,
+  | "hp"
+  | "maxHp"
+  | "enraged"
+  | "shieldRoundsLeft"
+  | "tier"
+  | "waveNumber"
+  | "totalWaves"
+> {
+  return RAID_MINI_BOSS_BY_JLPT[jlptLevel] ?? RAID_MINI_BOSS_BY_JLPT.N5;
+}
+
 export function getWeeklyRaidBossInfo(
   nowMs = Date.now(),
-): Omit<RaidBossView, "hp" | "maxHp" | "enraged" | "shieldRoundsLeft"> {
+): Omit<
+  RaidBossView,
+  | "hp"
+  | "maxHp"
+  | "enraged"
+  | "shieldRoundsLeft"
+  | "tier"
+  | "waveNumber"
+  | "totalWaves"
+> {
   const d = new Date(nowMs + WIB_OFFSET_MS);
   const target = new Date(
     Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
@@ -169,13 +318,37 @@ export function calcCoopPlayerStats(
 export function calcCoopBossHp(
   playerCount: number,
   jlptLevel: JlptLevel,
+  difficulty: MpDifficulty = "normal",
 ): number {
   const safeN = Math.max(2, Math.min(4, Math.floor(playerCount)));
-  return Math.round(safeN * 180 * COOP_BOSS_FACTORS[jlptLevel]);
+  const profile = getCoopDifficultyProfile(difficulty);
+  return Math.round(
+    safeN * 180 * COOP_BOSS_FACTORS[jlptLevel] * profile.bossHpMultiplier,
+  );
 }
 
-export function getCoopTimeLimitMs(jlptLevel: JlptLevel): number {
-  return jlptLevel === "N2" || jlptLevel === "N1" ? 12_000 : 10_000;
+export function calcCoopMiniBossHp(
+  playerCount: number,
+  jlptLevel: JlptLevel,
+  difficulty: MpDifficulty = "hard",
+): number {
+  const safeN = Math.max(2, Math.min(4, Math.floor(playerCount)));
+  const profile = getCoopDifficultyProfile(difficulty);
+  const factor = Math.max(0.4, profile.miniBossHpFactor);
+  return Math.round(safeN * 180 * COOP_BOSS_FACTORS[jlptLevel] * factor);
+}
+
+export function getCoopMaxRounds(difficulty: MpDifficulty = "normal"): number {
+  return getCoopDifficultyProfile(difficulty).maxRounds;
+}
+
+export function getCoopTimeLimitMs(
+  jlptLevel: JlptLevel,
+  difficulty: MpDifficulty = "normal",
+): number {
+  const base = jlptLevel === "N2" || jlptLevel === "N1" ? 12_000 : 10_000;
+  const delta = getCoopDifficultyProfile(difficulty).timerDeltaMs;
+  return Math.max(7_000, base + delta);
 }
 
 export function applyBossDisconnectDiscount(
@@ -224,6 +397,8 @@ export function resolveCoopRound(params: {
   bossMaxHp: number;
   bossEnraged: boolean;
   bossShieldRoundsLeft: number;
+  canEnrage?: boolean;
+  enrageThresholdRatio?: number;
 }): CoopRoundResolution {
   const alivePlayers = params.players.filter((p) => p.hp > 0);
   let allOutSlash = alivePlayers.length > 0;
@@ -348,10 +523,13 @@ export function resolveCoopRound(params: {
   const bossHpAfter = Math.max(0, params.bossHp - totalDamageDealt);
   let bossEnragedAfter = params.bossEnraged;
   let enrageTriggered = false;
+  const allowEnrage = params.canEnrage !== false;
+  const enrageThreshold = params.enrageThresholdRatio ?? 0.5;
   if (
+    allowEnrage &&
     !bossEnragedAfter &&
     bossHpAfter > 0 &&
-    bossHpAfter < params.bossMaxHp * 0.5
+    bossHpAfter < params.bossMaxHp * enrageThreshold
   ) {
     bossEnragedAfter = true;
     shieldRoundsLeft = 2;
@@ -461,7 +639,10 @@ export function getVersusTimeLimitMs(
 ): number {
   if (mode === "versus_friendly" && friendlyConfig) {
     if (friendlyConfig.modifier === "blitz_5s") return 5_000;
-    return friendlyConfig.timeLimitSec * 1000;
+    const baseMs = friendlyConfig.timeLimitSec * 1000;
+    const diff = normalizeMpDifficulty(friendlyConfig.difficulty);
+    const deltaMs = diff === "extreme" ? -2_000 : diff === "hard" ? -1_000 : 0;
+    return Math.max(5_000, baseMs + deltaMs);
   }
   return jlptLevel === "N2" || jlptLevel === "N1" ? 12_000 : 10_000;
 }

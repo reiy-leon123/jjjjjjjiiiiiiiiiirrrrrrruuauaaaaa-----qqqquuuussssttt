@@ -46,6 +46,13 @@ export const createCharacterSchema = z
 
 export type CreateCharacterInput = z.infer<typeof createCharacterSchema>;
 
+export const briefingQuerySchema = z
+  .object({
+    jlptLevel: jlptLevelSchema,
+    stage: z.number().int().min(1).max(200).optional(),
+  })
+  .strict();
+
 export const questionQuerySchema = z
   .object({
     jlptLevel: jlptLevelSchema,
@@ -55,8 +62,8 @@ export const questionQuerySchema = z
     excludeLessonIds: z.array(z.string().min(1).max(64)).max(16).optional(),
     rageCountUsed: z.number().int().min(0).max(5).optional(),
     turnsSinceLastRage: z.number().int().min(0).max(50).optional(),
-    monsterHp: z.number().int().min(0).max(2000).optional(),
-    monsterMaxHp: z.number().int().min(1).max(2000).optional(),
+    monsterHp: z.number().int().min(0).max(15_000).optional(),
+    monsterMaxHp: z.number().int().min(1).max(15_000).optional(),
   })
   .strict();
 
@@ -70,7 +77,8 @@ export const submitAnswerSchema = z
     isTimeout: z.boolean().default(false),
     elapsedMs: z.number().int().min(0).max(120_000),
     encounterIndex: z.number().int().min(0).max(5).default(0),
-    monsterRemainingHp: z.number().int().min(0).max(2000).optional(),
+    monsterRemainingHp: z.number().int().min(0).max(15_000).optional(),
+    isAmbush: z.boolean().default(false),
     usedAssistItem: z.boolean().default(false),
     challengeToken: z.string().min(10).max(2400).optional(),
   })
@@ -101,7 +109,14 @@ export const srsOverrideSchema = z
 export const checkpointActionSchema = z
   .object({
     jlptLevel: jlptLevelSchema,
-    mode: z.enum(["reach", "respawn", "restart_stage", "stage_clear"]),
+    mode: z.enum([
+      "reach",
+      "respawn",
+      "restart_stage",
+      "stage_clear",
+      "select_stage",
+    ]),
+    targetStage: z.number().int().min(1).max(200).optional(),
     startedFromCheckpoint: z.number().int().min(0).max(9999).default(0),
     monstersDefeated: z.number().int().min(0).max(500).default(0),
     questionsCorrect: z.number().int().min(0).max(500).default(0),

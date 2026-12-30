@@ -263,6 +263,7 @@ const JLPT_INDEX: Record<JlptLevel, number> = {
 export interface MultiplayerRewardInput {
   mode: MultiplayerMode;
   jlptLevel: JlptLevel;
+  difficulty?: "normal" | "hard" | "extreme";
   won: boolean;
   correctCount: number;
   isDailyFirstClear: boolean;
@@ -305,12 +306,19 @@ export function calculateMultiplayerRewards(
           isPracticeSubset: true,
         };
       }
+      const diffMult =
+        input.difficulty === "extreme"
+          ? 1.8
+          : input.difficulty === "hard"
+            ? 1.4
+            : 1.0;
       const baseTokens = 25;
       const mult = input.isDailyFirstClear ? 2 : 1;
       return {
-        expGained: baseExp,
-        coinsGained: baseCoins * mult,
-        honorTokensGained: baseTokens * mult + mvpBonusTokens,
+        expGained: Math.round(baseExp * diffMult),
+        coinsGained: Math.round(baseCoins * diffMult) * mult,
+        honorTokensGained:
+          Math.round(baseTokens * diffMult) * mult + mvpBonusTokens,
         mvpBonusTokens,
         dailyFirstClearApplied: input.isDailyFirstClear,
         friendlyLimitReached: false,

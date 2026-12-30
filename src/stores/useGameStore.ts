@@ -7,7 +7,11 @@ import type {
   QuestionFormat,
   StudyMode,
 } from "@/db/schema";
-import { expToNextLevel, type MonsterSpec } from "@/lib/combat";
+import {
+  expToNextLevel,
+  type MonsterSpec,
+  type StageEnderTier,
+} from "@/lib/combat";
 import type { OwnedConsumableDTO } from "@/lib/shop-service";
 
 export type GamePhase =
@@ -82,6 +86,7 @@ export interface PlayerCombatState {
 
 export interface StageClearInfo {
   bossName: string;
+  enderTier: StageEnderTier;
   unlockedStage: number;
   coinsGained: number;
 }
@@ -179,6 +184,13 @@ interface GameStoreState {
     encounterIndex: number,
     isShortcutGate?: boolean,
   ) => void;
+  spawnAmbushEncounter: (monster: MonsterSpec) => void;
+  applyStageSelected: (payload: {
+    currentStage: number;
+    lastCheckpoint: number;
+    highestCheckpoint: number;
+    currentHp: number;
+  }) => void;
   clearMonster: () => void;
   setActiveQuestion: (question: ActiveQuestion | null) => void;
   setBossRageActive: (active: boolean) => void;
@@ -220,6 +232,7 @@ interface GameStoreState {
     highestCheckpoint: number;
     currentHp: number;
     bossName: string;
+    enderTier: StageEnderTier;
     coinsGained: number;
   }) => void;
   applyRespawn: (fullHp: number) => void;
@@ -367,6 +380,44 @@ export const useGameStore = create<GameStoreState>((set) => ({
       turnsSinceLastRage: 0,
       activeQuestion: null,
     }),
+
+  spawnAmbushEncounter: (monster) =>
+    set({
+      phase: "ENCOUNTER",
+      currentMonster: {
+        ...monster,
+        hp: monster.maxHp,
+        isShortcutGate: false,
+        isAmbush: true,
+      },
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
+      activeQuestion: null,
+    }),
+
+  applyStageSelected: (payload) =>
+    set((state) => ({
+      phase: "EXPLORING",
+      isPaused: true,
+      currentStage: payload.currentStage,
+      currentCheckpoint: payload.lastCheckpoint,
+      highestCheckpoint: payload.highestCheckpoint,
+      startedFromCheckpoint: payload.lastCheckpoint,
+      distanceProgress: 0,
+      triggeredMilestones: { ...EMPTY_MILESTONES },
+      encounterIndex: 0,
+      currentMonster: null,
+      bossRageActive: false,
+      bossRageCountUsed: 0,
+      turnsSinceLastRage: 0,
+      activeQuestion: null,
+      lastStageClearInfo: null,
+      playerStats: {
+        ...state.playerStats,
+        hp: payload.currentHp,
+      },
+    })),
 
   clearMonster: () =>
     set({
@@ -559,6 +610,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
       },
       lastStageClearInfo: {
         bossName: payload.bossName,
+        enderTier: payload.enderTier,
         unlockedStage: payload.currentStage,
         coinsGained: payload.coinsGained,
       },

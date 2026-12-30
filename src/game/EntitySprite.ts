@@ -9,6 +9,7 @@ import {
 } from "pixi.js";
 import type { CharacterGender } from "@/db/schema";
 import { PLAYER_ANIM_FRAMING, type PlayerSpriteState } from "@/lib/assets";
+import type { MonsterTier } from "@/lib/combat";
 import type { LoadedMonsterFrames, LoadedPlayerFrames } from "./AssetLoader";
 
 export type PlayerAnimState = PlayerSpriteState;
@@ -225,9 +226,12 @@ export class MonsterEntity {
   private readonly sprite: AnimatedSprite;
   private readonly shadow: Graphics;
   private readonly monsterSets: LoadedMonsterFrames[];
-  private readonly bossSet: LoadedMonsterFrames;
+  private readonly miniBossSets: LoadedMonsterFrames[];
+  private readonly captainSet: LoadedMonsterFrames;
+  private readonly bossSets: LoadedMonsterFrames[];
   private currentSet: LoadedMonsterFrames;
   private animState: MonsterAnimState = "idle";
+  private tier: MonsterTier = "normal";
   private isBoss = false;
   private isRage = false;
   private visible = false;
@@ -244,21 +248,24 @@ export class MonsterEntity {
 
   constructor(
     monsterSets: LoadedMonsterFrames[],
-    bossSet: LoadedMonsterFrames,
+    bossSetOrList: LoadedMonsterFrames | LoadedMonsterFrames[],
+    miniBossSets?: LoadedMonsterFrames[],
+    captainSet?: LoadedMonsterFrames,
   ) {
     this.monsterSets = monsterSets;
-    this.bossSet = bossSet;
-    this.currentSet = monsterSets[0] ?? bossSet;
+    this.bossSets = Array.isArray(bossSetOrList)
+      ? bossSetOrList
+      : [bossSetOrList];
+    const primaryBoss = this.bossSets[0] ?? monsterSets[0];
+    this.miniBossSets =
+      miniBossSets && miniBossSets.length > 0 ? miniBossSets : [primaryBoss];
+    this.captainSet = captainSet ?? primaryBoss;
+    this.currentSet = monsterSets[0] ?? primaryBoss;
     this.shadow = new Graphics();
     this.shadow.ellipse(0, 0, 38, 8).fill({ color: 0x000000, alpha: 0.45 });
 
     this.aura = new Graphics();
-    this.aura.circle(0, -86, 86).fill({ color: 0xe11d48, alpha: 0.16 });
-    this.aura.circle(0, -86, 68).stroke({
-      color: 0xfbbf24,
-      width: 3,
-      alpha: 0.35,
-    });
+    this.drawAuraForTier("mega_boss");
     this.aura.visible = false;
 
     this.sprite = new AnimatedSprite(this.currentSet.idle);
@@ -267,6 +274,32 @@ export class MonsterEntity {
     this.sprite.play();
     this.container.addChild(this.shadow, this.aura, this.sprite);
     this.container.visible = false;
+  }
+
+  private drawAuraForTier(tier: MonsterTier): void {
+    this.aura.clear();
+    if (tier === "mega_boss") {
+      this.aura.circle(0, -86, 88).fill({ color: 0xe11d48, alpha: 0.18 });
+      this.aura.circle(0, -86, 70).stroke({
+        color: 0xfbbf24,
+        width: 3,
+        alpha: 0.42,
+      });
+    } else if (tier === "mini_boss") {
+      this.aura.circle(0, -76, 72).fill({ color: 0xf59e0b, alpha: 0.14 });
+      this.aura.circle(0, -76, 56).stroke({
+        color: 0xfb923c,
+        width: 2.5,
+        alpha: 0.36,
+      });
+    } else if (tier === "captain") {
+      this.aura.circle(0, -70, 62).fill({ color: 0x38bdf8, alpha: 0.12 });
+      this.aura.circle(0, -70, 48).stroke({
+        color: 0x7dd3fc,
+        width: 2,
+        alpha: 0.32,
+      });
+    }
   }
 
   public setLayout(
@@ -285,9 +318,15 @@ export class MonsterEntity {
 
   private effectiveHeight(): number {
     if (this.currentSet.isAnimated) {
-      return this.isBoss ? this.targetHeight * 1.8 : this.targetHeight * 1.28;
+      if (this.tier === "mega_boss") return this.targetHeight * 1.85;
+      if (this.tier === "mini_boss") return this.targetHeight * 1.56;
+      if (this.tier === "captain") return this.targetHeight * 1.44;
+      return this.targetHeight * 1.28;
     }
-    return this.isBoss ? this.targetHeight * 1.5 : this.targetHeight;
+    if (this.tier === "mega_boss") return this.targetHeight * 1.55;
+    if (this.tier === "mini_boss") return this.targetHeight * 1.3;
+    if (this.tier === "captain") return this.targetHeight * 1.18;
+    return this.targetHeight;
   }
 
   private applyScale(): void {
@@ -295,7 +334,15 @@ export class MonsterEntity {
     if (!tex) return;
     const scale = computeScaleToHeight(tex, this.effectiveHeight());
     this.sprite.scale.set(scale, scale);
-    this.shadow.scale.set(this.isBoss ? 1.55 : 1, 1);
+    const shadowScale =
+      this.tier === "mega_boss"
+        ? 1.6
+        : this.tier === "mini_boss"
+          ? 1.32
+          : this.tier === "captain"
+            ? 1.18
+            : 1;
+    this.shadow.scale.set(shadowScale, 1);
   }
 
   private setAnimState(next: MonsterAnimState, force = false): void {
@@ -321,14 +368,36 @@ export class MonsterEntity {
   }
 
   public spawn(variantIndex: number, isBoss = false): void {
-    this.isBoss = isBoss;
+    this.spawnByTier(isBoss ? "mega_boss" : "normal", variantIndex);
+  }
+
+  public spawnByTier(tier: MonsterTier, spriteIndex = 0): void {
+    const safeIdx = Math.max(0, Math.floor(spriteIndex));
+    this.tier = tier;
+    this.isBoss = tier !== "normal";
     this.isRage = false;
-    this.currentSet = isBoss
-      ? this.bossSet
-      : (this.monsterSets[variantIndex % this.monsterSets.length] ??
+
+    if (tier === "mega_boss") {
+      this.currentSet =
+        this.bossSets[safeIdx % this.bossSets.length] ??
+        this.bossSets[0] ??
+        this.monsterSets[0];
+    } else if (tier === "mini_boss") {
+      this.currentSet =
+        this.miniBossSets[safeIdx % this.miniBossSets.length] ??
+        this.miniBossSets[0] ??
+        this.bossSets[0];
+    } else if (tier === "captain") {
+      this.currentSet = this.captainSet;
+    } else {
+      this.currentSet =
+        this.monsterSets[safeIdx % this.monsterSets.length] ??
         this.monsterSets[0] ??
-        this.bossSet);
-    this.aura.visible = isBoss;
+        this.bossSets[0];
+    }
+
+    this.drawAuraForTier(tier);
+    this.aura.visible = tier !== "normal";
     this.visible = true;
     this.actionTimer = 0;
     this.defeatTimer = 0;
@@ -343,14 +412,15 @@ export class MonsterEntity {
   }
 
   public setRageMode(active: boolean): void {
-    this.isRage = this.isBoss && active;
-    if (this.isBoss) {
+    this.isRage = this.tier === "mega_boss" && active;
+    if (this.tier === "mega_boss") {
       this.aura.visible = true;
     }
   }
 
   public hideImmediate(): void {
     this.visible = false;
+    this.tier = "normal";
     this.isBoss = false;
     this.isRage = false;
     this.aura.visible = false;

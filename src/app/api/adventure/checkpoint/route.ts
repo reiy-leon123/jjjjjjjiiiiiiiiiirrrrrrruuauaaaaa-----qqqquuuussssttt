@@ -8,9 +8,11 @@ import { requireOwnedCharacter } from "@/lib/auth-guard";
 import {
   CHECKPOINTS_PER_STAGE,
   calculateCheckpointHeal,
+  getHighestUnlockedStage,
   isBossCheckpointSegment,
 } from "@/lib/combat";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import { getStageBriefingData } from "@/lib/stage-curriculum";
 import { checkpointActionSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
@@ -204,6 +206,48 @@ export async function POST(request: Request) {
       };
     }
 
+    if (data.mode === "select_stage") {
+      const highestUnlockedStage = Math.max(
+        stage.currentStage,
+        getHighestUnlockedStage(stage.highestCheckpoint),
+      );
+      const targetStage = data.targetStage ?? stage.currentStage;
+      if (targetStage < 1 || targetStage > highestUnlockedStage) {
+        return {
+          forbiddenMessage: `Stage ${targetStage} belum terbuka. Maksimal Stage ${highestUnlockedStage}.`,
+        };
+      }
+
+      const targetCheckpoint = (targetStage - 1) * CHECKPOINTS_PER_STAGE;
+      const [updatedStage] = await tx
+        .update(stageProgress)
+        .set({
+          currentStage: targetStage,
+          lastCheckpoint: targetCheckpoint,
+          currentHp: character.maxHp,
+          updatedAt: now,
+        })
+        .where(eq(stageProgress.id, stage.id))
+        .returning();
+
+      const [updatedChar] = await tx
+        .update(characters)
+        .set({
+          lastPlayedJlpt: data.jlptLevel,
+          updatedAt: now,
+        })
+        .where(eq(characters.id, character.id))
+        .returning();
+
+      return {
+        stageProgress: updatedStage ?? stage,
+        character: updatedChar ?? character,
+        autoSaveSlot: null,
+        healedAmount: 0,
+        highestUnlockedStage,
+      };
+    }
+
     // restart_stage
     const [updatedStage] = await tx
       .update(stageProgress)
@@ -232,6 +276,22 @@ export async function POST(request: Request) {
       healedAmount: 0,
     };
   });
+
+  if ("forbiddenMessage" in result && result.forbiddenMessage) {
+    return apiError(403, "FORBIDDEN", result.forbiddenMessage);
+  }
+
+  if (data.mode === "select_stage" && result.stageProgress) {
+    const briefing = await getStageBriefingData({
+      characterId: character.id,
+      jlptLevel: data.jlptLevel,
+      stage: result.stageProgress.currentStage,
+      highestUnlockedStage:
+        result.highestUnlockedStage ??
+        getHighestUnlockedStage(result.stageProgress.highestCheckpoint),
+    });
+    return NextResponse.json({ ...result, briefing });
+  }
 
   return NextResponse.json(result);
 }

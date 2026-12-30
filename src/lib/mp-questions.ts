@@ -27,6 +27,8 @@ const NON_LISTENING_DIRECTIONS: ReadonlyArray<
   Exclude<StudyMode, "mixed" | "listening">
 > = ["jp_to_romaji", "jp_to_meaning", "romaji_to_jp", "meaning_to_jp"];
 
+export type MpDifficulty = "normal" | "hard" | "extreme";
+
 export interface MultiplayerInternalQuestion {
   cardKey: string;
   sourceType: SrsSourceType;
@@ -40,6 +42,8 @@ export interface MultiplayerInternalQuestion {
   correctIndex: 0 | 1 | 2 | 3;
   explanation: string;
   audioUrl?: string | null;
+  /** Bobot internal kesulitan untuk pengurutan progresif ronde 1..N (tidak dikirim ke client). */
+  difficultyRank?: number;
 }
 
 function shuffle<T>(items: readonly T[], rng: () => number): T[] {
@@ -103,6 +107,8 @@ export async function selectMultiplayerQuestions(params: {
   category?: CoopQuestionCategory;
   count?: number;
   customLessonIds?: readonly string[];
+  difficulty?: MpDifficulty;
+  progressive?: boolean;
   rng?: () => number;
 }): Promise<MultiplayerInternalQuestion[]> {
   const rng = params.rng ?? Math.random;
@@ -111,6 +117,8 @@ export async function selectMultiplayerQuestions(params: {
     params.jlptLevel,
     params.category ?? "mixed",
   );
+  const mpDifficulty: MpDifficulty = params.difficulty ?? "normal";
+  const progressive = Boolean(params.progressive);
 
   const uniqueCustomIds = params.customLessonIds
     ? [
@@ -391,6 +399,8 @@ export async function selectMultiplayerQuestions(params: {
       options,
       correctIndex: safeIdx,
       explanation: row.explanation,
+      difficultyRank:
+        row.difficulty === "boss" ? 3 : row.difficulty === "shortcut" ? 2 : 1,
     });
   }
 
@@ -533,13 +543,36 @@ export async function selectMultiplayerQuestions(params: {
       ],
       correctIndex: safeIdx,
       explanation: unsealed.explanation,
+      difficultyRank:
+        lesson.category === "kanji"
+          ? dir === "meaning_to_jp" || dir === "romaji_to_jp"
+            ? 2
+            : 1
+          : 1,
     });
   }
 
-  const staticMatching = shuffle(
-    staticAll.filter((q) => matchesCategory(q.category, category)),
+  const rawStaticMatching = staticAll.filter((q) =>
+    matchesCategory(q.category, category),
+  );
+  const hardStatic = shuffle(
+    rawStaticMatching.filter((q) => (q.difficultyRank ?? 1) >= 2),
     rng,
   );
+  const normalStatic = shuffle(
+    rawStaticMatching.filter((q) => (q.difficultyRank ?? 1) < 2),
+    rng,
+  );
+  const staticMatching =
+    mpDifficulty === "extreme"
+      ? [...hardStatic, ...normalStatic]
+      : mpDifficulty === "hard"
+        ? [
+            ...hardStatic.slice(0, Math.ceil(targetCount * 0.5)),
+            ...normalStatic,
+            ...hardStatic,
+          ]
+        : shuffle(rawStaticMatching, rng);
   const shuffledDynamic = shuffle(dynamicMatching, rng);
 
   const selected: MultiplayerInternalQuestion[] = [];
@@ -556,8 +589,12 @@ export async function selectMultiplayerQuestions(params: {
   };
 
   // Campur proporsional soal statis dan dinamis
+  const staticRatio =
+    mpDifficulty === "extreme" ? 0.8 : mpDifficulty === "hard" ? 0.72 : 0.65;
   const staticQuota =
-    shuffledDynamic.length > 0 ? Math.ceil(targetCount * 0.65) : targetCount;
+    shuffledDynamic.length > 0
+      ? Math.ceil(targetCount * staticRatio)
+      : targetCount;
   for (const item of staticMatching) {
     if (selected.length >= staticQuota) break;
     tryPush(item);
@@ -575,5 +612,13 @@ export async function selectMultiplayerQuestions(params: {
     }
   }
 
-  return shuffle(selected, rng);
+  const orderedResult = progressive
+    ? [...selected].sort((a, b) => {
+        const rankDiff = (a.difficultyRank ?? 1) - (b.difficultyRank ?? 1);
+        if (rankDiff !== 0) return rankDiff;
+        return rng() - 0.5;
+      })
+    : shuffle(selected, rng);
+
+  return orderedResult.map(({ difficultyRank: _rank, ...clean }) => clean);
 }

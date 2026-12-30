@@ -40,7 +40,7 @@ const participantSchema = z
       })
       .strict()
       .optional(),
-    mistakes: z.array(verifiedMistakeSchema).max(20).optional(),
+    mistakes: z.array(verifiedMistakeSchema).max(25).optional(),
     roundTimings: z
       .array(
         z
@@ -60,6 +60,7 @@ const finalizeRequestSchema = z
     matchId: z.string().min(4).max(120),
     mode: z.enum(MULTIPLAYER_MODES),
     jlptLevel: z.enum(JLPT_LEVELS),
+    difficulty: z.enum(["normal", "hard", "extreme"]).optional(),
     roundsPlayed: z.number().int().min(0).max(25),
     isPracticeSubset: z.boolean().optional(),
     participants: z.array(participantSchema).min(1).max(4),

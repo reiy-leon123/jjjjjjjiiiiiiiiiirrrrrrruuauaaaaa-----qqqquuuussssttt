@@ -1,4 +1,8 @@
-import { normalizeCoopCategory, sanitizeCustomLessonIds } from "./lib/combat";
+import {
+  normalizeCoopCategory,
+  normalizeMpDifficulty,
+  sanitizeCustomLessonIds,
+} from "./lib/combat";
 import { generateRoomCode, isValidRoomCode } from "./lib/room-code";
 import {
   buildCorsHeaders,
@@ -9,6 +13,7 @@ import type {
   CoopCategory,
   Env,
   JlptLevel,
+  MpDifficulty,
   VersusFriendlyConfig,
   VersusModifier,
 } from "./types";
@@ -126,6 +131,7 @@ export default {
       let body: {
         jlptLevel?: JlptLevel;
         category?: CoopCategory;
+        difficulty?: MpDifficulty;
         isPublic?: boolean;
         customLessonIds?: string[];
       } = {};
@@ -147,6 +153,7 @@ export default {
       const rawCat: CoopCategory =
         body.category && VALID_CAT.has(body.category) ? body.category : "mixed";
       const category = normalizeCoopCategory(jlptLevel, rawCat);
+      const difficulty = normalizeMpDifficulty(body.difficulty);
       const isPublic = Boolean(body.isPublic);
       const code = generateRoomCode();
 
@@ -160,6 +167,7 @@ export default {
           code,
           jlptLevel,
           category,
+          difficulty,
           customLessonIds: customResult.ids,
           isPublic,
           host: verified.payload,
@@ -171,6 +179,7 @@ export default {
           code,
           jlptLevel,
           category,
+          difficulty,
           customLessonCount: customResult.ids.length,
           isPublic,
         },
@@ -293,6 +302,7 @@ export default {
         totalRounds,
         timeLimitSec,
         modifier,
+        difficulty: normalizeMpDifficulty(body.difficulty),
         customLessonIds: customResult.ids,
       };
       const code = generateRoomCode();

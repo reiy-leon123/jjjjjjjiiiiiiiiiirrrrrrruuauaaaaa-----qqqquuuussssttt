@@ -3,7 +3,13 @@ import {
   applyBossDisconnectDiscount,
   assignCoopMvpAwards,
   calcCoopBossHp,
+  calcCoopMiniBossHp,
   calcCoopPlayerStats,
+  getCoopDifficultyProfile,
+  getCoopMaxRounds,
+  getCoopMiniBossInfo,
+  getCoopTimeLimitMs,
+  getVersusTimeLimitMs,
   resolveCoopRound,
   resolveVersusRound,
   sanitizeCustomLessonIds,
@@ -15,7 +21,66 @@ describe("mp-server Co-op combat engine", () => {
     expect(calcCoopPlayerStats(30, 10)).toEqual({ maxHp: 140, atk: 35 });
     expect(calcCoopBossHp(2, "N5")).toBe(360);
     expect(calcCoopBossHp(4, "N1")).toBe(1008);
+    expect(calcCoopBossHp(2, "N5", "hard")).toBe(Math.round(360 * 1.45));
+    expect(calcCoopBossHp(2, "N5", "extreme")).toBe(720);
+    expect(calcCoopMiniBossHp(2, "N5", "hard")).toBe(Math.round(360 * 0.45));
+    expect(getCoopDifficultyProfile("normal").totalWaves).toBe(1);
+    expect(getCoopDifficultyProfile("hard").totalWaves).toBe(2);
+    expect(getCoopDifficultyProfile("extreme").totalWaves).toBe(2);
+    expect(getCoopMaxRounds("normal")).toBe(12);
+    expect(getCoopMaxRounds("hard")).toBe(16);
+    expect(getCoopMaxRounds("extreme")).toBe(20);
+    expect(getCoopTimeLimitMs("N5", "normal")).toBe(10_000);
+    expect(getCoopTimeLimitMs("N5", "hard")).toBe(9_000);
+    expect(getCoopTimeLimitMs("N5", "extreme")).toBe(8_000);
+    expect(getCoopMiniBossInfo("N4").spritePath).toContain("miniboss-01");
     expect(applyBossDisconnectDiscount(400, 500)).toBe(300);
+  });
+
+  test("Mini-Boss Wave 1 tidak memicu Enrage Shield dan Friendly Versus menghormati difficulty timer", () => {
+    const miniRes = resolveCoopRound({
+      players: [
+        {
+          characterId: "p1",
+          hp: 100,
+          maxHp: 100,
+          atk: 25,
+          cheerStreak: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 4000,
+        },
+      ],
+      correctIndex: 0,
+      timeLimitMs: 9_000,
+      bossHp: 90,
+      bossMaxHp: 160,
+      bossEnraged: false,
+      bossShieldRoundsLeft: 0,
+      canEnrage: false,
+    });
+    expect(miniRes.enrageTriggered).toBe(false);
+    expect(miniRes.bossEnragedAfter).toBe(false);
+
+    expect(
+      getVersusTimeLimitMs("N5", "versus_friendly", {
+        jlptLevel: "N5",
+        totalRounds: 10,
+        timeLimitSec: 10,
+        modifier: "normal",
+        difficulty: "hard",
+      }),
+    ).toBe(9_000);
+    expect(
+      getVersusTimeLimitMs("N5", "versus_friendly", {
+        jlptLevel: "N5",
+        totalRounds: 10,
+        timeLimitSec: 10,
+        modifier: "normal",
+        difficulty: "extreme",
+      }),
+    ).toBe(8_000);
   });
 
   test("All-Out Slash +35% dan Enrage Shield < 50% aktif", () => {

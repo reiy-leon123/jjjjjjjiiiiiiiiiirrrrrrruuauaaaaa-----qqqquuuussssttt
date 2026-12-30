@@ -32,7 +32,10 @@ import {
 import { isPracticeSubsetCount } from "@/lib/mp-picker";
 import type { WeeklyRaidBoss } from "@/lib/mp-raid-rotation";
 import type { CharacterMultiplayerSummary } from "@/lib/mp-service";
-import type { MpVersusModifier } from "@/stores/useMultiplayerStore";
+import type {
+  MpDifficulty,
+  MpVersusModifier,
+} from "@/stores/useMultiplayerStore";
 import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
 
 interface PublicRoomSummary {
@@ -40,12 +43,35 @@ interface PublicRoomSummary {
   hostName: string;
   jlptLevel: JlptLevel;
   category: CoopQuestionCategory;
+  difficulty?: MpDifficulty;
   customLessonCount?: number;
   isPracticeSubset?: boolean;
   playerCount: number;
   maxPlayers: number;
   phase: string;
 }
+
+const MP_DIFFICULTY_META: Record<
+  MpDifficulty,
+  { label: string; coopDesc: string; badgeClass: string }
+> = {
+  normal: {
+    label: "Normal",
+    coopDesc: "1 Wave · Raid Boss standar (12 ronde · 1× hadiah)",
+    badgeClass: "border-emerald-500/45 bg-emerald-500/15 text-emerald-300",
+  },
+  hard: {
+    label: "Sulit",
+    coopDesc: "2 Wave (Mini-Boss → Mega Boss) · 16 ronde · +40% hadiah",
+    badgeClass: "border-amber-500/45 bg-amber-500/15 text-amber-300",
+  },
+  extreme: {
+    label: "Ekstrem",
+    coopDesc:
+      "2 Wave (Mini-Boss → Mega Boss Enrage 60%) · 20 ronde · +80% hadiah",
+    badgeClass: "border-rose-500/50 bg-rose-500/15 text-rose-300",
+  },
+};
 
 interface MultiplayerHubClientProps {
   character: {
@@ -99,6 +125,7 @@ export function MultiplayerHubClient({
   const [activeTab, setActiveTab] = useState<"coop" | "versus">(initialTab);
   const [jlptLevel, setJlptLevel] = useState<JlptLevel>("N5");
   const [category, setCategory] = useState<CoopQuestionCategory>("mixed");
+  const [coopDifficulty, setCoopDifficulty] = useState<MpDifficulty>("normal");
   const [isPublic, setIsPublic] = useState(true);
   const [joinCode, setJoinCode] = useState("");
   const [creating, setCreating] = useState(false);
@@ -116,6 +143,8 @@ export function MultiplayerHubClient({
   const [friendlyTimer, setFriendlyTimer] = useState<5 | 10 | 12>(10);
   const [friendlyModifier, setFriendlyModifier] =
     useState<MpVersusModifier>("normal");
+  const [friendlyDifficulty, setFriendlyDifficulty] =
+    useState<MpDifficulty>("normal");
   const [friendlyJoinCode, setFriendlyJoinCode] = useState("");
   const [creatingFriendly, setCreatingFriendly] = useState(false);
 
@@ -220,6 +249,7 @@ export function MultiplayerHubClient({
         body: JSON.stringify({
           jlptLevel,
           category,
+          difficulty: coopDifficulty,
           isPublic,
           ...(coopCustomIds.length >= 5
             ? { customLessonIds: coopCustomIds }
@@ -372,6 +402,7 @@ export function MultiplayerHubClient({
           totalRounds: friendlyRounds,
           timeLimitSec: friendlyModifier === "blitz_5s" ? 5 : friendlyTimer,
           modifier: friendlyModifier,
+          difficulty: friendlyDifficulty,
           ...(friendlyCustomIds.length >= 5
             ? { customLessonIds: friendlyCustomIds }
             : {}),
@@ -739,6 +770,29 @@ export function MultiplayerHubClient({
                     </select>
                   </label>
                 </div>
+
+                <label
+                  htmlFor="vs-fr-diff"
+                  className="block space-y-1 text-xs font-semibold text-slate-300"
+                >
+                  <span>Tingkat Kesulitan Soal &amp; Tempo</span>
+                  <select
+                    id="vs-fr-diff"
+                    value={friendlyDifficulty}
+                    onChange={(e) =>
+                      setFriendlyDifficulty(e.target.value as MpDifficulty)
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100"
+                  >
+                    <option value="normal">Normal (Standar)</option>
+                    <option value="hard">
+                      Sulit (Soal lebih berat · -1d timer)
+                    </option>
+                    <option value="extreme">
+                      Ekstrem (Soal terberat · -2d timer)
+                    </option>
+                  </select>
+                </label>
                 <button
                   type="button"
                   onClick={() => setPickerModalTarget("friendly")}
@@ -867,6 +921,34 @@ export function MultiplayerHubClient({
                     </select>
                   </label>
                 </div>
+
+                <label
+                  htmlFor="mp-create-difficulty"
+                  className="block space-y-1 text-xs font-semibold text-slate-300"
+                >
+                  <span>Tingkat Kesulitan &amp; Wave Boss</span>
+                  <select
+                    id="mp-create-difficulty"
+                    value={coopDifficulty}
+                    onChange={(e) =>
+                      setCoopDifficulty(e.target.value as MpDifficulty)
+                    }
+                    className="w-full rounded-xl border border-slate-700 bg-night-950 px-3 py-2 text-sm text-slate-100 focus:border-gold-400 focus:outline-none"
+                  >
+                    <option value="normal">
+                      Normal — 1 Wave Boss (1× Hadiah)
+                    </option>
+                    <option value="hard">
+                      Sulit — Wave Mini-Boss → Mega Boss (+40% Hadiah)
+                    </option>
+                    <option value="extreme">
+                      Ekstrem — Mini-Boss → Mega Boss Enrage (+80% Hadiah)
+                    </option>
+                  </select>
+                  <p className="text-[11px] font-normal text-slate-400">
+                    {MP_DIFFICULTY_META[coopDifficulty].coopDesc}
+                  </p>
+                </label>
 
                 <div className="space-y-1.5">
                   <button
@@ -1003,12 +1085,23 @@ export function MultiplayerHubClient({
                       className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-night-950 p-4"
                     >
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-sm font-bold text-gold-400">
                             {room.code}
                           </span>
                           <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
                             {room.jlptLevel}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              MP_DIFFICULTY_META[room.difficulty ?? "normal"]
+                                .badgeClass
+                            }`}
+                          >
+                            {
+                              MP_DIFFICULTY_META[room.difficulty ?? "normal"]
+                                .label
+                            }
                           </span>
                         </div>
                         <p className="mt-0.5 text-xs text-slate-300">

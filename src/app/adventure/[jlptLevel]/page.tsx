@@ -6,9 +6,11 @@ import { notFound } from "next/navigation";
 import { AdventureClient } from "@/components/game/AdventureClient";
 import { db, JLPT_LEVELS, stageProgress } from "@/db";
 import { requireCharacterPage } from "@/lib/character-service";
+import { getHighestUnlockedStage } from "@/lib/combat";
 import { getCharacterMultiplayerSummary } from "@/lib/mp-service";
 import { getEquippedBonuses, getOwnedConsumables } from "@/lib/shop-service";
 import { resolveAdventureAssetManifest } from "@/lib/sprite-manifest";
+import { getStageBriefingData } from "@/lib/stage-curriculum";
 import { parseJlptLevelParam } from "@/lib/validators";
 
 export const dynamic = "force-dynamic";
@@ -56,12 +58,26 @@ export default async function AdventureZonePage({
     stage = inserted;
   }
 
-  const [manifest, bonuses, consumables, mpSummary] = await Promise.all([
-    Promise.resolve(resolveAdventureAssetManifest(character.gender, jlptLevel)),
-    getEquippedBonuses(character.id),
-    getOwnedConsumables(character.id),
-    getCharacterMultiplayerSummary(character.id).catch(() => null),
-  ]);
+  const highestUnlockedStage = Math.max(
+    stage?.currentStage ?? 1,
+    getHighestUnlockedStage(stage?.highestCheckpoint ?? 0),
+  );
+
+  const [manifest, bonuses, consumables, mpSummary, initialBriefing] =
+    await Promise.all([
+      Promise.resolve(
+        resolveAdventureAssetManifest(character.gender, jlptLevel),
+      ),
+      getEquippedBonuses(character.id),
+      getOwnedConsumables(character.id),
+      getCharacterMultiplayerSummary(character.id).catch(() => null),
+      getStageBriefingData({
+        characterId: character.id,
+        jlptLevel,
+        stage: stage?.currentStage ?? 1,
+        highestUnlockedStage,
+      }),
+    ]);
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-3 py-2.5 sm:px-6 sm:py-3">
@@ -99,6 +115,7 @@ export default async function AdventureZonePage({
           manifest={manifest}
           initialBonuses={bonuses}
           initialConsumables={consumables}
+          initialBriefing={initialBriefing}
           slashAuraColor={mpSummary?.cosmetics.auraColorHex ?? null}
         />
       ) : null}

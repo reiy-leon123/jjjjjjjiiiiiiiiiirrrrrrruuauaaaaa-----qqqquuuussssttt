@@ -9,9 +9,11 @@ import type {
   StudyMode,
 } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
+import type { MonsterSpec } from "@/lib/combat";
 import { getBasicKanaAudioPaths } from "@/lib/dojo-audio";
 import type { EquippedBonuses, OwnedConsumableDTO } from "@/lib/shop-service";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
+import type { StageBriefingData } from "@/lib/stage-curriculum";
 import { type ActiveQuestion, useGameStore } from "@/stores/useGameStore";
 import { AdventureHUD } from "./AdventureHUD";
 import { CheckpointModal } from "./CheckpointModal";
@@ -23,6 +25,7 @@ import {
 } from "./QuizModal";
 import { SaveLoadModal } from "./SaveLoadModal";
 import { ShortcutGateModal } from "./ShortcutGateModal";
+import { StageBriefingModal } from "./StageBriefingModal";
 import { StageClearModal } from "./StageClearModal";
 
 const PixiStage = dynamic(
@@ -47,6 +50,7 @@ interface AdventureClientProps {
   manifest: AdventureAssetManifest;
   initialBonuses: EquippedBonuses;
   initialConsumables: OwnedConsumableDTO[];
+  initialBriefing: StageBriefingData;
   slashAuraColor?: string | null;
 }
 
@@ -57,6 +61,7 @@ export function AdventureClient({
   manifest,
   initialBonuses,
   initialConsumables,
+  initialBriefing,
   slashAuraColor = null,
 }: AdventureClientProps) {
   const isSubmittingRef = useRef(false);
@@ -111,6 +116,8 @@ export function AdventureClient({
   const applyRespawn = useGameStore((s) => s.applyRespawn);
   const resetForNextSegment = useGameStore((s) => s.resetForNextSegment);
   const clearMonster = useGameStore((s) => s.clearMonster);
+  const spawnAmbushEncounter = useGameStore((s) => s.spawnAmbushEncounter);
+  const applyStageSelected = useGameStore((s) => s.applyStageSelected);
 
   const [fetchingQuestion, setFetchingQuestion] = useState(false);
   const [preloadingAudio, setPreloadingAudio] = useState(false);
@@ -123,6 +130,13 @@ export function AdventureClient({
   );
   const [quizError, setQuizError] = useState<string | null>(null);
   const [shortcutMode, setShortcutMode] = useState(false);
+  const [pendingAmbushMonster, setPendingAmbushMonster] =
+    useState<MonsterSpec | null>(null);
+
+  const [briefing, setBriefing] = useState<StageBriefingData>(initialBriefing);
+  const [briefingOpen, setBriefingOpen] = useState(true);
+  const [loadingStage, setLoadingStage] = useState(false);
+  const [stageSelectError, setStageSelectError] = useState<string | null>(null);
 
   const [savingCheckpoint, setSavingCheckpoint] = useState(false);
   const [checkpointHealed, setCheckpointHealed] = useState(0);
@@ -135,6 +149,10 @@ export function AdventureClient({
     setQuizFeedback(null);
     setQuizError(null);
     setShortcutMode(false);
+    setPendingAmbushMonster(null);
+    setBriefing(initialBriefing);
+    setBriefingOpen(true);
+    setStageSelectError(null);
     initSession({
       jlptLevel,
       gender: character.gender,
@@ -156,6 +174,7 @@ export function AdventureClient({
       },
       consumables: initialConsumables,
     });
+    setPaused(true);
   }, [
     jlptLevel,
     character.gender,
@@ -174,7 +193,9 @@ export function AdventureClient({
     initialBonuses.weaponBonus,
     initialBonuses.armorBonus,
     initialConsumables,
+    initialBriefing,
     initSession,
+    setPaused,
   ]);
 
   const scheduleAudio = useCallback((fn: () => void, delayMs: number) => {
@@ -228,7 +249,8 @@ export function AdventureClient({
     if (phase === "GAME_OVER" || phase === "STAGE_CLEAR") {
       audioEngine.stopBgm();
     } else if (
-      currentMonster?.isBoss &&
+      (currentMonster?.tier === "mega_boss" ||
+        currentMonster?.tier === "mini_boss") &&
       (phase === "ENCOUNTER" || phase === "COMBAT_TURN")
     ) {
       audioEngine.playBgm("boss");
@@ -237,16 +259,19 @@ export function AdventureClient({
     } else if (phase === "EXPLORING") {
       audioEngine.playBgm("explore");
     }
-  }, [phase, currentMonster?.isBoss]);
+  }, [phase, currentMonster?.tier]);
 
   // Putar SFX/voice saat monster atau Boss muncul
   useEffect(() => {
     if (phase !== "ENCOUNTER" || !currentMonster) return;
-    const key = `${encounterIndex}-${currentMonster.name}-${currentMonster.isBoss ? "boss" : "mob"}`;
+    const key = `${encounterIndex}-${currentMonster.id}-${currentMonster.tier}`;
     if (lastEncounterSoundKeyRef.current === key) return;
     lastEncounterSoundKeyRef.current = key;
 
-    if (currentMonster.isBoss) {
+    if (
+      currentMonster.tier === "mega_boss" ||
+      currentMonster.tier === "mini_boss"
+    ) {
       audioEngine.playSfx("boss_intro");
       audioEngine.playCharacterVoice(character.gender, "boss");
     } else {
@@ -474,6 +499,7 @@ export function AdventureClient({
           elapsedMs: payload.elapsedMs,
           encounterIndex,
           monsterRemainingHp: currentMonster?.hp,
+          isAmbush: Boolean(currentMonster?.isAmbush),
           usedAssistItem: usedTimeScrollThisTurn || usedFuriganaThisTurn,
           challengeToken: activeQuestion.challengeToken,
         }),
@@ -494,6 +520,8 @@ export function AdventureClient({
         isBossDefeated: boolean;
         isBossRage?: boolean;
         rageBroken?: boolean;
+        shortcutAmbush?: boolean;
+        ambushMonster?: MonsterSpec;
         playerHealedAmount?: number;
         bossHealedAmount?: number;
         monsterHpAfter: number;
@@ -588,6 +616,10 @@ export function AdventureClient({
             triggerVisualCue({ kind: "level_up", label: "LEVEL UP!" });
           }, 520);
         }
+      } else if (json.shortcutAmbush && json.ambushMonster) {
+        audioEngine.playSfx("wrong");
+        audioEngine.playSfx("boss_intro");
+        setPendingAmbushMonster(json.ambushMonster);
       } else {
         audioEngine.playSfx("wrong");
         audioEngine.playSfx(currentMonster?.isBoss ? "boss_atk" : "hurt");
@@ -648,6 +680,8 @@ export function AdventureClient({
         isBossDefeated: Boolean(json.isBossDefeated),
         isBossRage: json.isBossRage,
         rageBroken: json.rageBroken,
+        shortcutAmbush: Boolean(json.shortcutAmbush),
+        ambushMonsterName: json.ambushMonster?.name,
         playerHealedAmount: json.playerHealedAmount,
         bossHealedAmount: json.bossHealedAmount,
         isGameOver: json.isGameOver,
@@ -727,7 +761,11 @@ export function AdventureClient({
   async function handleStageClear() {
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
-    const bossName = currentMonster?.name ?? "Boss Zona";
+    const bossName = currentMonster?.name ?? "Penjaga Stage";
+    const enderTier =
+      currentMonster?.tier && currentMonster.tier !== "normal"
+        ? currentMonster.tier
+        : "mega_boss";
     const coinsGained = quizFeedback?.coinsGained ?? 100;
 
     try {
@@ -760,12 +798,69 @@ export function AdventureClient({
         highestCheckpoint: json.stageProgress.highestCheckpoint,
         currentHp: json.stageProgress.currentHp,
         bossName,
+        enderTier,
         coinsGained,
       });
+
+      // Muat briefing untuk Stage baru yang terbuka agar siap ditampilkan saat lanjut
+      const nextBriefingRes = await fetch(
+        `/api/adventure/briefing?jlptLevel=${encodeURIComponent(jlptLevel)}&stage=${json.stageProgress.currentStage}`,
+      ).catch(() => null);
+      if (nextBriefingRes?.ok) {
+        const bJson = (await nextBriefingRes.json()) as {
+          briefing?: StageBriefingData;
+        };
+        if (bJson.briefing && mountedRef.current) {
+          setBriefing(bJson.briefing);
+        }
+      }
     } catch {
       setQuizError("Koneksi terputus saat mencatat kemenangan Boss.");
     } finally {
       isSubmittingRef.current = false;
+    }
+  }
+
+  async function handleSelectStage(targetStage: number) {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setLoadingStage(true);
+    setStageSelectError(null);
+
+    try {
+      const res = await fetch("/api/adventure/checkpoint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jlptLevel,
+          mode: "select_stage",
+          targetStage,
+        }),
+      });
+      const json = (await res.json()) as {
+        stageProgress?: StageProgress;
+        briefing?: StageBriefingData;
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.stageProgress) {
+        setStageSelectError(json.error?.message ?? "Gagal berpindah Stage.");
+        return;
+      }
+      applyStageSelected({
+        currentStage: json.stageProgress.currentStage,
+        lastCheckpoint: json.stageProgress.lastCheckpoint,
+        highestCheckpoint: json.stageProgress.highestCheckpoint,
+        currentHp: json.stageProgress.currentHp,
+      });
+      if (json.briefing) {
+        setBriefing(json.briefing);
+      }
+      setBriefingOpen(true);
+    } catch {
+      setStageSelectError("Koneksi terputus saat berpindah Stage.");
+    } finally {
+      isSubmittingRef.current = false;
+      setLoadingStage(false);
     }
   }
 
@@ -783,6 +878,7 @@ export function AdventureClient({
 
     if (fb.isGameOver) {
       setActiveQuestion(null);
+      setPendingAmbushMonster(null);
       setPhase("GAME_OVER");
       return;
     }
@@ -790,11 +886,17 @@ export function AdventureClient({
     if (shortcutMode) {
       setShortcutMode(false);
       if (fb.isCorrect) {
+        setPendingAmbushMonster(null);
         advanceDistanceByShortcut();
+        setPhase("EXPLORING");
+      } else if (pendingAmbushMonster) {
+        const ambush = pendingAmbushMonster;
+        setPendingAmbushMonster(null);
+        spawnAmbushEncounter(ambush);
       } else {
         setActiveQuestion(null);
+        setPhase("EXPLORING");
       }
-      setPhase("EXPLORING");
       return;
     }
 
@@ -873,6 +975,10 @@ export function AdventureClient({
         studyMode={studyMode}
         updatingStudyMode={updatingStudyMode}
         onChangeStudyMode={(mode) => void handleChangeStudyMode(mode)}
+        onOpenBriefing={() => {
+          setPaused(true);
+          setBriefingOpen(true);
+        }}
         onOpenSave={() => setSaveModalOpen(true)}
         onTogglePause={() => setPaused(!isPaused)}
       />
@@ -970,11 +1076,28 @@ export function AdventureClient({
       <StageClearModal
         open={phase === "STAGE_CLEAR"}
         jlptLevel={jlptLevel}
-        bossName={lastStageClearInfo?.bossName ?? "Boss Zona"}
+        bossName={lastStageClearInfo?.bossName ?? "Penjaga Stage"}
+        enderTier={lastStageClearInfo?.enderTier ?? "mega_boss"}
         unlockedStage={lastStageClearInfo?.unlockedStage ?? currentStage}
         coinsGained={lastStageClearInfo?.coinsGained ?? 100}
         maxHp={playerStats.maxHp}
-        onContinue={() => resetForNextSegment()}
+        onContinue={() => {
+          resetForNextSegment();
+          setPaused(true);
+          setBriefingOpen(true);
+        }}
+      />
+
+      <StageBriefingModal
+        open={briefingOpen && phase === "EXPLORING"}
+        briefing={briefing}
+        loadingStage={loadingStage}
+        stageError={stageSelectError}
+        onSelectStage={(target) => void handleSelectStage(target)}
+        onStartAdventure={() => {
+          setBriefingOpen(false);
+          setPaused(false);
+        }}
       />
 
       <GameOverModal

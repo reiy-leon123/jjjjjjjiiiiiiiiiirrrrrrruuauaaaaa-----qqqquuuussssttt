@@ -227,6 +227,7 @@ export interface FinalizeMatchPayload {
   matchId: string;
   mode: MultiplayerMode;
   jlptLevel: JlptLevel;
+  difficulty?: "normal" | "hard" | "extreme";
   roundsPlayed: number;
   isPracticeSubset?: boolean;
   participants: FinalizeParticipantInput[];
@@ -357,6 +358,7 @@ export async function finalizeMultiplayerMatch(
       const reward = calculateMultiplayerRewards({
         mode: payload.mode,
         jlptLevel: payload.jlptLevel,
+        difficulty: payload.difficulty,
         won: p.won,
         correctCount: p.correctCount,
         isDailyFirstClear,
