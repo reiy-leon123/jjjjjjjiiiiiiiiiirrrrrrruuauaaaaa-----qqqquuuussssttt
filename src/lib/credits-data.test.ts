@@ -51,6 +51,7 @@ describe("credits-data", () => {
       "aekashics",
       "craftpix",
       "gemini-visual",
+      "fluent-emoji",
       "peritune",
       "soundeffect-lab",
       "maoudamashii",

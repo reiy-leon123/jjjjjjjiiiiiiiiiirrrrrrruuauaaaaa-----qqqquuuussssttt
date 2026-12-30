@@ -101,6 +101,19 @@ export const CREATOR_CREDITS: readonly CreatorCredit[] = [
     licenseUrl: "https://policies.google.com/terms/generative-ai",
   },
   {
+    id: "fluent-emoji",
+    category: "visual",
+    name: "Microsoft Fluent UI Emoji",
+    role: "Ikon Emoji 3D Chat & Emote Multiplayer",
+    assetsUsed:
+      "48 ikon emoji 3D pilihan (ekspresi, aksi tim, RPG, dan budaya Jepang) yang diolah ke format WebP ringan untuk Global Chat, Room Chat, dan Emote Multiplayer.",
+    creatorUrl: "https://github.com/microsoft/fluentui-emoji",
+    licenseLabel: "MIT License",
+    licenseUrl: "https://github.com/microsoft/fluentui-emoji/blob/main/LICENSE",
+    officialAttribution:
+      "Fluent UI Emoji © Microsoft Corporation (MIT License)",
+  },
+  {
     id: "peritune",
     category: "audio",
     name: "PeriTune",
