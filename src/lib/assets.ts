@@ -107,10 +107,10 @@ export const PLAYER_ANIM_FRAMING: Record<
 > = {
   male: {
     idle: { scaleFactor: 1.0, bottomGapRatio: 44 / 640 },
-    run: { scaleFactor: 1.0, bottomGapRatio: 49 / 640 },
-    attack: { scaleFactor: 1.1, bottomGapRatio: 71 / 640 },
-    hurt: { scaleFactor: 1.03, bottomGapRatio: 50 / 640 },
-    jump: { scaleFactor: 1.04, bottomGapRatio: 56 / 640 },
+    run: { scaleFactor: 1.0, bottomGapRatio: 44 / 640 },
+    attack: { scaleFactor: 1.04, bottomGapRatio: 44 / 640 },
+    hurt: { scaleFactor: 1.02, bottomGapRatio: 44 / 640 },
+    jump: { scaleFactor: 1.02, bottomGapRatio: 54 / 640 },
   },
   female: {
     idle: { scaleFactor: 0.88, bottomGapRatio: 24 / 640 },

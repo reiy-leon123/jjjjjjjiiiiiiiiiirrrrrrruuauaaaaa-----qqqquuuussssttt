@@ -124,7 +124,7 @@ export class PlayerEntity {
           ? 0.24
           : next === "hurt"
             ? 0.18
-            : 0.1;
+            : 0.08;
     this.applyScale();
     this.sprite.gotoAndPlay(0);
   }
@@ -191,7 +191,7 @@ export class PlayerEntity {
       rotation = Math.sin(this.timer * 10) * 0.035;
     } else if (this.state === "run") {
       offsetY = -Math.abs(Math.sin(this.timer * 9)) * 3;
-    } else if (this.state === "idle") {
+    } else if (this.state === "idle" && this.frames.idle.length <= 1) {
       offsetY = Math.sin(this.timer * 2.6) * 2;
     }
 
