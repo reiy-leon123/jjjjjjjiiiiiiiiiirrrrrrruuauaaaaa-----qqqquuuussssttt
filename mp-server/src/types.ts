@@ -464,10 +464,13 @@ export interface VersusActiveRoundView extends ActiveRoundView {
   isSuddenDeath: boolean;
 }
 
+export type VersusSpeedTier = "kilat" | "cepat" | "normal" | "lambat";
+
 export interface VersusRoundRevealPlayerOutcome {
   characterId: string;
   isCorrect: boolean;
   isCritical: boolean;
+  speedTier: VersusSpeedTier | null;
   answerMs: number | null;
   damageDealt: number;
   damageTaken: number;

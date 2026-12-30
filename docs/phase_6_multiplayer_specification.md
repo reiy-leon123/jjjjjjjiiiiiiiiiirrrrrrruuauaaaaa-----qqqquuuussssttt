@@ -309,8 +309,14 @@ Endpoint `/api/internal/multiplayer/{questions,ghost,finalize}` dipanggil *serve
   - **Ranked Arena:** Dipisah ketat per JLPT (`N5–N1`), *equalized stats* (**HP 100, ATK 20, DEF 0**), tanpa Item Shop.
   - **Friendly Duel (Room Kode 6 Karakter):** Bebas atur JLPT (`N5–N1`), jumlah ronde (`5 | 8 | 10`), timer (`5d | 10d | 12d`), dan *Modifier* (`normal`, `sudden_death`, `blitz_5s`, `kanji_only`).
 - **Mekanik *Speed Clash* (Maks 10 Ronde + 1 *Sudden Death*):**
-  - **1 Benar, 1 Salah/Timeout:** Pemain benar menyerang **20 dmg** (**30 dmg** jika Critical $\ge 70\%$ sisa waktu); lawan terkena *stun*.
-  - **Keduanya Benar (*Speed Clash*):** Pemain lebih cepat menyerang **20 dmg** (**30 dmg** Critical); pemain lebih lambat membalas (*Parry Counter*) **10 dmg**.
+  - **4 Tingkat Kecepatan (*Speed Tier*, berdasarkan sisa waktu):**
+    - **Kilat** ($\ge 75\%$ sisa waktu, *Critical*): Serang **30 dmg** · Parry **15 dmg** · Seri **23 dmg**.
+    - **Cepat** ($50\text{–}74\%$): Serang **24 dmg** · Parry **12 dmg** · Seri **18 dmg**.
+    - **Normal** ($25\text{–}49\%$): Serang **18 dmg** · Parry **9 dmg** · Seri **14 dmg**.
+    - **Lambat** ($< 25\%$): Serang **12 dmg** · Parry **6 dmg** · Seri **9 dmg**.
+    - *(Pengaman anti-bot: 3 jawaban benar `< 300ms` beruntun membatasi tier maksimal ke **Normal**.)*
+  - **1 Benar, 1 Salah/Timeout:** Pemain benar menyerang sesuai *Speed Tier*-nya; lawan terkena *stun*.
+  - **Keduanya Benar (*Speed Clash*):** Pemain lebih cepat menyerang **100%** sesuai *Speed Tier*-nya; pemain lebih lambat membalas (*Parry Counter*) **50%** dari *Speed Tier*-nya sendiri. Jika waktu tepat sama, keduanya terkena damage seri sesuai *Speed Tier* masing-masing.
   - **Keduanya Salah/Timeout:** *Double Miss* (`0 dmg`); mulai ronde 8+, keduanya terkena **-10 HP** (*Sudden Pressure*).
   - **Streak Overdrive:** Benar **3 ronde berturut-turut** menyalakan aura Overdrive di PixiJS dan memberi **`+5` bonus damage** per serangan selama rentetan aktif.
   - **Penentuan Akhir:** Jika hingga ronde 10 keduanya hidup, HP tertinggi menang. Jika seri, masuk **1 Ronde *Sudden Death*** (yang benar/lebih cepat menang; jika masih seri, dianggap *Draw* tanpa pengurangan MMR).

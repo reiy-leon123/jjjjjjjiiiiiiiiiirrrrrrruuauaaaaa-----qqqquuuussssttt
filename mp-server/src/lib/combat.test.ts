@@ -9,10 +9,12 @@ import {
   getCoopMaxRounds,
   getCoopMiniBossInfo,
   getCoopTimeLimitMs,
+  getVersusSpeedTier,
   getVersusTimeLimitMs,
   resolveCoopRound,
   resolveVersusRound,
   sanitizeCustomLessonIds,
+  VERSUS_SPEED_TIERS,
 } from "./combat";
 
 describe("mp-server Co-op combat engine", () => {
@@ -293,7 +295,7 @@ describe("mp-server Versus 1v1 combat engine", () => {
     expect(res.updatedPlayers[1]?.correctStreak).toBe(0);
   });
 
-  test("speed clash: pemenang lebih cepat menyerang penuh, lebih lambat Parry Counter 10", () => {
+  test("speed clash: pemenang menyerang penuh sesuai tier, lebih lambat Parry 50% tier", () => {
     const res = resolveVersusRound({
       players: [
         {
@@ -325,11 +327,196 @@ describe("mp-server Versus 1v1 combat engine", () => {
 
     expect(res.clashType).toBe("speed_clash");
     expect(res.outcomes[0]?.role).toBe("attacker");
+    expect(res.outcomes[0]?.speedTier).toBe("kilat");
     expect(res.outcomes[0]?.damageDealt).toBe(30);
     expect(res.outcomes[1]?.role).toBe("parry");
-    expect(res.outcomes[1]?.damageDealt).toBe(10);
-    expect(res.updatedPlayers[0]?.hp).toBe(90);
+    expect(res.outcomes[1]?.speedTier).toBe("normal");
+    expect(res.outcomes[1]?.damageDealt).toBe(9);
+    expect(res.updatedPlayers[0]?.hp).toBe(91);
     expect(res.updatedPlayers[1]?.hp).toBe(70);
+  });
+
+  test("getVersusSpeedTier memetakan 4 zona batas dan membatasi flag anti-bot ke normal", () => {
+    expect(getVersusSpeedTier(1.0)).toEqual(VERSUS_SPEED_TIERS.kilat);
+    expect(getVersusSpeedTier(0.75)).toEqual(VERSUS_SPEED_TIERS.kilat);
+    expect(getVersusSpeedTier(0.749)).toEqual(VERSUS_SPEED_TIERS.cepat);
+    expect(getVersusSpeedTier(0.5)).toEqual(VERSUS_SPEED_TIERS.cepat);
+    expect(getVersusSpeedTier(0.499)).toEqual(VERSUS_SPEED_TIERS.normal);
+    expect(getVersusSpeedTier(0.25)).toEqual(VERSUS_SPEED_TIERS.normal);
+    expect(getVersusSpeedTier(0.249)).toEqual(VERSUS_SPEED_TIERS.lambat);
+    expect(getVersusSpeedTier(0)).toEqual(VERSUS_SPEED_TIERS.lambat);
+    expect(getVersusSpeedTier(0.95, true)).toEqual(VERSUS_SPEED_TIERS.normal);
+    expect(getVersusSpeedTier(0.95, true).isCritical).toBe(false);
+  });
+
+  test("kombinasi speed clash tier + Overdrive dan simultaneous clash sesuai tier", () => {
+    const clashOd = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 100,
+          correctStreak: 2,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 4000, // 60% -> cepat (24) + 5 OD = 29
+        },
+        {
+          characterId: "b",
+          hp: 100,
+          correctStreak: 2,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 8500, // 15% -> lambat parry (6) + 5 OD = 11
+        },
+      ],
+      correctIndex: 0,
+      timeLimitMs: 10_000,
+      roundNumber: 3,
+      isSuddenDeath: false,
+    });
+    expect(clashOd.outcomes[0]?.speedTier).toBe("cepat");
+    expect(clashOd.outcomes[0]?.damageDealt).toBe(29);
+    expect(clashOd.outcomes[1]?.speedTier).toBe("lambat");
+    expect(clashOd.outcomes[1]?.damageDealt).toBe(11);
+
+    const kilatVsKilat = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 1000,
+        },
+        {
+          characterId: "b",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 0,
+          answerMs: 2000,
+        },
+      ],
+      correctIndex: 0,
+      timeLimitMs: 10_000,
+      roundNumber: 1,
+      isSuddenDeath: false,
+    });
+    expect(kilatVsKilat.outcomes[0]?.damageDealt).toBe(30);
+    expect(kilatVsKilat.outcomes[1]?.damageDealt).toBe(15);
+
+    const simCepat = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 1,
+          answerMs: 4000,
+        },
+        {
+          characterId: "b",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 1,
+          answerMs: 4000,
+        },
+      ],
+      correctIndex: 1,
+      timeLimitMs: 10_000,
+      roundNumber: 1,
+      isSuddenDeath: false,
+    });
+    expect(simCepat.clashType).toBe("simultaneous_clash");
+    expect(simCepat.outcomes[0]?.damageDealt).toBe(18);
+    expect(simCepat.outcomes[1]?.damageDealt).toBe(18);
+
+    const simLambat = resolveVersusRound({
+      players: [
+        {
+          characterId: "a",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 1,
+          answerMs: 9000,
+        },
+        {
+          characterId: "b",
+          hp: 100,
+          correctStreak: 0,
+          consecutiveTimeouts: 0,
+          fastCorrectStreak: 0,
+          suspiciousSpeedFlag: false,
+          answerIndex: 1,
+          answerMs: 9000,
+        },
+      ],
+      correctIndex: 1,
+      timeLimitMs: 10_000,
+      roundNumber: 1,
+      isSuddenDeath: false,
+    });
+    expect(simLambat.outcomes[0]?.damageDealt).toBe(9);
+    expect(simLambat.outcomes[1]?.damageDealt).toBe(9);
+  });
+
+  test("4 tier kecepatan berskala proporsional pada timer Blitz 5 detik", () => {
+    const cases: Array<{ ms: number; tier: string; dmg: number }> = [
+      { ms: 1000, tier: "kilat", dmg: 30 },
+      { ms: 2000, tier: "cepat", dmg: 24 },
+      { ms: 3000, tier: "normal", dmg: 18 },
+      { ms: 4000, tier: "lambat", dmg: 12 },
+    ];
+    for (const c of cases) {
+      const res = resolveVersusRound({
+        players: [
+          {
+            characterId: "a",
+            hp: 100,
+            correctStreak: 0,
+            consecutiveTimeouts: 0,
+            fastCorrectStreak: 0,
+            suspiciousSpeedFlag: false,
+            answerIndex: 0,
+            answerMs: c.ms,
+          },
+          {
+            characterId: "b",
+            hp: 100,
+            correctStreak: 0,
+            consecutiveTimeouts: 0,
+            fastCorrectStreak: 0,
+            suspiciousSpeedFlag: false,
+            answerIndex: 1,
+            answerMs: 4500,
+          },
+        ],
+        correctIndex: 0,
+        timeLimitMs: 5_000,
+        roundNumber: 1,
+        isSuddenDeath: false,
+      });
+      expect(res.outcomes[0]?.speedTier).toBe(c.tier);
+      expect(res.outcomes[0]?.damageDealt).toBe(c.dmg);
+    }
   });
 
   test("double miss ronde 8+ memicu Sudden Pressure -10 HP untuk kedua pemain", () => {
@@ -492,7 +679,8 @@ describe("mp-server Versus 1v1 combat engine", () => {
     });
     expect(res.updatedPlayers[0]?.suspiciousSpeedFlag).toBe(true);
     expect(res.outcomes[0]?.isCritical).toBe(false);
-    expect(res.outcomes[0]?.damageDealt).toBe(25); // 20 normal + 5 overdrive (no crit)
+    expect(res.outcomes[0]?.speedTier).toBe("normal");
+    expect(res.outcomes[0]?.damageDealt).toBe(23); // 18 normal + 5 overdrive (no crit)
   });
 
   test("sanitizeCustomLessonIds memvalidasi batas 0 atau 5–400 serta deduplikasi", () => {

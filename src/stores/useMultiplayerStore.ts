@@ -233,10 +233,13 @@ export interface MpVersusActiveRoundView extends MpActiveRoundView {
   isSuddenDeath: boolean;
 }
 
+export type MpVersusSpeedTier = "kilat" | "cepat" | "normal" | "lambat";
+
 export interface MpVersusRoundRevealOutcome {
   characterId: string;
   isCorrect: boolean;
   isCritical: boolean;
+  speedTier?: MpVersusSpeedTier | null;
   answerMs: number | null;
   damageDealt: number;
   damageTaken: number;

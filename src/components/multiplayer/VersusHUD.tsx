@@ -10,6 +10,7 @@ import {
   Swords,
   Volume2,
   Wifi,
+  Zap,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { audioEngine, type SpeechFeedback } from "@/lib/audio";
@@ -23,6 +24,7 @@ import type {
   MpVersusModifier,
   MpVersusPlayerView,
   MpVersusRoundRevealView,
+  MpVersusSpeedTier,
 } from "@/stores/useMultiplayerStore";
 
 interface VersusHUDProps {
@@ -46,6 +48,60 @@ const MODIFIER_BADGE: Record<MpVersusModifier, string> = {
   kanji_only: "Kanji Only",
   listening: "Listening (Audio)",
 };
+
+const VERSUS_SPEED_TIER_UI: Record<
+  MpVersusSpeedTier,
+  {
+    label: string;
+    dmg: number;
+    badgeClass: string;
+    barClass: string;
+    textClass: string;
+  }
+> = {
+  kilat: {
+    label: "Kilat",
+    dmg: 30,
+    badgeClass: "border-gold-400/50 bg-gold-500/15 text-gold-300",
+    barClass: "bg-gradient-to-r from-amber-400 to-gold-400",
+    textClass: "text-gold-300",
+  },
+  cepat: {
+    label: "Cepat",
+    dmg: 24,
+    badgeClass: "border-sky-400/50 bg-sky-500/15 text-sky-300",
+    barClass: "bg-gradient-to-r from-cyan-400 to-sky-400",
+    textClass: "text-sky-300",
+  },
+  normal: {
+    label: "Normal",
+    dmg: 18,
+    badgeClass: "border-emerald-400/50 bg-emerald-500/15 text-emerald-300",
+    barClass: "bg-emerald-500",
+    textClass: "text-emerald-300",
+  },
+  lambat: {
+    label: "Lambat",
+    dmg: 12,
+    badgeClass: "border-rose-400/50 bg-rose-500/15 text-rose-300",
+    barClass: "bg-rose-500",
+    textClass: "text-rose-300",
+  },
+};
+
+const VERSUS_SPEED_TIER_LEGEND: ReadonlyArray<MpVersusSpeedTier> = [
+  "lambat",
+  "normal",
+  "cepat",
+  "kilat",
+];
+
+function getLiveSpeedTier(timerPct: number): MpVersusSpeedTier {
+  if (timerPct >= 75) return "kilat";
+  if (timerPct >= 50) return "cepat";
+  if (timerPct >= 25) return "normal";
+  return "lambat";
+}
 
 const CLASH_BADGE: Record<
   MpVersusRoundRevealView["clashType"],
@@ -147,7 +203,9 @@ export function VersusHUD({
   const timerPct = activeRound
     ? Math.max(0, Math.min(100, (remainingMs / activeRound.timeLimitMs) * 100))
     : 0;
-  const isCriticalZone = timerPct >= 70;
+  const liveSpeedTier = getLiveSpeedTier(timerPct);
+  const liveTierUi = VERSUS_SPEED_TIER_UI[liveSpeedTier];
+  const nextHitHasOverdrive = (me?.correctStreak ?? 0) >= 2;
 
   const renderFighterCard = (
     fighter: MpVersusPlayerView | null | undefined,
@@ -332,10 +390,17 @@ export function VersusHUD({
               <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-300 uppercase">
                 {activeRound.category}
               </span>
-              {isCriticalZone ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/50 bg-gold-500/15 px-2 py-0.5 font-bold text-gold-400">
-                  <Sparkles className="h-3 w-3" />
-                  Crit 30 DMG!
+              {!activeRound.isSuddenDeath ? (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-bold ${liveTierUi.badgeClass}`}
+                >
+                  {liveSpeedTier === "kilat" ? (
+                    <Sparkles className="h-3 w-3" />
+                  ) : (
+                    <Zap className="h-3 w-3" />
+                  )}
+                  {liveTierUi.label} · {liveTierUi.dmg} DMG
+                  {nextHitHasOverdrive ? " +5 OD" : ""}
                 </span>
               ) : null}
               {!activeRound.isSuddenDeath && activeRound.roundNumber >= 8 ? (
@@ -360,18 +425,48 @@ export function VersusHUD({
             </div>
           </div>
 
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-night-950">
+          <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-night-950">
             <div
-              className={`h-full transition-all duration-100 ${
-                timerPct >= 70
-                  ? "bg-gradient-to-r from-amber-400 to-gold-400"
-                  : timerPct >= 30
-                    ? "bg-emerald-500"
-                    : "bg-rose-500"
-              }`}
+              className={`h-full transition-all duration-100 ${liveTierUi.barClass}`}
               style={{ width: `${timerPct}%` }}
             />
+            {!activeRound.isSuddenDeath ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-night-950/85"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-night-950/85"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-night-950/85"
+                />
+              </>
+            ) : null}
           </div>
+          {!activeRound.isSuddenDeath ? (
+            <div className="mt-1 grid grid-cols-4 text-center text-[10px]">
+              {VERSUS_SPEED_TIER_LEGEND.map((tierKey) => {
+                const ui = VERSUS_SPEED_TIER_UI[tierKey];
+                const isActive = liveSpeedTier === tierKey;
+                return (
+                  <span
+                    key={tierKey}
+                    className={
+                      isActive
+                        ? `font-bold ${ui.textClass}`
+                        : "font-medium text-slate-500"
+                    }
+                  >
+                    {ui.label} {ui.dmg}
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
 
           <div className="mt-3 text-center">
             <p className="text-sm font-semibold text-slate-200">
@@ -495,7 +590,7 @@ export function VersusHUD({
                   <span className="font-semibold text-slate-200">
                     {fighter?.name ?? "Pemain"}
                   </span>
-                  <span className="font-mono text-[11px]">
+                  <span className="flex flex-wrap items-center justify-end gap-1.5 font-mono text-[11px]">
                     <span
                       className={
                         out.isCorrect ? "text-emerald-400" : "text-rose-400"
@@ -503,8 +598,25 @@ export function VersusHUD({
                     >
                       {out.isCorrect ? "✓" : "✗"} {speedText}
                     </span>
+                    {out.isCorrect && out.speedTier ? (
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${VERSUS_SPEED_TIER_UI[out.speedTier].badgeClass}`}
+                      >
+                        {VERSUS_SPEED_TIER_UI[out.speedTier].label}
+                      </span>
+                    ) : null}
+                    {out.role === "parry" ? (
+                      <span className="rounded border border-sky-400/50 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                        Parry
+                      </span>
+                    ) : null}
+                    {out.overdriveApplied ? (
+                      <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                        OD
+                      </span>
+                    ) : null}
                     {out.damageDealt > 0 ? (
-                      <span className="ml-2 text-gold-300">
+                      <span className="text-gold-300">
                         +{out.damageDealt} DMG
                       </span>
                     ) : null}

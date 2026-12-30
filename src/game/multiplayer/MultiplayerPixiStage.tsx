@@ -347,6 +347,19 @@ export function MultiplayerPixiStage({
                   20,
                 );
               }
+              if (
+                out.role === "attacker" &&
+                out.speedTier === "kilat" &&
+                out.damageDealt > 0
+              ) {
+                floatingText.spawn(
+                  "KILAT CRIT!",
+                  slot.entity.container.x,
+                  groundY - 124,
+                  0xfbbf24,
+                  16,
+                );
+              }
               if (out.role === "parry") {
                 floatingText.spawn(
                   "PARRY!",

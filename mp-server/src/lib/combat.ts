@@ -9,6 +9,7 @@ import type {
   VersusModifier,
   VersusRoundRevealPlayerOutcome,
   VersusRoundRevealView,
+  VersusSpeedTier,
 } from "../types";
 
 export const COOP_BOSS_FACTORS: Record<JlptLevel, number> = {
@@ -602,16 +603,79 @@ export function assignCoopMvpAwards(
 
 export const VERSUS_BASE_HP = 100;
 export const VERSUS_SUDDEN_DEATH_HP = 20;
-export const VERSUS_BASE_ATK = 20;
-export const VERSUS_CRIT_ATK = 30;
-export const VERSUS_PARRY_DMG = 10;
-export const VERSUS_SIMULTANEOUS_DMG = 15;
 export const VERSUS_OVERDRIVE_BONUS = 5;
 export const VERSUS_OVERDRIVE_STREAK = 3;
 export const VERSUS_SUDDEN_PRESSURE_DMG = 10;
 export const VERSUS_SUDDEN_PRESSURE_START_ROUND = 8;
 export const VERSUS_RANKED_ROUNDS = 10;
 export const VERSUS_MAX_CONSECUTIVE_TIMEOUTS = 2;
+
+export interface VersusSpeedTierProfile {
+  tier: VersusSpeedTier;
+  minRemainingRatio: number;
+  attackDamage: number;
+  parryDamage: number;
+  simultaneousDamage: number;
+  isCritical: boolean;
+}
+
+export const VERSUS_SPEED_TIERS: Record<
+  VersusSpeedTier,
+  VersusSpeedTierProfile
+> = {
+  kilat: {
+    tier: "kilat",
+    minRemainingRatio: 0.75,
+    attackDamage: 30,
+    parryDamage: 15,
+    simultaneousDamage: 23,
+    isCritical: true,
+  },
+  cepat: {
+    tier: "cepat",
+    minRemainingRatio: 0.5,
+    attackDamage: 24,
+    parryDamage: 12,
+    simultaneousDamage: 18,
+    isCritical: false,
+  },
+  normal: {
+    tier: "normal",
+    minRemainingRatio: 0.25,
+    attackDamage: 18,
+    parryDamage: 9,
+    simultaneousDamage: 14,
+    isCritical: false,
+  },
+  lambat: {
+    tier: "lambat",
+    minRemainingRatio: 0,
+    attackDamage: 12,
+    parryDamage: 6,
+    simultaneousDamage: 9,
+    isCritical: false,
+  },
+};
+
+export function getVersusSpeedTier(
+  remainingRatio: number,
+  suspiciousSpeedFlag = false,
+): VersusSpeedTierProfile {
+  if (suspiciousSpeedFlag) return VERSUS_SPEED_TIERS.normal;
+  const clamped = Number.isFinite(remainingRatio)
+    ? Math.max(0, Math.min(1, remainingRatio))
+    : 0;
+  if (clamped >= VERSUS_SPEED_TIERS.kilat.minRemainingRatio) {
+    return VERSUS_SPEED_TIERS.kilat;
+  }
+  if (clamped >= VERSUS_SPEED_TIERS.cepat.minRemainingRatio) {
+    return VERSUS_SPEED_TIERS.cepat;
+  }
+  if (clamped >= VERSUS_SPEED_TIERS.normal.minRemainingRatio) {
+    return VERSUS_SPEED_TIERS.normal;
+  }
+  return VERSUS_SPEED_TIERS.lambat;
+}
 
 export function getRankNameForMmr(mmr: number): string {
   const safe = Math.max(0, Math.floor(mmr));
@@ -702,10 +766,11 @@ export function resolveVersusRound(params: {
 
     const remainingRatio =
       answerMs !== null ? Math.max(0, 1 - answerMs / params.timeLimitMs) : 0;
-    const isCritical =
-      isCorrect &&
-      !suspiciousSpeedFlag &&
-      remainingRatio >= COOP_CRIT_REMAINING_RATIO;
+    const tierProfile = isCorrect
+      ? getVersusSpeedTier(remainingRatio, suspiciousSpeedFlag)
+      : null;
+    const speedTier = tierProfile?.tier ?? null;
+    const isCritical = tierProfile?.isCritical ?? false;
     const nextStreak = isCorrect ? p.correctStreak + 1 : 0;
     const overdriveApplied = isCorrect && nextStreak >= VERSUS_OVERDRIVE_STREAK;
     const consecutiveTimeouts = timedOut ? p.consecutiveTimeouts + 1 : 0;
@@ -714,6 +779,8 @@ export function resolveVersusRound(params: {
       player: p,
       isCorrect,
       isCritical,
+      speedTier,
+      tierProfile,
       answerMs,
       nextStreak,
       overdriveApplied,
@@ -771,14 +838,14 @@ export function resolveVersusRound(params: {
   } else if (a.isCorrect && !b.isCorrect) {
     clashType = "clean_hit";
     dmgDealtA =
-      (a.isCritical ? VERSUS_CRIT_ATK : VERSUS_BASE_ATK) +
+      (a.tierProfile?.attackDamage ?? 0) +
       (a.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
     roleA = "attacker";
     roleB = "stunned";
   } else if (!a.isCorrect && b.isCorrect) {
     clashType = "clean_hit";
     dmgDealtB =
-      (b.isCritical ? VERSUS_CRIT_ATK : VERSUS_BASE_ATK) +
+      (b.tierProfile?.attackDamage ?? 0) +
       (b.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
     roleB = "attacker";
     roleA = "stunned";
@@ -788,28 +855,30 @@ export function resolveVersusRound(params: {
     if (msA < msB) {
       clashType = "speed_clash";
       dmgDealtA =
-        (a.isCritical ? VERSUS_CRIT_ATK : VERSUS_BASE_ATK) +
+        (a.tierProfile?.attackDamage ?? 0) +
         (a.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
       dmgDealtB =
-        VERSUS_PARRY_DMG + (b.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
+        (b.tierProfile?.parryDamage ?? 0) +
+        (b.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
       roleA = "attacker";
       roleB = "parry";
     } else if (msB < msA) {
       clashType = "speed_clash";
       dmgDealtB =
-        (b.isCritical ? VERSUS_CRIT_ATK : VERSUS_BASE_ATK) +
+        (b.tierProfile?.attackDamage ?? 0) +
         (b.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
       dmgDealtA =
-        VERSUS_PARRY_DMG + (a.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
+        (a.tierProfile?.parryDamage ?? 0) +
+        (a.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
       roleB = "attacker";
       roleA = "parry";
     } else {
       clashType = "simultaneous_clash";
       dmgDealtA =
-        VERSUS_SIMULTANEOUS_DMG +
+        (a.tierProfile?.simultaneousDamage ?? 0) +
         (a.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
       dmgDealtB =
-        VERSUS_SIMULTANEOUS_DMG +
+        (b.tierProfile?.simultaneousDamage ?? 0) +
         (b.overdriveApplied ? VERSUS_OVERDRIVE_BONUS : 0);
       roleA = "simultaneous";
       roleB = "simultaneous";
@@ -835,6 +904,7 @@ export function resolveVersusRound(params: {
         characterId: a.player.characterId,
         isCorrect: a.isCorrect,
         isCritical: a.isCritical,
+        speedTier: a.speedTier,
         answerMs: a.answerMs,
         damageDealt: dmgDealtA,
         damageTaken: takenA,
@@ -845,6 +915,7 @@ export function resolveVersusRound(params: {
         characterId: b.player.characterId,
         isCorrect: b.isCorrect,
         isCritical: b.isCritical,
+        speedTier: b.speedTier,
         answerMs: b.answerMs,
         damageDealt: dmgDealtB,
         damageTaken: takenB,
