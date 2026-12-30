@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { audioEngine, type SpeechFeedback } from "@/lib/audio";
+import { getMultiplayerEmoteIconUrl } from "@/lib/chat-emotes";
 import { getRankByMmr } from "@/lib/mp-ranking";
 import type {
   MpEmoteEvent,
@@ -242,11 +243,25 @@ export function VersusHUD({
           />
         </div>
 
-        {latestEmote ? (
-          <div className="mt-1.5 inline-block rounded-full border border-gold-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-bold text-gold-400">
-            {latestEmote.emoteId}!
-          </div>
-        ) : null}
+        {latestEmote
+          ? (() => {
+              const emoteIcon = getMultiplayerEmoteIconUrl(latestEmote.emoteId);
+              return (
+                <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-gold-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-bold text-gold-400">
+                  {emoteIcon ? (
+                    <img
+                      src={emoteIcon}
+                      alt={latestEmote.emoteId}
+                      width={16}
+                      height={16}
+                      className="h-4 w-4 object-contain"
+                    />
+                  ) : null}
+                  <span>{latestEmote.emoteId}!</span>
+                </div>
+              );
+            })()
+          : null}
       </div>
     );
   };

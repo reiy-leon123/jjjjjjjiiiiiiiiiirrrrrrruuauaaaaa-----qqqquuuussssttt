@@ -31,6 +31,7 @@ import { CoopHUD } from "./CoopHUD";
 import { EmoteBar } from "./EmoteBar";
 import { MatchSummaryModal } from "./MatchSummaryModal";
 import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
+import { RoomChatPanel } from "./RoomChatPanel";
 
 const MultiplayerPixiStage = dynamic(
   () =>
@@ -133,6 +134,11 @@ export function CoopArenaClient({
   const activeEmotes = useMultiplayerStore((s) => s.activeEmotes);
   const matchSummary = useMultiplayerStore((s) => s.matchSummary);
   const errorMessage = useMultiplayerStore((s) => s.errorMessage);
+  const roomChatMessages = useMultiplayerStore((s) => s.roomChatMessages);
+  const lastGlobalShareAt = useMultiplayerStore((s) => s.lastGlobalShareAt);
+  const activeVoteKick = useMultiplayerStore((s) => s.activeVoteKick);
+  const roomChatError = useMultiplayerStore((s) => s.roomChatError);
+  const kickedNotice = useMultiplayerStore((s) => s.kickedNotice);
 
   const isHost = hostCharacterId === character.id;
   const me = players.find((p) => p.characterId === character.id) ?? null;
@@ -292,6 +298,42 @@ export function CoopArenaClient({
             audioEngine.playSfx(summary.won ? "victory" : "defeat");
             return;
           }
+          case "ROOM_CHAT_MESSAGE":
+            if (msg.message) {
+              st.appendRoomChatMessage(
+                msg.message as Parameters<typeof st.appendRoomChatMessage>[0],
+              );
+              st.setRoomChatError(null);
+            }
+            return;
+          case "VOTE_KICK_UPDATE":
+            st.setActiveVoteKick(
+              (msg.voteKick ?? null) as Parameters<
+                typeof st.setActiveVoteKick
+              >[0],
+            );
+            return;
+          case "GLOBAL_SHARE_OK":
+            if (typeof msg.sharedAt === "number") {
+              st.setLastGlobalShareAt(msg.sharedAt);
+              st.setRoomChatError(null);
+            }
+            return;
+          case "CHAT_ERROR":
+            if (typeof msg.message === "string") {
+              st.setRoomChatError(msg.message);
+            }
+            return;
+          case "KICKED":
+            intentionalLeaveRef.current = true;
+            st.setKickedNotice({
+              reason:
+                typeof msg.reason === "string"
+                  ? msg.reason
+                  : "Kamu dikeluarkan dari room ini.",
+              by: msg.by === "vote" ? "vote" : "host",
+            });
+            return;
           case "ERROR":
             if (typeof msg.message === "string") {
               st.setErrorMessage(msg.message);
@@ -301,12 +343,24 @@ export function CoopArenaClient({
       };
 
       socket.onclose = (evt) => {
-        if (intentionalLeaveRef.current || evt.code === 4001) {
+        if (
+          intentionalLeaveRef.current ||
+          evt.code === 4001 ||
+          evt.code === 4003
+        ) {
           useMultiplayerStore.getState().setConnectionStatus("disconnected");
           if (evt.code === 4001) {
             useMultiplayerStore
               .getState()
               .setErrorMessage("Sesi digantikan oleh tab atau perangkat lain.");
+          } else if (
+            evt.code === 4003 &&
+            !useMultiplayerStore.getState().kickedNotice
+          ) {
+            useMultiplayerStore.getState().setKickedNotice({
+              reason: "Kamu dikeluarkan dari party ini.",
+              by: "host",
+            });
           }
           return;
         }
@@ -723,6 +777,36 @@ export function CoopArenaClient({
               Kembali ke Daftar Party
             </Link>
           </section>
+
+          <div className="md:col-span-12">
+            <RoomChatPanel
+              mode="coop"
+              phase={roomPhase}
+              myCharacterId={character.id}
+              hostCharacterId={hostCharacterId}
+              players={players}
+              maxPlayers={4}
+              messages={roomChatMessages}
+              lastGlobalShareAt={lastGlobalShareAt}
+              activeVoteKick={activeVoteKick}
+              chatError={roomChatError}
+              onSendChat={(text) => sendWs({ type: "SEND_CHAT", text })}
+              onShareToGlobal={() => sendWs({ type: "SHARE_TO_GLOBAL" })}
+              onMuteRoomPlayer={(targetCharacterId, muted) =>
+                sendWs({
+                  type: "MUTE_ROOM_PLAYER",
+                  targetCharacterId,
+                  muted,
+                })
+              }
+              onKickPlayer={(targetCharacterId) =>
+                sendWs({ type: "KICK_PLAYER", targetCharacterId })
+              }
+              onVoteKick={(targetCharacterId) =>
+                sendWs({ type: "VOTE_KICK", targetCharacterId })
+              }
+            />
+          </div>
         </main>
       ) : (
         <main className="space-y-3">
@@ -749,6 +833,33 @@ export function CoopArenaClient({
           <EmoteBar
             unlockedEmotePacks={unlockedEmotePacks}
             onSendEmote={(emoteId) => sendWs({ type: "SEND_EMOTE", emoteId })}
+          />
+          <RoomChatPanel
+            mode="coop"
+            phase={roomPhase}
+            myCharacterId={character.id}
+            hostCharacterId={hostCharacterId}
+            players={players}
+            maxPlayers={4}
+            messages={roomChatMessages}
+            lastGlobalShareAt={lastGlobalShareAt}
+            activeVoteKick={activeVoteKick}
+            chatError={roomChatError}
+            onSendChat={(text) => sendWs({ type: "SEND_CHAT", text })}
+            onShareToGlobal={() => sendWs({ type: "SHARE_TO_GLOBAL" })}
+            onMuteRoomPlayer={(targetCharacterId, muted) =>
+              sendWs({
+                type: "MUTE_ROOM_PLAYER",
+                targetCharacterId,
+                muted,
+              })
+            }
+            onKickPlayer={(targetCharacterId) =>
+              sendWs({ type: "KICK_PLAYER", targetCharacterId })
+            }
+            onVoteKick={(targetCharacterId) =>
+              sendWs({ type: "VOTE_KICK", targetCharacterId })
+            }
           />
           {roomPhase === "MATCH_ENDED" && matchSummary && !summaryOpen ? (
             <button
@@ -786,6 +897,26 @@ export function CoopArenaClient({
             className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-500"
           >
             Ya, Keluar
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(kickedNotice)}
+        onClose={() => router.push("/multiplayer")}
+        dismissible={false}
+        title="Dikeluarkan dari Party"
+        description={
+          kickedNotice?.reason ?? "Kamu dikeluarkan dari party Co-op ini."
+        }
+      >
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => router.push("/multiplayer")}
+            className="rounded-xl bg-crimson-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-crimson-500"
+          >
+            Kembali ke Daftar Party
           </button>
         </div>
       </Modal>

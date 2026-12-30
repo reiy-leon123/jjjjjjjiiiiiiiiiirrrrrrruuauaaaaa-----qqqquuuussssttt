@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { audioEngine, type SpeechFeedback } from "@/lib/audio";
+import { getMultiplayerEmoteIconUrl } from "@/lib/chat-emotes";
 import type {
   MpActiveRoundView,
   MpEmoteEvent,
@@ -130,11 +131,27 @@ export function CoopHUD({
                       : "border-slate-800 bg-night-900/90"
               }`}
             >
-              {latestEmote ? (
-                <div className="mb-1 inline-block rounded-full border border-gold-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-bold text-gold-400">
-                  {latestEmote.emoteId}!
-                </div>
-              ) : null}
+              {latestEmote
+                ? (() => {
+                    const emoteIcon = getMultiplayerEmoteIconUrl(
+                      latestEmote.emoteId,
+                    );
+                    return (
+                      <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-gold-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-bold text-gold-400">
+                        {emoteIcon ? (
+                          <img
+                            src={emoteIcon}
+                            alt={latestEmote.emoteId}
+                            width={16}
+                            height={16}
+                            className="h-4 w-4 object-contain"
+                          />
+                        ) : null}
+                        <span>{latestEmote.emoteId}!</span>
+                      </div>
+                    );
+                  })()
+                : null}
               <div className="flex items-center justify-between gap-1 text-xs">
                 <div className="flex min-w-0 items-center gap-1">
                   <span className="truncate font-bold text-slate-100">

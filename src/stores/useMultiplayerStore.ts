@@ -1,5 +1,10 @@
 import { create } from "zustand";
 import type { CharacterGender, JlptLevel } from "@/db/schema";
+import type {
+  RoomChatMessageItem,
+  RoomKickedNotice,
+  VoteKickStateView,
+} from "@/lib/chat-types";
 import type { CoopQuestionCategory } from "@/lib/mp-categories";
 import type { EquippedCosmeticsSnapshot } from "@/lib/mp-cosmetics";
 
@@ -36,6 +41,9 @@ export interface MpPlayerView {
   correctCount: number;
   wrongCount: number;
   critCount: number;
+  chatMuted?: boolean;
+  spamFlagged?: boolean;
+  missedRounds?: number;
   cosmetics: EquippedCosmeticsSnapshot;
 }
 
@@ -200,6 +208,8 @@ export interface MpVersusPlayerView {
   correctCount: number;
   wrongCount: number;
   critCount: number;
+  chatMuted?: boolean;
+  spamFlagged?: boolean;
   cosmetics: EquippedCosmeticsSnapshot;
 }
 
@@ -304,6 +314,12 @@ interface MultiplayerStoreState {
   cueSeq: number;
   matchSummary: MpMatchSummary | null;
   errorMessage: string | null;
+  roomChatEnabled: boolean;
+  roomChatMessages: RoomChatMessageItem[];
+  lastGlobalShareAt: number | null;
+  activeVoteKick: VoteKickStateView | null;
+  roomChatError: string | null;
+  kickedNotice: RoomKickedNotice | null;
 
   versusMode: MpVersusMode;
   versusPhase: MpVersusPhase;
@@ -340,6 +356,9 @@ interface MultiplayerStoreState {
     activeRound: MpActiveRoundView | null;
     roundReveal: MpRoundRevealView | null;
     matchSummary: MpMatchSummary | null;
+    chatHistory?: RoomChatMessageItem[];
+    lastGlobalShareAt?: number | null;
+    activeVoteKick?: VoteKickStateView | null;
   }) => void;
   applyWaveTransition: (payload: {
     waveNumber: number;
@@ -367,6 +386,11 @@ interface MultiplayerStoreState {
   pushEmote: (emote: MpEmoteEvent) => void;
   pruneOldEmotes: (nowMs: number) => void;
   applyMatchSummary: (summary: MpMatchSummary) => void;
+  appendRoomChatMessage: (message: RoomChatMessageItem) => void;
+  setActiveVoteKick: (voteKick: VoteKickStateView | null) => void;
+  setLastGlobalShareAt: (ts: number | null) => void;
+  setRoomChatError: (message: string | null) => void;
+  setKickedNotice: (notice: RoomKickedNotice | null) => void;
 
   applyVersusRoomState: (payload: {
     code: string;
@@ -382,6 +406,9 @@ interface MultiplayerStoreState {
     roundReveal: MpVersusRoundRevealView | null;
     rematchRequestedBy: string[];
     matchSummary: MpVersusMatchSummary | null;
+    chatEnabled?: boolean;
+    chatHistory?: RoomChatMessageItem[];
+    lastGlobalShareAt?: number | null;
   }) => void;
   applyVersusRoundStart: (round: MpVersusActiveRoundView) => void;
   markVersusAnswered: (characterId: string) => void;
@@ -417,6 +444,12 @@ const INITIAL_STATE = {
   cueSeq: 0,
   matchSummary: null as MpMatchSummary | null,
   errorMessage: null as string | null,
+  roomChatEnabled: true,
+  roomChatMessages: [] as RoomChatMessageItem[],
+  lastGlobalShareAt: null as number | null,
+  activeVoteKick: null as VoteKickStateView | null,
+  roomChatError: null as string | null,
+  kickedNotice: null as RoomKickedNotice | null,
 
   versusMode: "versus_ranked" as MpVersusMode,
   versusPhase: "WAITING_OPPONENT" as MpVersusPhase,
@@ -465,6 +498,16 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
       activeRound: payload.activeRound,
       roundReveal: payload.roundReveal,
       matchSummary: payload.matchSummary,
+      roomChatEnabled: true,
+      roomChatMessages: payload.chatHistory ?? state.roomChatMessages,
+      lastGlobalShareAt:
+        payload.lastGlobalShareAt !== undefined
+          ? payload.lastGlobalShareAt
+          : state.lastGlobalShareAt,
+      activeVoteKick:
+        payload.activeVoteKick !== undefined
+          ? payload.activeVoteKick
+          : state.activeVoteKick,
       selectedIndex:
         payload.activeRound?.roundId === state.activeRound?.roundId
           ? state.selectedIndex
@@ -580,6 +623,21 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
       activeRound: null,
     }),
 
+  appendRoomChatMessage: (message) =>
+    set((state) => {
+      if (state.roomChatMessages.some((m) => m.id === message.id)) {
+        return state;
+      }
+      return {
+        roomChatMessages: [...state.roomChatMessages, message].slice(-50),
+      };
+    }),
+
+  setActiveVoteKick: (activeVoteKick) => set({ activeVoteKick }),
+  setLastGlobalShareAt: (lastGlobalShareAt) => set({ lastGlobalShareAt }),
+  setRoomChatError: (roomChatError) => set({ roomChatError }),
+  setKickedNotice: (kickedNotice) => set({ kickedNotice }),
+
   applyVersusRoomState: (payload) =>
     set((state) => ({
       roomCode: payload.code,
@@ -595,6 +653,12 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
       versusReveal: payload.roundReveal,
       rematchRequestedBy: payload.rematchRequestedBy,
       versusSummary: payload.matchSummary,
+      roomChatEnabled: Boolean(payload.chatEnabled),
+      roomChatMessages: payload.chatHistory ?? state.roomChatMessages,
+      lastGlobalShareAt:
+        payload.lastGlobalShareAt !== undefined
+          ? payload.lastGlobalShareAt
+          : state.lastGlobalShareAt,
       selectedIndex:
         payload.activeRound?.roundId === state.versusActiveRound?.roundId
           ? state.selectedIndex

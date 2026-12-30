@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getMultiplayerEmoteIconUrl } from "@/lib/chat-emotes";
 import { resolveUnlockedEmotes } from "@/lib/mp-cosmetics";
 
 interface EmoteBarProps {
@@ -80,22 +81,36 @@ export function EmoteBar({
       <span className="mr-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
         Emote {remainingSec ? `(${remainingSec}d)` : "(Q/W/E)"}
       </span>
-      {emotes.map((emote, idx) => (
-        <button
-          key={emote.id}
-          type="button"
-          disabled={disabled || onCooldown}
-          onClick={() => trigger(emote.id)}
-          className="inline-flex items-center gap-1 rounded-xl border border-slate-700/80 bg-night-950 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-400 disabled:opacity-45"
-        >
-          {idx < 3 ? (
-            <kbd className="rounded bg-slate-800 px-1 text-[9px] text-slate-400">
-              {["Q", "W", "E"][idx]}
-            </kbd>
-          ) : null}
-          <span>{emote.text}</span>
-        </button>
-      ))}
+      {emotes.map((emote, idx) => {
+        const iconUrl = getMultiplayerEmoteIconUrl(emote.id);
+        return (
+          <button
+            key={emote.id}
+            type="button"
+            disabled={disabled || onCooldown}
+            onClick={() => trigger(emote.id)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-950 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60 hover:text-gold-400 disabled:opacity-45"
+          >
+            {idx < 3 ? (
+              <kbd className="rounded bg-slate-800 px-1 text-[9px] text-slate-400">
+                {["Q", "W", "E"][idx]}
+              </kbd>
+            ) : null}
+            {iconUrl ? (
+              <img
+                src={iconUrl}
+                alt={emote.text}
+                width={20}
+                height={20}
+                loading="lazy"
+                decoding="async"
+                className="h-5 w-5 object-contain"
+              />
+            ) : null}
+            <span>{emote.text}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
