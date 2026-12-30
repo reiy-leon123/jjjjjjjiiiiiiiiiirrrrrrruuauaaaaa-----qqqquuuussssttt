@@ -10,6 +10,7 @@ import {
   RATE_LIMIT_POLICIES,
   relaxRateLimitByOne,
 } from "@/lib/rate-limit";
+import { extractTurnstileToken, verifyTurnstileRequest } from "@/lib/turnstile";
 
 const MAX_AUTH_BODY_BYTES = 16_384;
 const authHandler = toNextJsHandler(auth);
@@ -124,6 +125,19 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    const turnstileResult = await verifyTurnstileRequest({
+      token: extractTurnstileToken(request, parsedBody),
+      expectedAction: "register",
+      remoteIp: clientIp,
+    });
+    if (!turnstileResult.ok) {
+      return authErrorResponse(
+        turnstileResult.status,
+        turnstileResult.code,
+        turnstileResult.message,
+      );
+    }
+
     const password =
       typeof parsedBody?.password === "string" ? parsedBody.password : "";
     const email =
@@ -166,6 +180,19 @@ export async function POST(request: Request): Promise<Response> {
           { "Retry-After": String(emailLimit.retryAfterSec) },
         );
       }
+    }
+
+    const turnstileResult = await verifyTurnstileRequest({
+      token: extractTurnstileToken(request, parsedBody),
+      expectedAction: "login",
+      remoteIp: clientIp,
+    });
+    if (!turnstileResult.ok) {
+      return authErrorResponse(
+        turnstileResult.status,
+        turnstileResult.code,
+        turnstileResult.message,
+      );
     }
   }
 

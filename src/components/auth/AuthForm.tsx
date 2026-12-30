@@ -10,23 +10,36 @@ import {
   validateNewPasswordStrength,
 } from "@/lib/password-policy";
 import { clearLocalManualLogout } from "@/lib/session-guard";
+import { TURNSTILE_TOKEN_HEADER } from "@/lib/turnstile";
+import { TurnstileWidget } from "./TurnstileWidget";
 
 interface AuthFormProps {
   mode: "login" | "register";
   noticeMessage?: string | null;
+  turnstileSiteKey?: string | null;
+  turnstileMisconfigured?: boolean;
 }
 
-export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
+export function AuthForm({
+  mode,
+  noticeMessage = null,
+  turnstileSiteKey = null,
+  turnstileMisconfigured = false,
+}: AuthFormProps) {
   const router = useRouter();
   const isSubmittingRef = useRef(false);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isRegister = mode === "register";
+  const turnstileEnabled = Boolean(turnstileSiteKey) && !turnstileMisconfigured;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,9 +70,25 @@ export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
       return;
     }
 
+    if (turnstileMisconfigured) {
+      setErrorMessage("Konfigurasi verifikasi keamanan server belum lengkap.");
+      return;
+    }
+    if (turnstileEnabled && !turnstileToken) {
+      setErrorMessage(
+        "Selesaikan verifikasi keamanan Cloudflare terlebih dahulu.",
+      );
+      return;
+    }
+
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);
+
+    let didSucceed = false;
+    const fetchOptions = turnstileEnabled
+      ? { headers: { [TURNSTILE_TOKEN_HEADER]: turnstileToken } }
+      : undefined;
 
     try {
       if (isRegister) {
@@ -67,11 +96,13 @@ export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
           name: cleanName,
           email: cleanEmail,
           password,
+          ...(fetchOptions ? { fetchOptions } : {}),
         });
         if (result.error) {
           setErrorMessage(mapAuthErrorMessage(result.error.message, mode));
           return;
         }
+        didSucceed = true;
         clearLocalManualLogout();
         router.replace("/create-character");
         router.refresh();
@@ -79,11 +110,13 @@ export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
         const result = await signIn.email({
           email: cleanEmail,
           password,
+          ...(fetchOptions ? { fetchOptions } : {}),
         });
         if (result.error) {
           setErrorMessage(mapAuthErrorMessage(result.error.message, mode));
           return;
         }
+        didSucceed = true;
         clearLocalManualLogout();
         router.replace("/hub");
         router.refresh();
@@ -95,6 +128,12 @@ export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
+      if (turnstileEnabled) {
+        setTurnstileToken("");
+        if (!didSucceed) {
+          setTurnstileResetSignal((prev) => prev + 1);
+        }
+      }
     }
   }
 
@@ -220,9 +259,38 @@ export function AuthForm({ mode, noticeMessage = null }: AuthFormProps) {
           ) : null}
         </div>
 
+        {turnstileMisconfigured ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+          >
+            Konfigurasi verifikasi keamanan server belum lengkap. Hubungi
+            pengelola aplikasi.
+          </div>
+        ) : turnstileEnabled && turnstileSiteKey ? (
+          <div>
+            <TurnstileWidget
+              siteKey={turnstileSiteKey}
+              action={isRegister ? "register" : "login"}
+              resetSignal={turnstileResetSignal}
+              onTokenChange={setTurnstileToken}
+              onErrorChange={setTurnstileError}
+            />
+            {turnstileError ? (
+              <p role="alert" className="mt-1.5 text-xs text-amber-300">
+                {turnstileError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={
+            isSubmitting ||
+            turnstileMisconfigured ||
+            (turnstileEnabled && !turnstileToken)
+          }
           className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-crimson-600 to-crimson-500 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-crimson-600/25 transition hover:from-crimson-500 hover:to-rose-500 disabled:cursor-not-allowed disabled:opacity-60"
         >
           <span>
@@ -301,6 +369,9 @@ function mapAuthErrorMessage(
     return rawMessage.includes("Kata sandi")
       ? rawMessage
       : "Kata sandi belum memenuhi syarat keamanan minimal.";
+  }
+  if (lower.includes("verifikasi") || lower.includes("keamanan")) {
+    return rawMessage;
   }
   return mode === "login"
     ? "Gagal masuk. Periksa kembali email dan kata sandi."

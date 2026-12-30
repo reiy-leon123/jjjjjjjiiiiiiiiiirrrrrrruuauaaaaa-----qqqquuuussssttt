@@ -31,8 +31,11 @@ describe("sealAnswerData & unsealAnswerData", () => {
     expect(mcqUnsealed?.answerIndex).toBe(2);
     expect(mcqUnsealed?.answerText).toBe("hi / nichi");
     expect(unsealAnswerData(mcqSealed, "wrong-secret")).toBeNull();
+    const tamperedBuf = Buffer.from(mcqSealed, "base64url");
+    tamperedBuf[tamperedBuf.length - 1] =
+      (tamperedBuf[tamperedBuf.length - 1] ?? 0) ^ 0xff;
     expect(
-      unsealAnswerData(`${mcqSealed.slice(0, -1)}Z`, TEST_SECRET),
+      unsealAnswerData(tamperedBuf.toString("base64url"), TEST_SECRET),
     ).toBeNull();
 
     const sbSealed = sealAnswerData(

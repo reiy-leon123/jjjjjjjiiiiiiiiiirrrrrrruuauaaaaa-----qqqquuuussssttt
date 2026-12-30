@@ -33,6 +33,9 @@ Panduan ini melengkapi pertahanan di lapisan aplikasi (Next.js CSP/HSTS, rate li
 4. **Proxy Hops untuk Rate Limit (`ARUJI_TRUSTED_PROXY_HOPS`):**
    - Di Vercel (1 lapisan reverse proxy), bawaan `ARUJI_TRUSTED_PROXY_HOPS=1` sudah tepat karena Vercel menimpa `X-Forwarded-For`.
    - Jika menambahkan proxy tambahan di depan Vercel/Caddy (misalnya Cloudflare Proxy oranye di depan VPS Caddy), set `ARUJI_TRUSTED_PROXY_HOPS=2` agar entri IP yang dibaca adalah IP klien nyata, bukan IP proxy.
+5. **Cloudflare Turnstile Anti-Bot (`/login` & `/register`):**
+   - Di Vercel (`VERCEL=1`), Turnstile bersifat **wajib & fail-closed**: set `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET`, dan `TURNSTILE_HOSTNAMES=aruji-quest.web.id,www.aruji-quest.web.id` (jangan sertakan `localhost`/`127.0.0.1` di produksi).
+   - Pada Standalone Offline / LAN (`VERCEL` tidak disetel), kosongkan keempat variabel `TURNSTILE_*` agar login/daftar offline tetap berfungsi bersih tanpa dependensi internet. Set `TURNSTILE_REQUIRED=1` jika ingin memaksa Turnstile di server publik non-Vercel.
 
 ---
 
