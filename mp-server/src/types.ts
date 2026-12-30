@@ -328,6 +328,7 @@ export type ClientToServerMessage =
   | { type: "MUTE_ROOM_PLAYER"; targetCharacterId: string; muted: boolean }
   | { type: "KICK_PLAYER"; targetCharacterId: string }
   | { type: "VOTE_KICK"; targetCharacterId: string }
+  | { type: "RETURN_TO_LOBBY" }
   | { type: "LEAVE_ROOM" };
 
 export type ServerToClientMessage =
@@ -541,6 +542,7 @@ export type VersusClientToServerMessage =
   | { type: "MUTE_ROOM_PLAYER"; targetCharacterId: string; muted: boolean }
   | { type: "KICK_PLAYER"; targetCharacterId: string }
   | { type: "REQUEST_REMATCH" }
+  | { type: "RETURN_TO_LOBBY" }
   | { type: "LEAVE_ROOM" };
 
 export type VersusServerToClientMessage =

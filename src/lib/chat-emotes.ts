@@ -501,3 +501,51 @@ export function parseChatMessageTokens(
 
   return tokens;
 }
+
+export interface ChatBubblePreview {
+  iconUrl: string | null;
+  unicode: string | null;
+  caption: string | null;
+}
+
+const FIRST_UNICODE_EMOJI_RE = /\p{Extended_Pictographic}/u;
+
+/**
+ * Mengambil ikon emoji pertama (shortcode WebP terkurasi atau Unicode) dari pesan chat
+ * untuk ditampilkan sebagai speech bubble di atas karakter/nama selama beberapa detik.
+ */
+export function extractFirstBubbleFromChatText(
+  text: string,
+): ChatBubblePreview | null {
+  const tokens = parseChatMessageTokens(text, 5);
+  const firstEmoteToken = tokens.find((t) => t.type === "emote");
+
+  let iconUrl: string | null = null;
+  let unicode: string | null = null;
+
+  if (firstEmoteToken && firstEmoteToken.type === "emote") {
+    iconUrl = getChatEmoteUrl(firstEmoteToken.emote.id);
+    unicode = firstEmoteToken.emote.unicode;
+  } else {
+    const unicodeMatch = text.match(FIRST_UNICODE_EMOJI_RE);
+    if (!unicodeMatch?.[0]) return null;
+    unicode = unicodeMatch[0];
+  }
+
+  const captionRaw = tokens
+    .filter((t): t is { type: "text"; value: string } => t.type === "text")
+    .map((t) => t.value)
+    .join(" ")
+    .replace(FIRST_UNICODE_EMOJI_RE, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const caption =
+    captionRaw.length === 0
+      ? null
+      : captionRaw.length > 24
+        ? `${captionRaw.slice(0, 23).trimEnd()}…`
+        : captionRaw;
+
+  return { iconUrl, unicode, caption };
+}

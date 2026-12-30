@@ -137,3 +137,17 @@ export function resolveUnlockedEmotes(
 
   return result;
 }
+
+const ALL_MULTIPLAYER_EMOTES_BY_ID: ReadonlyMap<string, MultiplayerEmote> =
+  new Map(
+    [
+      ...DEFAULT_MULTIPLAYER_EMOTES,
+      ...Object.values(EMOTE_PACK_CATALOG).flat(),
+    ].map((item) => [item.id, item]),
+  );
+
+export function getMultiplayerEmoteMeta(
+  emoteId: string,
+): MultiplayerEmote | null {
+  return ALL_MULTIPLAYER_EMOTES_BY_ID.get(emoteId) ?? null;
+}

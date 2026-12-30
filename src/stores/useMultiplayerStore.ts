@@ -144,10 +144,26 @@ export interface MpMatchSummary {
 }
 
 export interface MpEmoteEvent {
+  id?: string;
   characterId: string;
   name: string;
   emoteId: string;
+  label?: string | null;
+  iconUrl?: string | null;
+  unicode?: string | null;
   sentAt: number;
+  source?: "emote" | "chat";
+}
+
+export interface RoomChatBridge {
+  mode: "coop" | "versus_friendly";
+  myCharacterId: string;
+  maxPlayers: number;
+  onSendChat: (text: string) => void;
+  onShareToGlobal: () => void;
+  onMuteRoomPlayer: (targetCharacterId: string, muted: boolean) => void;
+  onKickPlayer: (targetCharacterId: string) => void;
+  onVoteKick?: (targetCharacterId: string) => void;
 }
 
 export interface MpVisualCue {
@@ -320,6 +336,7 @@ interface MultiplayerStoreState {
   activeVoteKick: VoteKickStateView | null;
   roomChatError: string | null;
   kickedNotice: RoomKickedNotice | null;
+  roomChatBridge: RoomChatBridge | null;
 
   versusMode: MpVersusMode;
   versusPhase: MpVersusPhase;
@@ -391,6 +408,7 @@ interface MultiplayerStoreState {
   setLastGlobalShareAt: (ts: number | null) => void;
   setRoomChatError: (message: string | null) => void;
   setKickedNotice: (notice: RoomKickedNotice | null) => void;
+  setRoomChatBridge: (bridge: RoomChatBridge | null) => void;
 
   applyVersusRoomState: (payload: {
     code: string;
@@ -450,6 +468,7 @@ const INITIAL_STATE = {
   activeVoteKick: null as VoteKickStateView | null,
   roomChatError: null as string | null,
   kickedNotice: null as RoomKickedNotice | null,
+  roomChatBridge: null as RoomChatBridge | null,
 
   versusMode: "versus_ranked" as MpVersusMode,
   versusPhase: "WAITING_OPPONENT" as MpVersusPhase,
@@ -637,6 +656,7 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
   setLastGlobalShareAt: (lastGlobalShareAt) => set({ lastGlobalShareAt }),
   setRoomChatError: (roomChatError) => set({ roomChatError }),
   setKickedNotice: (kickedNotice) => set({ kickedNotice }),
+  setRoomChatBridge: (roomChatBridge) => set({ roomChatBridge }),
 
   applyVersusRoomState: (payload) =>
     set((state) => ({

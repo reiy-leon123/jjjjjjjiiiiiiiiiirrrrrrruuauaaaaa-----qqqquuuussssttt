@@ -1,7 +1,7 @@
 "use client";
 
 import { Application, Graphics, Text } from "pixi.js";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CharacterGender, JlptLevel } from "@/db/schema";
 import { resolveAssetUrl } from "@/lib/asset-url";
 import {
@@ -9,7 +9,10 @@ import {
   KENJI_SPRITE_FRAMES,
   YUKI_SPRITE_FRAMES,
 } from "@/lib/assets";
+import { getMultiplayerEmoteIconUrl } from "@/lib/chat-emotes";
+import { getMultiplayerEmoteMeta } from "@/lib/mp-cosmetics";
 import {
+  type MpEmoteEvent,
   type MpPlayerView,
   type MpRaidBossView,
   type MpVersusPlayerView,
@@ -45,11 +48,26 @@ export function MultiplayerPixiStage({
   myCharacterId,
 }: MultiplayerPixiStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastAnchorsKeyRef = useRef("");
+  const [bubbleAnchors, setBubbleAnchors] = useState<
+    Record<string, { x: number; y: number }>
+  >({});
   const boss = useMultiplayerStore((s) => s.boss);
+  const activeEmotes = useMultiplayerStore((s) => s.activeEmotes);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+
+    const commitAnchors = (next: Record<string, { x: number; y: number }>) => {
+      const key = Object.entries(next)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, pos]) => `${id}:${pos.x},${pos.y}`)
+        .join("|");
+      if (key === lastAnchorsKeyRef.current) return;
+      lastAnchorsKeyRef.current = key;
+      setBubbleAnchors(next);
+    };
 
     let cancelled = false;
     let initialized = false;
@@ -183,6 +201,7 @@ export function MultiplayerPixiStage({
           }
 
           const charH = Math.max(92, Math.min(132, h * 0.6));
+          const nextAnchors: Record<string, { x: number; y: number }> = {};
           ordered.slice(0, 2).forEach((p, idx) => {
             let slot = partySlots.get(p.characterId);
             if (!slot || slot.gender !== p.gender) {
@@ -228,8 +247,13 @@ export function MultiplayerPixiStage({
             slot.nameLabel.text = p.isShadow ? `影 · ${p.name}` : p.name;
             slot.nameLabel.x = x;
             slot.nameLabel.y = groundY - charH - 8;
+            nextAnchors[p.characterId] = {
+              x: Math.round(x),
+              y: Math.round(groundY - charH - 22),
+            };
           });
 
+          commitAnchors(nextAnchors);
           app.stage.setChildIndex(
             floatingText.container,
             app.stage.children.length - 1,
@@ -404,6 +428,7 @@ export function MultiplayerPixiStage({
         const maxSpan = Math.min(w * 0.44, 340);
         const stepX = players.length > 1 ? maxSpan / (players.length - 1) : 0;
         const startX = Math.max(66, Math.min(110, w * 0.1));
+        const nextAnchors: Record<string, { x: number; y: number }> = {};
 
         players.forEach((p, idx) => {
           let slot = partySlots.get(p.characterId);
@@ -446,8 +471,13 @@ export function MultiplayerPixiStage({
             p.hp <= 0 && !p.dropped ? `♥ ${p.name}` : p.name;
           slot.nameLabel.x = x;
           slot.nameLabel.y = groundY + staggerY - charH - 6;
+          nextAnchors[p.characterId] = {
+            x: Math.round(x),
+            y: Math.round(groundY + staggerY - charH - 20),
+          };
         });
 
+        commitAnchors(nextAnchors);
         // Pastikan floatingText selalu di paling atas
         app.stage.setChildIndex(
           floatingText.container,
@@ -660,6 +690,17 @@ export function MultiplayerPixiStage({
       ? Math.max(0, Math.round((boss.hp / boss.maxHp) * 100))
       : 100;
 
+  const latestEmoteByChar = new Map<
+    string,
+    { emote: MpEmoteEvent; order: number }
+  >();
+  activeEmotes.forEach((em, order) => {
+    latestEmoteByChar.set(em.characterId, { emote: em, order });
+  });
+  const orderedEmoteBubbles = Array.from(latestEmoteByChar.entries()).sort(
+    (a, b) => a[1].emote.sentAt - b[1].emote.sentAt || a[1].order - b[1].order,
+  );
+
   return (
     <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-night-950 shadow-2xl shadow-black/50">
       <div
@@ -672,6 +713,53 @@ export function MultiplayerPixiStage({
             : `Arena Co-op Boss Raid zona JLPT ${jlptLevel}`
         }
       />
+
+      {/* Overlay Speech Bubble Emote/Emoji di atas nama karakter */}
+      {orderedEmoteBubbles.length > 0 ? (
+        <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+          {orderedEmoteBubbles.map(([charId, { emote }], idx) => {
+            const anchor = bubbleAnchors[charId];
+            if (!anchor) return null;
+            const iconUrl =
+              emote.iconUrl ?? getMultiplayerEmoteIconUrl(emote.emoteId);
+            const label =
+              emote.label ??
+              getMultiplayerEmoteMeta(emote.emoteId)?.text ??
+              (emote.source === "chat" ? null : emote.emoteId);
+            return (
+              <div
+                key={emote.id ?? `${charId}-${emote.sentAt}`}
+                style={{
+                  left: anchor.x,
+                  top: Math.max(46, anchor.y),
+                  transform: "translate(-50%, -100%)",
+                  zIndex: 10 + idx,
+                }}
+                className="absolute flex max-w-[148px] items-center gap-1 rounded-2xl border border-gold-400/75 bg-night-950/95 px-2.5 py-1 text-[11px] font-bold text-gold-200 shadow-lg shadow-black/75"
+              >
+                {iconUrl ? (
+                  <img
+                    src={iconUrl}
+                    alt={label ?? "Emote"}
+                    width={24}
+                    height={24}
+                    className="h-6 w-6 shrink-0 object-contain"
+                  />
+                ) : emote.unicode ? (
+                  <span className="text-base leading-none">
+                    {emote.unicode}
+                  </span>
+                ) : null}
+                {label ? <span className="truncate">{label}</span> : null}
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r border-b border-gold-400/75 bg-night-950/95"
+                />
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
 
       {mode === "coop" && boss ? (
         <div

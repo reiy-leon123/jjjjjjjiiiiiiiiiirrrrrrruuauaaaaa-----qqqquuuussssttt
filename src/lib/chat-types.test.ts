@@ -27,14 +27,14 @@ describe("resolveGlobalChatRouteMode", () => {
     expect(resolveGlobalChatRouteMode("/practice/srs")).toBe("compact");
   });
 
-  test("menyembunyikan drawer di arena multiplayer dan halaman auth/publik", () => {
-    expect(resolveGlobalChatRouteMode("/multiplayer/coop")).toBe("hidden");
+  test("menampilkan mode arena di room multiplayer dan menyembunyikan di halaman auth/publik", () => {
+    expect(resolveGlobalChatRouteMode("/multiplayer/coop")).toBe("arena");
     expect(resolveGlobalChatRouteMode("/multiplayer/coop/ABC123")).toBe(
-      "hidden",
+      "arena",
     );
-    expect(resolveGlobalChatRouteMode("/multiplayer/versus")).toBe("hidden");
+    expect(resolveGlobalChatRouteMode("/multiplayer/versus")).toBe("arena");
     expect(resolveGlobalChatRouteMode("/multiplayer/versus/XYZ789")).toBe(
-      "hidden",
+      "arena",
     );
     expect(resolveGlobalChatRouteMode("/")).toBe("hidden");
     expect(resolveGlobalChatRouteMode("/login")).toBe("hidden");

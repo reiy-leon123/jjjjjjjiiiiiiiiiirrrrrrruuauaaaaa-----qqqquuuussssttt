@@ -9,6 +9,7 @@ import {
   canHostKickImmediately,
   checkRoomInviteCooldown,
   evaluateVoteKick,
+  formatMultiplayerEmoteChatText,
   ROOM_CHAT_MAX_HISTORY,
   ROOM_INVITE_TTL_MS,
   VOTE_KICK_TTL_MS,
@@ -925,6 +926,28 @@ export class CoopRaidRoom implements DurableObject {
         if (nowMs - player.lastEmoteAt < EMOTE_COOLDOWN_MS) return;
         if (!this.isAllowedEmote(player, msg.emoteId)) return;
         player.lastEmoteAt = nowMs;
+        const formattedEmote = formatMultiplayerEmoteChatText(msg.emoteId);
+        let emoteChatMsg: RoomChatMessageItem | null = null;
+        if (formattedEmote) {
+          emoteChatMsg = {
+            id: `rc-em-${crypto.randomUUID()}`,
+            kind: "text",
+            sender: buildSenderFromCosmetics({
+              characterId: player.characterId,
+              name: player.name,
+              gender: player.gender,
+              level: player.level,
+              cosmetics: player.cosmetics,
+            }),
+            text: formattedEmote,
+            sentAt: nowMs,
+          };
+          state.chatHistory = appendCappedHistory(
+            state.chatHistory ?? [],
+            emoteChatMsg,
+            ROOM_CHAT_MAX_HISTORY,
+          );
+        }
         await this.saveState(state);
         this.broadcast({
           type: "EMOTE",
@@ -933,6 +956,87 @@ export class CoopRaidRoom implements DurableObject {
           emoteId: msg.emoteId,
           sentAt: nowMs,
         });
+        if (emoteChatMsg) {
+          this.broadcast({
+            type: "ROOM_CHAT_MESSAGE",
+            message: emoteChatMsg,
+          });
+        }
+        return;
+      }
+
+      case "RETURN_TO_LOBBY": {
+        if (player.dropped) return;
+        if (state.phase === "LOBBY") {
+          this.send(ws, this.buildRoomStateMsg(state));
+          return;
+        }
+        if (state.phase !== "MATCH_ENDED") return;
+
+        for (const [charId, p] of Object.entries(state.players)) {
+          if (p.dropped) {
+            delete state.players[charId];
+          }
+        }
+        const remaining = Object.values(state.players);
+        if (remaining.length === 0) return;
+
+        if (!state.players[state.hostCharacterId]) {
+          state.hostCharacterId = remaining[0]?.characterId ?? "";
+        }
+
+        for (const p of remaining) {
+          p.hp = p.maxHp;
+          p.ready = p.characterId === state.hostCharacterId;
+          p.cheerStreak = 0;
+          p.fastCorrectStreak = 0;
+          p.suspiciousSpeedFlag = false;
+          p.itemsUsed = 0;
+          p.onigiriUsed = 0;
+          p.timeScrollUsed = 0;
+          p.totalDamage = 0;
+          p.correctCount = 0;
+          p.wrongCount = 0;
+          p.critCount = 0;
+          p.correctAnswerMsSum = 0;
+          p.revivesGiven = 0;
+          p.mistakes = [];
+          p.consecutiveMissedRounds = 0;
+        }
+
+        state.phase = "LOBBY";
+        state.matchId = `coop-${crypto.randomUUID()}`;
+        state.currentWave = 1;
+        state.questions = [];
+        state.currentRoundIndex = 0;
+        state.currentRoundId = null;
+        state.roundStartedAt = null;
+        state.roundEndsAt = null;
+        state.answersThisRound = {};
+        state.countdownEndsAt = null;
+        state.lastCountdownSecSent = 3;
+        state.revealEndsAt = null;
+        state.lastReveal = null;
+        state.matchSummary = null;
+        state.activeVoteKick = null;
+        state.lastActivityAt = nowMs;
+        state.boss = this.buildBossForWave(
+          state.jlptLevel,
+          state.difficulty,
+          Math.max(2, remaining.length),
+          1,
+        );
+
+        const sysMsg = this.appendSystemChat(
+          state,
+          `${player.name} mengembalikan party ke Lobby.`,
+          nowMs,
+        );
+        await this.saveState(state);
+        await this.syncPublicListing(state);
+        await this.scheduleNextAlarm(state);
+        this.broadcast(this.buildRoomStateMsg(state));
+        this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
         return;
       }
 

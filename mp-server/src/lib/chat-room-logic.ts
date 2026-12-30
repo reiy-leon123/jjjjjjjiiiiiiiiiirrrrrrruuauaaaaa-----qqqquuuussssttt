@@ -14,6 +14,31 @@ export const ROOM_AFK_MISSED_ROUNDS_FOR_KICK = 2;
 export const VOTE_KICK_TTL_MS = 45_000;
 export const WS_CLOSE_KICKED = 4003;
 
+export const MP_EMOTE_CHAT_META: Readonly<
+  Record<string, { shortcode: string; text: string; jp: string }>
+> = {
+  yoroshiku: { shortcode: ":wave:", text: "Yoroshiku!", jp: "よろしく！" },
+  sugoi: { shortcode: ":sparkles:", text: "Sugoi!", jp: "すごい！" },
+  gomen: { shortcode: ":sweat:", text: "Gomen!", jp: "ごめん！" },
+  ganbatte: { shortcode: ":muscle:", text: "Ganbatte!", jp: "頑張って！" },
+  majika: { shortcode: ":shock:", text: "Maji ka?!", jp: "マジか？！" },
+  otsukare: { shortcode: ":tea:", text: "Otsukare!", jp: "お疲れ！" },
+  ikuzo: { shortcode: ":swords:", text: "Ikuzo!", jp: "行くぞ！" },
+  migoto: { shortcode: ":hundred:", text: "Migoto!", jp: "見事！" },
+  madamada: { shortcode: ":fire:", text: "Mada mada!", jp: "まだまだ！" },
+  arigatou: { shortcode: ":pray:", text: "Arigatou!", jp: "ありがとう！" },
+  yatta: { shortcode: ":party:", text: "Yatta!", jp: "やった！" },
+  banzai: { shortcode: ":raised-hands:", text: "Banzai!", jp: "万歳！" },
+  daijoubu: { shortcode: ":ok:", text: "Daijoubu!", jp: "大丈夫！" },
+  kakkoii: { shortcode: ":cool:", text: "Kakkoii!", jp: "かっこいい！" },
+};
+
+export function formatMultiplayerEmoteChatText(emoteId: string): string | null {
+  const meta = MP_EMOTE_CHAT_META[emoteId];
+  if (!meta) return null;
+  return `${meta.shortcode} ${meta.text} (${meta.jp})`;
+}
+
 export interface CommunityReportEntry {
   reporterId: string;
   messageId: string;

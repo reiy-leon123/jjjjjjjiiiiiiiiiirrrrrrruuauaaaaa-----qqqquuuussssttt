@@ -11,12 +11,14 @@ import {
 
 interface ChatEmotePickerProps {
   onSelect: (shortcode: string) => void;
+  onAfterSelect?: () => void;
   disabled?: boolean;
   align?: "left" | "right";
 }
 
 export function ChatEmotePicker({
   onSelect,
+  onAfterSelect,
   disabled = false,
   align = "left",
 }: ChatEmotePickerProps) {
@@ -103,6 +105,7 @@ export function ChatEmotePicker({
                   onClick={() => {
                     onSelect(item.shortcode);
                     setOpen(false);
+                    onAfterSelect?.();
                   }}
                   className="flex h-10 w-10 items-center justify-center rounded-xl border border-transparent bg-night-950/70 transition hover:border-gold-400/60 hover:bg-night-850"
                 >

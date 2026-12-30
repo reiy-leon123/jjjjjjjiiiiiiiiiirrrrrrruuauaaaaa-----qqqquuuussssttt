@@ -17,15 +17,21 @@ import { AudioToggle } from "@/components/ui/AudioToggle";
 import { Modal } from "@/components/ui/Modal";
 import { type CharacterGender, JLPT_LEVELS, type JlptLevel } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
+import {
+  extractFirstBubbleFromChatText,
+  getMultiplayerEmoteIconUrl,
+} from "@/lib/chat-emotes";
 import { getBasicKanaAudioPaths, getLessonAudioPath } from "@/lib/dojo-audio";
+import { getMultiplayerEmoteMeta } from "@/lib/mp-cosmetics";
 import {
   type MpDifficulty,
+  type MpEmoteEvent,
+  type MpVersusMatchSummary,
   type MpVersusModifier,
   useMultiplayerStore,
 } from "@/stores/useMultiplayerStore";
 import { EmoteBar } from "./EmoteBar";
 import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
-import { RoomChatPanel } from "./RoomChatPanel";
 import { VersusHUD } from "./VersusHUD";
 import { VersusMatchSummaryModal } from "./VersusMatchSummaryModal";
 
@@ -82,6 +88,9 @@ export function VersusArenaClient({
   const [copied, setCopied] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [lastSummary, setLastSummary] = useState<MpVersusMatchSummary | null>(
+    null,
+  );
   const [startingMatch, setStartingMatch] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -102,9 +111,6 @@ export function VersusArenaClient({
   const matchSummary = useMultiplayerStore((s) => s.versusSummary);
   const errorMessage = useMultiplayerStore((s) => s.errorMessage);
   const roomChatEnabled = useMultiplayerStore((s) => s.roomChatEnabled);
-  const roomChatMessages = useMultiplayerStore((s) => s.roomChatMessages);
-  const lastGlobalShareAt = useMultiplayerStore((s) => s.lastGlobalShareAt);
-  const roomChatError = useMultiplayerStore((s) => s.roomChatError);
   const kickedNotice = useMultiplayerStore((s) => s.kickedNotice);
 
   const isHost = hostCharacterId === character.id;
@@ -115,7 +121,8 @@ export function VersusArenaClient({
     if (versusPhase !== "LOBBY" || errorMessage) {
       setStartingMatch(false);
     }
-    if (versusPhase === "COUNTDOWN") {
+    if (versusPhase === "COUNTDOWN" || versusPhase === "ROUND_ACTIVE") {
+      setLastSummary(null);
       setSummaryOpen(false);
     }
   }, [versusPhase, errorMessage]);
@@ -147,6 +154,28 @@ export function VersusArenaClient({
       socket.send(JSON.stringify(payload));
     }
   }, []);
+
+  useEffect(() => {
+    const st = useMultiplayerStore.getState();
+    if (versusMode === "versus_friendly" && roomChatEnabled) {
+      st.setRoomChatBridge({
+        mode: "versus_friendly",
+        myCharacterId: character.id,
+        maxPlayers: 2,
+        onSendChat: (text) => sendWs({ type: "SEND_CHAT", text }),
+        onShareToGlobal: () => sendWs({ type: "SHARE_TO_GLOBAL" }),
+        onMuteRoomPlayer: (targetCharacterId, muted) =>
+          sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted }),
+        onKickPlayer: (targetCharacterId) =>
+          sendWs({ type: "KICK_PLAYER", targetCharacterId }),
+      });
+    } else {
+      st.setRoomChatBridge(null);
+    }
+    return () => {
+      useMultiplayerStore.getState().setRoomChatBridge(null);
+    };
+  }, [versusMode, roomChatEnabled, character.id, sendWs]);
 
   const connectWithFreshTicket = useCallback(async () => {
     if (!wsUrl || intentionalLeaveRef.current || isSubmittingRef.current)
@@ -208,13 +237,18 @@ export function VersusArenaClient({
               msg as Parameters<typeof st.applyVersusRoomState>[0],
             );
             if (msg.phase === "MATCH_ENDED" && msg.matchSummary) {
+              setLastSummary(msg.matchSummary as MpVersusMatchSummary);
               setSummaryOpen(true);
             }
             return;
           case "COUNTDOWN":
+            setLastSummary(null);
+            setSummaryOpen(false);
             if (typeof msg.sec === "number") st.setCountdown(msg.sec);
             return;
           case "ROUND_START":
+            setLastSummary(null);
+            setSummaryOpen(false);
             if (msg.round) {
               st.applyVersusRoundStart(
                 msg.round as Parameters<typeof st.applyVersusRoundStart>[0],
@@ -244,14 +278,24 @@ export function VersusArenaClient({
             );
             return;
           }
-          case "EMOTE":
+          case "EMOTE": {
+            const emoteId = String(msg.emoteId ?? "");
+            const characterId = String(msg.characterId ?? "");
+            const meta = getMultiplayerEmoteMeta(emoteId);
+            const iconUrl = getMultiplayerEmoteIconUrl(emoteId);
+            const localNow = Date.now();
             st.pushEmote({
-              characterId: String(msg.characterId ?? ""),
+              id: `em-${localNow}-${characterId}`,
+              characterId,
               name: String(msg.name ?? ""),
-              emoteId: String(msg.emoteId ?? ""),
-              sentAt: typeof msg.sentAt === "number" ? msg.sentAt : Date.now(),
+              emoteId,
+              label: meta?.text ?? emoteId,
+              iconUrl,
+              sentAt: localNow,
+              source: "emote",
             });
             return;
+          }
           case "REMATCH_STATE":
             if (Array.isArray(msg.rematchRequestedBy)) {
               st.applyVersusRematchState(
@@ -264,6 +308,7 @@ export function VersusArenaClient({
               typeof st.applyVersusSummary
             >[0];
             st.applyVersusSummary(summary);
+            setLastSummary(summary);
             setSummaryOpen(true);
             const meSummary = summary.players.find(
               (p) => p.characterId === character.id,
@@ -275,10 +320,31 @@ export function VersusArenaClient({
           }
           case "ROOM_CHAT_MESSAGE":
             if (msg.message) {
-              st.appendRoomChatMessage(
-                msg.message as Parameters<typeof st.appendRoomChatMessage>[0],
-              );
+              const chatMsg = msg.message as Parameters<
+                typeof st.appendRoomChatMessage
+              >[0];
+              st.appendRoomChatMessage(chatMsg);
               st.setRoomChatError(null);
+              if (
+                chatMsg.kind === "text" &&
+                chatMsg.sender &&
+                !chatMsg.id.startsWith("rc-em-")
+              ) {
+                const bubble = extractFirstBubbleFromChatText(chatMsg.text);
+                if (bubble) {
+                  st.pushEmote({
+                    id: chatMsg.id,
+                    characterId: chatMsg.sender.characterId,
+                    name: chatMsg.sender.name,
+                    emoteId: "chat-emoji",
+                    label: bubble.caption,
+                    iconUrl: bubble.iconUrl,
+                    unicode: bubble.unicode,
+                    sentAt: Date.now(),
+                    source: "chat",
+                  });
+                }
+              }
             }
             return;
           case "GLOBAL_SHARE_OK":
@@ -356,12 +422,16 @@ export function VersusArenaClient({
 
     const pingId = window.setInterval(() => {
       sendWs({ type: "PING", ts: Date.now() });
-      useMultiplayerStore.getState().pruneOldEmotes(Date.now());
     }, 5000);
+    const pruneId = window.setInterval(() => {
+      useMultiplayerStore.getState().pruneOldEmotes(Date.now());
+    }, 750);
 
     return () => {
       intentionalLeaveRef.current = true;
       window.clearInterval(pingId);
+      window.clearInterval(pruneId);
+      useMultiplayerStore.getState().setRoomChatBridge(null);
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
       }
@@ -385,8 +455,28 @@ export function VersusArenaClient({
     intentionalLeaveRef.current = true;
     sendWs({ type: "LEAVE_ROOM" });
     setLeaveOpen(false);
+    wsRef.current?.close(1000, "LEFT_ROOM");
+    wsRef.current = null;
     router.push("/multiplayer?tab=versus");
   }
+
+  function handleReturnToLobby() {
+    setSummaryOpen(false);
+    setLastSummary(null);
+    if (useMultiplayerStore.getState().versusPhase === "MATCH_ENDED") {
+      sendWs({ type: "RETURN_TO_LOBBY" });
+    }
+  }
+
+  const latestEmoteByChar = new Map<string, MpEmoteEvent>();
+  for (const em of activeEmotes) {
+    latestEmoteByChar.set(em.characterId, em);
+  }
+  const displaySummary = lastSummary ?? matchSummary;
+  const canReturnToLobby =
+    displaySummary !== null &&
+    displaySummary.mode === "versus_friendly" &&
+    !displaySummary.isShadowMatch;
 
   const activePlayers = players.filter((p) => !p.dropped);
   const canStart =
@@ -492,52 +582,86 @@ export function VersusArenaClient({
             </div>
 
             <div className="mt-4 space-y-2.5">
-              {players.map((p) => (
-                <div
-                  key={p.characterId}
-                  className={`flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 ${
-                    p.cosmetics.frameMeta?.borderClass ?? "border-slate-800"
-                  }`}
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-slate-100">{p.name}</span>
-                      {p.cosmetics.titleLabel ? (
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                            p.cosmetics.titleBadgeClass ??
-                            "border-slate-600/70 bg-slate-800/80 text-slate-100"
-                          }`}
-                        >
-                          {p.cosmetics.titleLabel}
-                        </span>
-                      ) : null}
-                      {p.characterId === hostCharacterId ? (
-                        <span className="rounded bg-gold-500/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-400">
-                          HOST
-                        </span>
-                      ) : null}
-                      {!p.connected && !p.dropped ? (
-                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                          Menyambung...
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-slate-400">
-                      Lv. {p.level} · HP {p.maxHp}
-                    </p>
-                  </div>
-                  <span
-                    className={`rounded-full border px-3 py-1 text-xs font-bold ${
-                      p.ready
-                        ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
-                        : "border-slate-700 bg-slate-900 text-slate-400"
+              {players.map((p) => {
+                const latestEmote = latestEmoteByChar.get(p.characterId);
+                const emoteIcon = latestEmote
+                  ? (latestEmote.iconUrl ??
+                    getMultiplayerEmoteIconUrl(latestEmote.emoteId))
+                  : null;
+                const emoteLabel = latestEmote
+                  ? (latestEmote.label ??
+                    getMultiplayerEmoteMeta(latestEmote.emoteId)?.text ??
+                    (latestEmote.source === "chat"
+                      ? null
+                      : latestEmote.emoteId))
+                  : null;
+                return (
+                  <div
+                    key={p.characterId}
+                    className={`flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 ${
+                      p.cosmetics.frameMeta?.borderClass ?? "border-slate-800"
                     }`}
                   >
-                    {p.ready ? "Siap" : "Menunggu"}
-                  </span>
-                </div>
-              ))}
+                    <div>
+                      {latestEmote ? (
+                        <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-gold-400/60 bg-amber-950/90 px-2.5 py-0.5 text-[11px] font-bold text-gold-200">
+                          {emoteIcon ? (
+                            <img
+                              src={emoteIcon}
+                              alt={emoteLabel ?? "Emote"}
+                              width={18}
+                              height={18}
+                              className="h-[18px] w-[18px] object-contain"
+                            />
+                          ) : latestEmote.unicode ? (
+                            <span className="text-sm leading-none">
+                              {latestEmote.unicode}
+                            </span>
+                          ) : null}
+                          {emoteLabel ? <span>{emoteLabel}</span> : null}
+                        </div>
+                      ) : null}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-100">
+                          {p.name}
+                        </span>
+                        {p.cosmetics.titleLabel ? (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              p.cosmetics.titleBadgeClass ??
+                              "border-slate-600/70 bg-slate-800/80 text-slate-100"
+                            }`}
+                          >
+                            {p.cosmetics.titleLabel}
+                          </span>
+                        ) : null}
+                        {p.characterId === hostCharacterId ? (
+                          <span className="rounded bg-gold-500/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-400">
+                            HOST
+                          </span>
+                        ) : null}
+                        {!p.connected && !p.dropped ? (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                            Menyambung...
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-slate-400">
+                        Lv. {p.level} · HP {p.maxHp}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                        p.ready
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                          : "border-slate-700 bg-slate-900 text-slate-400"
+                      }`}
+                    >
+                      {p.ready ? "Siap" : "Menunggu"}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
 
             <div className="mt-5 flex flex-wrap gap-3">
@@ -757,29 +881,12 @@ export function VersusArenaClient({
             </Link>
           </section>
 
-          {versusMode === "versus_friendly" && roomChatEnabled ? (
+          {versusMode === "versus_friendly" ? (
             <div className="md:col-span-12">
-              <RoomChatPanel
-                mode="versus_friendly"
-                phase={versusPhase}
-                myCharacterId={character.id}
-                hostCharacterId={hostCharacterId}
-                players={players}
-                maxPlayers={2}
-                messages={roomChatMessages}
-                lastGlobalShareAt={lastGlobalShareAt}
-                chatError={roomChatError}
-                onSendChat={(text) => sendWs({ type: "SEND_CHAT", text })}
-                onShareToGlobal={() => sendWs({ type: "SHARE_TO_GLOBAL" })}
-                onMuteRoomPlayer={(targetCharacterId, muted) =>
-                  sendWs({
-                    type: "MUTE_ROOM_PLAYER",
-                    targetCharacterId,
-                    muted,
-                  })
-                }
-                onKickPlayer={(targetCharacterId) =>
-                  sendWs({ type: "KICK_PLAYER", targetCharacterId })
+              <EmoteBar
+                unlockedEmotePacks={unlockedEmotePacks}
+                onSendEmote={(emoteId) =>
+                  sendWs({ type: "SEND_EMOTE", emoteId })
                 }
               />
             </div>
@@ -812,39 +919,29 @@ export function VersusArenaClient({
             unlockedEmotePacks={unlockedEmotePacks}
             onSendEmote={(emoteId) => sendWs({ type: "SEND_EMOTE", emoteId })}
           />
-          {versusMode === "versus_friendly" && roomChatEnabled ? (
-            <RoomChatPanel
-              mode="versus_friendly"
-              phase={versusPhase}
-              myCharacterId={character.id}
-              hostCharacterId={hostCharacterId}
-              players={players}
-              maxPlayers={2}
-              messages={roomChatMessages}
-              lastGlobalShareAt={lastGlobalShareAt}
-              chatError={roomChatError}
-              onSendChat={(text) => sendWs({ type: "SEND_CHAT", text })}
-              onShareToGlobal={() => sendWs({ type: "SHARE_TO_GLOBAL" })}
-              onMuteRoomPlayer={(targetCharacterId, muted) =>
-                sendWs({
-                  type: "MUTE_ROOM_PLAYER",
-                  targetCharacterId,
-                  muted,
-                })
-              }
-              onKickPlayer={(targetCharacterId) =>
-                sendWs({ type: "KICK_PLAYER", targetCharacterId })
-              }
-            />
-          ) : null}
-          {versusPhase === "MATCH_ENDED" && matchSummary && !summaryOpen ? (
-            <button
-              type="button"
-              onClick={() => setSummaryOpen(true)}
-              className="w-full rounded-xl bg-gold-500/20 py-3 text-sm font-bold text-gold-300 transition hover:bg-gold-500/30"
+          {versusPhase === "MATCH_ENDED" && displaySummary && !summaryOpen ? (
+            <div
+              className={`grid grid-cols-1 gap-2 ${
+                canReturnToLobby ? "sm:grid-cols-2" : ""
+              }`}
             >
-              Buka Ringkasan Hasil Duel
-            </button>
+              <button
+                type="button"
+                onClick={() => setSummaryOpen(true)}
+                className="rounded-xl bg-gold-500/20 py-3 text-sm font-bold text-gold-300 transition hover:bg-gold-500/30"
+              >
+                Buka Ringkasan Hasil Duel
+              </button>
+              {canReturnToLobby ? (
+                <button
+                  type="button"
+                  onClick={handleReturnToLobby}
+                  className="rounded-xl bg-crimson-600 py-3 text-sm font-bold text-white transition hover:bg-crimson-500"
+                >
+                  Kembali ke Lobby Duel
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </main>
       )}
@@ -899,11 +996,13 @@ export function VersusArenaClient({
 
       <VersusMatchSummaryModal
         open={summaryOpen}
-        summary={matchSummary}
+        summary={displaySummary}
         myCharacterId={character.id}
         opponentConnected={Boolean(opp?.connected)}
         rematchRequestedBy={rematchRequestedBy}
         onRequestRematch={() => sendWs({ type: "REQUEST_REMATCH" })}
+        onReturnToLobby={canReturnToLobby ? handleReturnToLobby : undefined}
+        onLeaveRoom={handleConfirmLeave}
         onClose={() => setSummaryOpen(false)}
       />
 

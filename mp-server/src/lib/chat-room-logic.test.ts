@@ -4,6 +4,8 @@ import {
   canHostKickImmediately,
   checkRoomInviteCooldown,
   evaluateVoteKick,
+  formatMultiplayerEmoteChatText,
+  MP_EMOTE_CHAT_META,
   recordCommunityReport,
 } from "./chat-room-logic";
 
@@ -193,5 +195,16 @@ describe("chat-room-logic", () => {
     });
     expect(r3.count).toBe(3);
     expect(r3.thresholdReached).toBe(true);
+  });
+
+  test("formatMultiplayerEmoteChatText memetakan seluruh 14 emote multiplayer ke shortcode WebP + label", () => {
+    const ids = Object.keys(MP_EMOTE_CHAT_META);
+    expect(ids.length).toBe(14);
+    for (const id of ids) {
+      const formatted = formatMultiplayerEmoteChatText(id);
+      expect(formatted).not.toBeNull();
+      expect(formatted).toMatch(/^:[a-z0-9-]+: .+ \(.+\)$/);
+    }
+    expect(formatMultiplayerEmoteChatText("tidak-ada")).toBeNull();
   });
 });

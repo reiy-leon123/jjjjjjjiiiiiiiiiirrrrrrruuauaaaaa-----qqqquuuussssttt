@@ -101,7 +101,7 @@ export interface BlockedCharacterItem {
   blockedAt: number;
 }
 
-export type GlobalChatRouteMode = "hidden" | "compact" | "full";
+export type GlobalChatRouteMode = "hidden" | "compact" | "full" | "arena";
 
 const FULL_ROUTE_EXACT = new Set([
   "/hub",
@@ -132,7 +132,7 @@ export function resolveGlobalChatRouteMode(
     clean === "/multiplayer/versus" ||
     clean.startsWith("/multiplayer/versus/")
   ) {
-    return "hidden";
+    return "arena";
   }
 
   if (

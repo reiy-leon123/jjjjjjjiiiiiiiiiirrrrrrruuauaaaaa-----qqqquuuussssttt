@@ -2,7 +2,7 @@
 
 import { BookOpen, Coins, Sparkles, Swords, Trophy } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import type { MpMatchSummary } from "@/stores/useMultiplayerStore";
 
@@ -10,6 +10,8 @@ interface MatchSummaryModalProps {
   open: boolean;
   summary: MpMatchSummary | null;
   myCharacterId: string;
+  onReturnToLobby: () => void;
+  onLeaveRoom: () => void;
   onClose: () => void;
 }
 
@@ -17,12 +19,22 @@ export function MatchSummaryModal({
   open,
   summary,
   myCharacterId,
+  onReturnToLobby,
+  onLeaveRoom,
   onClose,
 }: MatchSummaryModalProps) {
   const isSubmittingRef = useRef(false);
   const [savingFsrs, setSavingFsrs] = useState(false);
   const [savedFsrsCount, setSavedFsrsCount] = useState<number | null>(null);
   const [fsrsError, setFsrsError] = useState<string | null>(null);
+  const matchId = summary?.matchId ?? "";
+
+  useEffect(() => {
+    if (!matchId) return;
+    setSavedFsrsCount(null);
+    setFsrsError(null);
+    setSavingFsrs(false);
+  }, [matchId]);
 
   if (!summary) return null;
 
@@ -232,18 +244,19 @@ export function MatchSummaryModal({
         )}
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-slate-800 pt-3">
-          <Link
-            href="/multiplayer"
-            className="rounded-xl border border-slate-700 bg-night-950 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60"
-          >
-            Kembali ke Lobby
-          </Link>
           <button
             type="button"
-            onClick={onClose}
+            onClick={onLeaveRoom}
+            className="rounded-xl border border-slate-700 bg-night-950 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-rose-500/60 hover:text-rose-200"
+          >
+            Keluar Lobby
+          </button>
+          <button
+            type="button"
+            onClick={onReturnToLobby}
             className="rounded-xl bg-crimson-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-crimson-500"
           >
-            Tutup Ringkasan
+            Kembali ke Lobby
           </button>
         </div>
       </div>

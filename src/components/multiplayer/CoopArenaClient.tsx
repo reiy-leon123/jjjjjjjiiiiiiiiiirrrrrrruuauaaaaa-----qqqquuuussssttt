@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Play,
+  ShieldAlert,
   SlidersHorizontal,
   Users,
   Wifi,
@@ -17,21 +18,28 @@ import { AudioToggle } from "@/components/ui/AudioToggle";
 import { Modal } from "@/components/ui/Modal";
 import { type CharacterGender, JLPT_LEVELS, type JlptLevel } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
+import {
+  extractFirstBubbleFromChatText,
+  getMultiplayerEmoteIconUrl,
+} from "@/lib/chat-emotes";
+import { formatChatCountdown } from "@/lib/chat-types";
 import { getBasicKanaAudioPaths, getLessonAudioPath } from "@/lib/dojo-audio";
 import {
   type CoopQuestionCategory,
   getValidCoopCategories,
 } from "@/lib/mp-categories";
+import { getMultiplayerEmoteMeta } from "@/lib/mp-cosmetics";
 import type { WeeklyRaidBoss } from "@/lib/mp-raid-rotation";
 import {
   type MpDifficulty,
+  type MpEmoteEvent,
+  type MpMatchSummary,
   useMultiplayerStore,
 } from "@/stores/useMultiplayerStore";
 import { CoopHUD } from "./CoopHUD";
 import { EmoteBar } from "./EmoteBar";
 import { MatchSummaryModal } from "./MatchSummaryModal";
 import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
-import { RoomChatPanel } from "./RoomChatPanel";
 
 const MultiplayerPixiStage = dynamic(
   () =>
@@ -111,8 +119,10 @@ export function CoopArenaClient({
   const [copied, setCopied] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [lastSummary, setLastSummary] = useState<MpMatchSummary | null>(null);
   const [startingMatch, setStartingMatch] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const connectionStatus = useMultiplayerStore((s) => s.connectionStatus);
   const pingMs = useMultiplayerStore((s) => s.pingMs);
@@ -134,10 +144,7 @@ export function CoopArenaClient({
   const activeEmotes = useMultiplayerStore((s) => s.activeEmotes);
   const matchSummary = useMultiplayerStore((s) => s.matchSummary);
   const errorMessage = useMultiplayerStore((s) => s.errorMessage);
-  const roomChatMessages = useMultiplayerStore((s) => s.roomChatMessages);
-  const lastGlobalShareAt = useMultiplayerStore((s) => s.lastGlobalShareAt);
   const activeVoteKick = useMultiplayerStore((s) => s.activeVoteKick);
-  const roomChatError = useMultiplayerStore((s) => s.roomChatError);
   const kickedNotice = useMultiplayerStore((s) => s.kickedNotice);
 
   const isHost = hostCharacterId === character.id;
@@ -148,7 +155,19 @@ export function CoopArenaClient({
     if (roomPhase !== "LOBBY" || errorMessage) {
       setStartingMatch(false);
     }
+    if (roomPhase === "COUNTDOWN" || roomPhase === "ROUND_ACTIVE") {
+      setLastSummary(null);
+      setSummaryOpen(false);
+    }
   }, [roomPhase, errorMessage]);
+
+  useEffect(() => {
+    if (!activeVoteKick || activeVoteKick.expiresAt <= Date.now()) return;
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1_000);
+    return () => window.clearInterval(id);
+  }, [activeVoteKick]);
 
   // Preload ringan audio saat lobby/countdown kategori Listening agar ronde pertama instan
   useEffect(() => {
@@ -175,6 +194,26 @@ export function CoopArenaClient({
       socket.send(JSON.stringify(payload));
     }
   }, []);
+
+  useEffect(() => {
+    const st = useMultiplayerStore.getState();
+    st.setRoomChatBridge({
+      mode: "coop",
+      myCharacterId: character.id,
+      maxPlayers: 4,
+      onSendChat: (text) => sendWs({ type: "SEND_CHAT", text }),
+      onShareToGlobal: () => sendWs({ type: "SHARE_TO_GLOBAL" }),
+      onMuteRoomPlayer: (targetCharacterId, muted) =>
+        sendWs({ type: "MUTE_ROOM_PLAYER", targetCharacterId, muted }),
+      onKickPlayer: (targetCharacterId) =>
+        sendWs({ type: "KICK_PLAYER", targetCharacterId }),
+      onVoteKick: (targetCharacterId) =>
+        sendWs({ type: "VOTE_KICK", targetCharacterId }),
+    });
+    return () => {
+      useMultiplayerStore.getState().setRoomChatBridge(null);
+    };
+  }, [character.id, sendWs]);
 
   const connectWithFreshTicket = useCallback(async () => {
     if (!wsUrl || intentionalLeaveRef.current || isSubmittingRef.current)
@@ -234,13 +273,18 @@ export function CoopArenaClient({
           case "ROOM_STATE":
             st.applyRoomState(msg as Parameters<typeof st.applyRoomState>[0]);
             if (msg.phase === "MATCH_ENDED" && msg.matchSummary) {
+              setLastSummary(msg.matchSummary as MpMatchSummary);
               setSummaryOpen(true);
             }
             return;
           case "COUNTDOWN":
+            setLastSummary(null);
+            setSummaryOpen(false);
             if (typeof msg.sec === "number") st.setCountdown(msg.sec);
             return;
           case "ROUND_START":
+            setLastSummary(null);
+            setSummaryOpen(false);
             if (msg.round) {
               st.applyRoundStart(
                 msg.round as Parameters<typeof st.applyRoundStart>[0],
@@ -275,14 +319,24 @@ export function CoopArenaClient({
             st.applyItemUsed(msg as Parameters<typeof st.applyItemUsed>[0]);
             audioEngine.playSfx(msg.item === "onigiri" ? "heal" : "buff");
             return;
-          case "EMOTE":
+          case "EMOTE": {
+            const emoteId = String(msg.emoteId ?? "");
+            const characterId = String(msg.characterId ?? "");
+            const meta = getMultiplayerEmoteMeta(emoteId);
+            const iconUrl = getMultiplayerEmoteIconUrl(emoteId);
+            const localNow = Date.now();
             st.pushEmote({
-              characterId: String(msg.characterId ?? ""),
+              id: `em-${localNow}-${characterId}`,
+              characterId,
               name: String(msg.name ?? ""),
-              emoteId: String(msg.emoteId ?? ""),
-              sentAt: typeof msg.sentAt === "number" ? msg.sentAt : Date.now(),
+              emoteId,
+              label: meta?.text ?? emoteId,
+              iconUrl,
+              sentAt: localNow,
+              source: "emote",
             });
             return;
+          }
           case "BOSS_HP_ADJUSTED":
             st.applyBossAdjusted(
               msg.boss as Parameters<typeof st.applyBossAdjusted>[0],
@@ -294,16 +348,38 @@ export function CoopArenaClient({
               typeof st.applyMatchSummary
             >[0];
             st.applyMatchSummary(summary);
+            setLastSummary(summary);
             setSummaryOpen(true);
             audioEngine.playSfx(summary.won ? "victory" : "defeat");
             return;
           }
           case "ROOM_CHAT_MESSAGE":
             if (msg.message) {
-              st.appendRoomChatMessage(
-                msg.message as Parameters<typeof st.appendRoomChatMessage>[0],
-              );
+              const chatMsg = msg.message as Parameters<
+                typeof st.appendRoomChatMessage
+              >[0];
+              st.appendRoomChatMessage(chatMsg);
               st.setRoomChatError(null);
+              if (
+                chatMsg.kind === "text" &&
+                chatMsg.sender &&
+                !chatMsg.id.startsWith("rc-em-")
+              ) {
+                const bubble = extractFirstBubbleFromChatText(chatMsg.text);
+                if (bubble) {
+                  st.pushEmote({
+                    id: chatMsg.id,
+                    characterId: chatMsg.sender.characterId,
+                    name: chatMsg.sender.name,
+                    emoteId: "chat-emoji",
+                    label: bubble.caption,
+                    iconUrl: bubble.iconUrl,
+                    unicode: bubble.unicode,
+                    sentAt: Date.now(),
+                    source: "chat",
+                  });
+                }
+              }
             }
             return;
           case "VOTE_KICK_UPDATE":
@@ -388,12 +464,16 @@ export function CoopArenaClient({
 
     const pingId = window.setInterval(() => {
       sendWs({ type: "PING", ts: Date.now() });
-      useMultiplayerStore.getState().pruneOldEmotes(Date.now());
     }, 5000);
+    const pruneId = window.setInterval(() => {
+      useMultiplayerStore.getState().pruneOldEmotes(Date.now());
+    }, 750);
 
     return () => {
       intentionalLeaveRef.current = true;
       window.clearInterval(pingId);
+      window.clearInterval(pruneId);
+      useMultiplayerStore.getState().setRoomChatBridge(null);
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
       }
@@ -417,7 +497,17 @@ export function CoopArenaClient({
     intentionalLeaveRef.current = true;
     sendWs({ type: "LEAVE_ROOM" });
     setLeaveOpen(false);
+    wsRef.current?.close(1000, "LEFT_ROOM");
+    wsRef.current = null;
     router.push("/multiplayer");
+  }
+
+  function handleReturnToLobby() {
+    setSummaryOpen(false);
+    setLastSummary(null);
+    if (useMultiplayerStore.getState().roomPhase === "MATCH_ENDED") {
+      sendWs({ type: "RETURN_TO_LOBBY" });
+    }
   }
 
   const activePlayers = players.filter((p) => !p.dropped);
@@ -425,6 +515,17 @@ export function CoopArenaClient({
     isHost &&
     activePlayers.length >= 2 &&
     activePlayers.every((p) => p.ready && p.connected);
+  const latestEmoteByChar = new Map<string, MpEmoteEvent>();
+  for (const em of activeEmotes) {
+    latestEmoteByChar.set(em.characterId, em);
+  }
+  const voteExpiresLeftMs = activeVoteKick
+    ? Math.max(0, activeVoteKick.expiresAt - nowMs)
+    : 0;
+  const iAlreadyVoted = activeVoteKick
+    ? activeVoteKick.voterIds.includes(character.id)
+    : false;
+  const displaySummary = lastSummary ?? matchSummary;
 
   return (
     <div className="mx-auto min-h-screen max-w-5xl px-3 py-4 sm:px-6">
@@ -495,6 +596,38 @@ export function CoopArenaClient({
         </div>
       ) : null}
 
+      {activeVoteKick && voteExpiresLeftMs > 0 ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/55 bg-rose-950/50 px-4 py-2.5 text-xs text-rose-100">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
+            <span>
+              Vote-Kick <strong>{activeVoteKick.targetName}</strong>:{" "}
+              {activeVoteKick.voterIds.length}/{activeVoteKick.requiredVotes}{" "}
+              setuju ({formatChatCountdown(voteExpiresLeftMs)})
+            </span>
+          </div>
+          {activeVoteKick.targetCharacterId !== character.id &&
+          !iAlreadyVoted ? (
+            <button
+              type="button"
+              onClick={() =>
+                sendWs({
+                  type: "VOTE_KICK",
+                  targetCharacterId: activeVoteKick.targetCharacterId,
+                })
+              }
+              className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-bold text-white transition hover:bg-rose-500"
+            >
+              Setuju Kick
+            </button>
+          ) : iAlreadyVoted ? (
+            <span className="text-[11px] font-semibold text-rose-300">
+              Kamu sudah setuju
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       {roomPhase === "LOBBY" ? (
         <main className="grid grid-cols-1 gap-5 md:grid-cols-12">
           {/* Daftar Anggota Party */}
@@ -510,52 +643,86 @@ export function CoopArenaClient({
             </div>
 
             <div className="mt-4 space-y-2.5">
-              {players.map((p) => (
-                <div
-                  key={p.characterId}
-                  className={`flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 ${
-                    p.cosmetics.frameMeta?.borderClass ?? "border-slate-800"
-                  }`}
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-slate-100">{p.name}</span>
-                      {p.cosmetics.titleLabel ? (
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                            p.cosmetics.titleBadgeClass ??
-                            "border-slate-600/70 bg-slate-800/80 text-slate-100"
-                          }`}
-                        >
-                          {p.cosmetics.titleLabel}
-                        </span>
-                      ) : null}
-                      {p.characterId === hostCharacterId ? (
-                        <span className="rounded bg-gold-500/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-400">
-                          HOST
-                        </span>
-                      ) : null}
-                      {!p.connected && !p.dropped ? (
-                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                          Menyambung...
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-slate-400">
-                      Lv. {p.level} · HP {p.maxHp} · ATK {p.atk}
-                    </p>
-                  </div>
-                  <span
-                    className={`rounded-full border px-3 py-1 text-xs font-bold ${
-                      p.ready
-                        ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
-                        : "border-slate-700 bg-slate-900 text-slate-400"
+              {players.map((p) => {
+                const latestEmote = latestEmoteByChar.get(p.characterId);
+                const emoteIcon = latestEmote
+                  ? (latestEmote.iconUrl ??
+                    getMultiplayerEmoteIconUrl(latestEmote.emoteId))
+                  : null;
+                const emoteLabel = latestEmote
+                  ? (latestEmote.label ??
+                    getMultiplayerEmoteMeta(latestEmote.emoteId)?.text ??
+                    (latestEmote.source === "chat"
+                      ? null
+                      : latestEmote.emoteId))
+                  : null;
+                return (
+                  <div
+                    key={p.characterId}
+                    className={`relative flex items-center justify-between gap-3 rounded-2xl border bg-night-950 px-4 py-3 ${
+                      p.cosmetics.frameMeta?.borderClass ?? "border-slate-800"
                     }`}
                   >
-                    {p.ready ? "Siap" : "Menunggu"}
-                  </span>
-                </div>
-              ))}
+                    <div>
+                      {latestEmote ? (
+                        <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-gold-400/60 bg-amber-950/90 px-2.5 py-0.5 text-[11px] font-bold text-gold-200">
+                          {emoteIcon ? (
+                            <img
+                              src={emoteIcon}
+                              alt={emoteLabel ?? "Emote"}
+                              width={18}
+                              height={18}
+                              className="h-[18px] w-[18px] object-contain"
+                            />
+                          ) : latestEmote.unicode ? (
+                            <span className="text-sm leading-none">
+                              {latestEmote.unicode}
+                            </span>
+                          ) : null}
+                          {emoteLabel ? <span>{emoteLabel}</span> : null}
+                        </div>
+                      ) : null}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-100">
+                          {p.name}
+                        </span>
+                        {p.cosmetics.titleLabel ? (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              p.cosmetics.titleBadgeClass ??
+                              "border-slate-600/70 bg-slate-800/80 text-slate-100"
+                            }`}
+                          >
+                            {p.cosmetics.titleLabel}
+                          </span>
+                        ) : null}
+                        {p.characterId === hostCharacterId ? (
+                          <span className="rounded bg-gold-500/20 px-1.5 py-0.5 text-[10px] font-bold text-gold-400">
+                            HOST
+                          </span>
+                        ) : null}
+                        {!p.connected && !p.dropped ? (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                            Menyambung...
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-slate-400">
+                        Lv. {p.level} · HP {p.maxHp} · ATK {p.atk}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                        p.ready
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                          : "border-slate-700 bg-slate-900 text-slate-400"
+                      }`}
+                    >
+                      {p.ready ? "Siap" : "Menunggu"}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
 
             <div className="mt-5 flex flex-wrap gap-3">
@@ -779,32 +946,9 @@ export function CoopArenaClient({
           </section>
 
           <div className="md:col-span-12">
-            <RoomChatPanel
-              mode="coop"
-              phase={roomPhase}
-              myCharacterId={character.id}
-              hostCharacterId={hostCharacterId}
-              players={players}
-              maxPlayers={4}
-              messages={roomChatMessages}
-              lastGlobalShareAt={lastGlobalShareAt}
-              activeVoteKick={activeVoteKick}
-              chatError={roomChatError}
-              onSendChat={(text) => sendWs({ type: "SEND_CHAT", text })}
-              onShareToGlobal={() => sendWs({ type: "SHARE_TO_GLOBAL" })}
-              onMuteRoomPlayer={(targetCharacterId, muted) =>
-                sendWs({
-                  type: "MUTE_ROOM_PLAYER",
-                  targetCharacterId,
-                  muted,
-                })
-              }
-              onKickPlayer={(targetCharacterId) =>
-                sendWs({ type: "KICK_PLAYER", targetCharacterId })
-              }
-              onVoteKick={(targetCharacterId) =>
-                sendWs({ type: "VOTE_KICK", targetCharacterId })
-              }
+            <EmoteBar
+              unlockedEmotePacks={unlockedEmotePacks}
+              onSendEmote={(emoteId) => sendWs({ type: "SEND_EMOTE", emoteId })}
             />
           </div>
         </main>
@@ -834,41 +978,23 @@ export function CoopArenaClient({
             unlockedEmotePacks={unlockedEmotePacks}
             onSendEmote={(emoteId) => sendWs({ type: "SEND_EMOTE", emoteId })}
           />
-          <RoomChatPanel
-            mode="coop"
-            phase={roomPhase}
-            myCharacterId={character.id}
-            hostCharacterId={hostCharacterId}
-            players={players}
-            maxPlayers={4}
-            messages={roomChatMessages}
-            lastGlobalShareAt={lastGlobalShareAt}
-            activeVoteKick={activeVoteKick}
-            chatError={roomChatError}
-            onSendChat={(text) => sendWs({ type: "SEND_CHAT", text })}
-            onShareToGlobal={() => sendWs({ type: "SHARE_TO_GLOBAL" })}
-            onMuteRoomPlayer={(targetCharacterId, muted) =>
-              sendWs({
-                type: "MUTE_ROOM_PLAYER",
-                targetCharacterId,
-                muted,
-              })
-            }
-            onKickPlayer={(targetCharacterId) =>
-              sendWs({ type: "KICK_PLAYER", targetCharacterId })
-            }
-            onVoteKick={(targetCharacterId) =>
-              sendWs({ type: "VOTE_KICK", targetCharacterId })
-            }
-          />
-          {roomPhase === "MATCH_ENDED" && matchSummary && !summaryOpen ? (
-            <button
-              type="button"
-              onClick={() => setSummaryOpen(true)}
-              className="w-full rounded-xl bg-gold-500/20 py-3 text-sm font-bold text-gold-300 transition hover:bg-gold-500/30"
-            >
-              Buka Ringkasan Hasil Raid
-            </button>
+          {roomPhase === "MATCH_ENDED" && displaySummary && !summaryOpen ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setSummaryOpen(true)}
+                className="rounded-xl bg-gold-500/20 py-3 text-sm font-bold text-gold-300 transition hover:bg-gold-500/30"
+              >
+                Buka Ringkasan Hasil Raid
+              </button>
+              <button
+                type="button"
+                onClick={handleReturnToLobby}
+                className="rounded-xl bg-crimson-600 py-3 text-sm font-bold text-white transition hover:bg-crimson-500"
+              >
+                Kembali ke Lobby Party
+              </button>
+            </div>
           ) : null}
         </main>
       )}
@@ -923,8 +1049,10 @@ export function CoopArenaClient({
 
       <MatchSummaryModal
         open={summaryOpen}
-        summary={matchSummary}
+        summary={displaySummary}
         myCharacterId={character.id}
+        onReturnToLobby={handleReturnToLobby}
+        onLeaveRoom={handleConfirmLeave}
         onClose={() => setSummaryOpen(false)}
       />
 

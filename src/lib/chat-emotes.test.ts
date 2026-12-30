@@ -5,6 +5,7 @@ import {
   CHAT_EMOTE_CATEGORIES,
   CHAT_EMOTES,
   CHAT_EMOTES_BY_ID,
+  extractFirstBubbleFromChatText,
   getChatEmoteUrl,
   getMultiplayerEmoteIconUrl,
   MULTIPLAYER_EMOTE_ICON_IDS,
@@ -82,5 +83,31 @@ describe("chat-emotes", () => {
     });
 
     expect(getChatEmoteUrl("unknown")).toBeNull();
+  });
+
+  test("extractFirstBubbleFromChatText mengekstrak ikon WebP/Unicode dan caption pendek", () => {
+    expect(extractFirstBubbleFromChatText("Halo semuanya!")).toBeNull();
+
+    const withShortcode = extractFirstBubbleFromChatText("Ayo :swords: gas!");
+    expect(withShortcode).not.toBeNull();
+    expect(withShortcode?.iconUrl).toContain("/emotes/swords.webp");
+    expect(withShortcode?.caption).toBe("Ayo gas!");
+
+    const emojiOnly = extractFirstBubbleFromChatText(":onigiri:");
+    expect(emojiOnly).not.toBeNull();
+    expect(emojiOnly?.iconUrl).toContain("/emotes/onigiri.webp");
+    expect(emojiOnly?.caption).toBeNull();
+
+    const withUnicode = extractFirstBubbleFromChatText("Mantap 🔥 banget!");
+    expect(withUnicode).not.toBeNull();
+    expect(withUnicode?.iconUrl).toBeNull();
+    expect(withUnicode?.unicode).toBe("🔥");
+    expect(withUnicode?.caption).toBe("Mantap banget!");
+
+    const longCaption = extractFirstBubbleFromChatText(
+      ":fire: Ayo kita serang boss bersama sekarang juga",
+    );
+    expect(longCaption?.caption?.length).toBeLessThanOrEqual(24);
+    expect(longCaption?.caption?.endsWith("…")).toBe(true);
   });
 });

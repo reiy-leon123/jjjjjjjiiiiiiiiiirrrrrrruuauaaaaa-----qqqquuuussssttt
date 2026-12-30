@@ -7,6 +7,7 @@ import {
   appendCappedHistory,
   buildSenderFromCosmetics,
   checkRoomInviteCooldown,
+  formatMultiplayerEmoteChatText,
   ROOM_CHAT_MAX_HISTORY,
   ROOM_INVITE_TTL_MS,
   WS_CLOSE_KICKED,
@@ -944,6 +945,30 @@ export class VersusRoom implements DurableObject {
         if (nowMs - player.lastEmoteAt < EMOTE_COOLDOWN_MS) return;
         if (!this.isAllowedEmote(player, msg.emoteId)) return;
         player.lastEmoteAt = nowMs;
+        let emoteChatMsg: RoomChatMessageItem | null = null;
+        if (state.mode === "versus_friendly") {
+          const formattedEmote = formatMultiplayerEmoteChatText(msg.emoteId);
+          if (formattedEmote) {
+            emoteChatMsg = {
+              id: `rc-em-${crypto.randomUUID()}`,
+              kind: "text",
+              sender: buildSenderFromCosmetics({
+                characterId: player.characterId,
+                name: player.name,
+                gender: player.gender,
+                level: player.level,
+                cosmetics: player.cosmetics,
+              }),
+              text: formattedEmote,
+              sentAt: nowMs,
+            };
+            state.chatHistory = appendCappedHistory(
+              state.chatHistory ?? [],
+              emoteChatMsg,
+              ROOM_CHAT_MAX_HISTORY,
+            );
+          }
+        }
         await this.saveState(state);
         this.broadcast({
           type: "EMOTE",
@@ -952,6 +977,85 @@ export class VersusRoom implements DurableObject {
           emoteId: msg.emoteId,
           sentAt: nowMs,
         });
+        if (emoteChatMsg) {
+          this.broadcast({
+            type: "ROOM_CHAT_MESSAGE",
+            message: emoteChatMsg,
+          });
+        }
+        return;
+      }
+
+      case "RETURN_TO_LOBBY": {
+        if (
+          state.mode !== "versus_friendly" ||
+          state.isShadowMatch ||
+          player.dropped
+        ) {
+          return;
+        }
+        if (state.phase === "LOBBY") {
+          this.send(ws, this.buildRoomStateMsg(state));
+          return;
+        }
+        if (state.phase !== "MATCH_ENDED") return;
+
+        for (const [charId, p] of Object.entries(state.players)) {
+          if (p.dropped) {
+            delete state.players[charId];
+          }
+        }
+        const remaining = Object.values(state.players);
+        if (remaining.length === 0) return;
+
+        if (!state.players[state.hostCharacterId]) {
+          state.hostCharacterId = remaining[0]?.characterId ?? "";
+        }
+
+        for (const p of remaining) {
+          p.hp = p.maxHp;
+          p.ready = p.characterId === state.hostCharacterId;
+          p.correctStreak = 0;
+          p.overdrive = false;
+          p.consecutiveTimeouts = 0;
+          p.fastCorrectStreak = 0;
+          p.suspiciousSpeedFlag = false;
+          p.totalDamage = 0;
+          p.correctCount = 0;
+          p.wrongCount = 0;
+          p.critCount = 0;
+          p.roundTimings = [];
+          p.mistakes = [];
+        }
+
+        state.phase = "LOBBY";
+        state.matchId = `friendly-${crypto.randomUUID()}`;
+        state.questions = [];
+        state.currentRoundIndex = 0;
+        state.currentRoundId = null;
+        state.isSuddenDeath = false;
+        state.roundStartedAt = null;
+        state.roundEndsAt = null;
+        state.answersThisRound = {};
+        state.pendingWalkoverWinnerId = null;
+        state.pendingSuddenDeathWinnerId = null;
+        state.countdownEndsAt = null;
+        state.lastCountdownSecSent = 3;
+        state.revealEndsAt = null;
+        state.lastReveal = null;
+        state.rematchRequestedBy = [];
+        state.matchSummary = null;
+        state.lastActivityAt = nowMs;
+
+        const sysMsg = this.appendSystemChat(
+          state,
+          `${player.name} mengembalikan room ke Lobby Duel.`,
+          nowMs,
+        );
+        await this.saveState(state);
+        await this.scheduleNextAlarm(state);
+        this.broadcast(this.buildRoomStateMsg(state));
+        this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
         return;
       }
 

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { getRankByMmr } from "@/lib/mp-ranking";
 import type {
@@ -27,6 +27,8 @@ interface VersusMatchSummaryModalProps {
   opponentConnected: boolean;
   rematchRequestedBy: string[];
   onRequestRematch: () => void;
+  onReturnToLobby?: () => void;
+  onLeaveRoom: () => void;
   onClose: () => void;
 }
 
@@ -46,12 +48,22 @@ export function VersusMatchSummaryModal({
   opponentConnected,
   rematchRequestedBy,
   onRequestRematch,
+  onReturnToLobby,
+  onLeaveRoom,
   onClose,
 }: VersusMatchSummaryModalProps) {
   const isSubmittingRef = useRef(false);
   const [savingFsrs, setSavingFsrs] = useState(false);
   const [savedFsrsCount, setSavedFsrsCount] = useState<number | null>(null);
   const [fsrsError, setFsrsError] = useState<string | null>(null);
+  const matchId = summary?.matchId ?? "";
+
+  useEffect(() => {
+    if (!matchId) return;
+    setSavedFsrsCount(null);
+    setFsrsError(null);
+    setSavingFsrs(false);
+  }, [matchId]);
 
   if (!summary) return null;
 
@@ -331,19 +343,22 @@ export function VersusMatchSummaryModal({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Link
-              href="/multiplayer?tab=versus"
-              className="rounded-xl border border-slate-700 bg-night-950 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-gold-400/60"
-            >
-              Cari Lawan Lagi
-            </Link>
             <button
               type="button"
-              onClick={onClose}
-              className="rounded-xl bg-crimson-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-crimson-500"
+              onClick={onLeaveRoom}
+              className="rounded-xl border border-slate-700 bg-night-950 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-rose-500/60 hover:text-rose-200"
             >
-              Tutup
+              Keluar Lobby
             </button>
+            {onReturnToLobby ? (
+              <button
+                type="button"
+                onClick={onReturnToLobby}
+                className="rounded-xl bg-crimson-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-crimson-500"
+              >
+                Kembali ke Lobby
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
