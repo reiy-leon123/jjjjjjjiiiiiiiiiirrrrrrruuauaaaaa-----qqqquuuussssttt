@@ -4,6 +4,7 @@ import path from "node:path";
 import staticManifest from "./asset-manifest.generated.json";
 import {
   audioEngine,
+  buildSpeechCandidateUrls,
   extractSpeakableJapanese,
   GAME_AUDIO_EXPECTED_TRACKS,
   normalizeAmbienceZone,
@@ -93,5 +94,145 @@ describe("game-audio manifest & helpers", () => {
     expect(audioEngine.getPreferences().speechVoice).toBe("chibi");
     audioEngine.setSpeechVoice("female");
     expect(audioEngine.getPreferences().speechVoice).toBe("female");
+  });
+
+  test("buildSpeechCandidateUrls menyusun fallback 3 paket suara + URL asli dan melewati failedUrls", () => {
+    const r2Base = "https://assets.aruji-quest.web.id";
+    expect(
+      buildSpeechCandidateUrls(
+        "/assets/audio/ja/kana-ku.mp3",
+        "female",
+        undefined,
+        r2Base,
+      ),
+    ).toEqual([
+      `${r2Base}/assets/audio/ja/female/kana-ku.mp3`,
+      `${r2Base}/assets/audio/ja/male/kana-ku.mp3`,
+      `${r2Base}/assets/audio/ja/chibi/kana-ku.mp3`,
+      `${r2Base}/assets/audio/ja/kana-ku.mp3`,
+    ]);
+
+    expect(
+      buildSpeechCandidateUrls(
+        `${r2Base}/assets/audio/ja/female/kana-ku.mp3`,
+        "female",
+        new Set([`${r2Base}/assets/audio/ja/female/kana-ku.mp3`]),
+        r2Base,
+      ),
+    ).toEqual([
+      `${r2Base}/assets/audio/ja/male/kana-ku.mp3`,
+      `${r2Base}/assets/audio/ja/chibi/kana-ku.mp3`,
+    ]);
+
+    expect(
+      buildSpeechCandidateUrls(
+        "https://evil.example.com/assets/audio/ja/kana-ku.mp3",
+        "female",
+        undefined,
+        r2Base,
+      ),
+    ).toEqual([]);
+  });
+
+  test("speakJapanese memutar audioUrl kosong-rawText lewat Web Audio API dengan rate 0.7x dan tahan gangguan transien", async () => {
+    const origWindow = globalThis.window;
+    const origFetch = globalThis.fetch;
+    const playedRates: number[] = [];
+    const connectedTargets: string[] = [];
+    let fetchCount = 0;
+
+    const fakeBuffer = { duration: 0.3 } as AudioBuffer;
+    const fakeDestination = { label: "ctx.destination" };
+
+    class FakeAudioContext {
+      state: AudioContextState = "running";
+      currentTime = 0;
+      destination = fakeDestination;
+      resume() {
+        return Promise.resolve();
+      }
+      decodeAudioData() {
+        return Promise.resolve(fakeBuffer);
+      }
+      createGain() {
+        return {
+          gain: { setValueAtTime() {} },
+          connect(target: unknown) {
+            if (target === fakeDestination) {
+              connectedTargets.push("destination");
+            }
+          },
+          disconnect() {},
+        };
+      }
+      createBufferSource() {
+        const src = {
+          buffer: null as AudioBuffer | null,
+          playbackRate: { value: 1 },
+          onended: null as (() => void) | null,
+          connect() {},
+          disconnect() {},
+          start() {
+            playedRates.push(src.playbackRate.value);
+          },
+          stop() {},
+        };
+        return src;
+      }
+    }
+
+    (globalThis as unknown as { window: unknown }).window = {
+      AudioContext: FakeAudioContext,
+      setTimeout,
+      clearTimeout,
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    const failFirstThenSucceed = (async () => {
+      fetchCount += 1;
+      if (fetchCount <= 4) {
+        throw new Error("Transient mobile network error");
+      }
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(16),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    globalThis.fetch = failFirstThenSucceed;
+
+    try {
+      // Panggilan pertama gagal karena error jaringan transien — URL tidak boleh diracuni permanen
+      audioEngine.speakJapanese("", "/assets/audio/ja/kana-ku.mp3", {
+        rate: 1,
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(playedRates.length).toBe(0);
+
+      // Klik ulang manual dengan Lambat (0.7x) tetap mencoba ulang dan berhasil via Web Audio API
+      audioEngine.speakJapanese("", "/assets/audio/ja/kana-ku.mp3", {
+        rate: 0.7,
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(playedRates).toEqual([0.7]);
+      expect(connectedTargets).toEqual(["destination"]);
+
+      // Klik ulang ke-2 memakai AudioBuffer cache secara sinkron tanpa fetch ulang
+      const countAfterLoad = fetchCount;
+      audioEngine.speakJapanese("", "/assets/audio/ja/kana-ku.mp3", {
+        rate: 1,
+      });
+      expect(fetchCount).toBe(countAfterLoad);
+      expect(playedRates).toEqual([0.7, 1]);
+    } finally {
+      globalThis.fetch = origFetch;
+      (globalThis as unknown as { window: unknown }).window = origWindow;
+    }
   });
 });
