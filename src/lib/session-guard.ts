@@ -1,6 +1,7 @@
 export const SESSION_GUARD_CHANNEL = "aruji-quest:session-guard";
 export const SESSION_GUARD_STORAGE_KEY = "aruji-quest:session-guard-event";
 export const SESSION_REPLACED_REASON = "session_replaced";
+export const PASSWORD_RESET_SUCCESS_REASON = "password_reset_success";
 export const SESSION_POLL_INTERVAL_MS = 30_000;
 
 export const PROTECTED_ROUTE_PREFIXES = [
@@ -110,13 +111,96 @@ export function isBetterAuthSessionActive(
   return "unknown";
 }
 
+export interface HubAccountBanner {
+  tone: "success" | "error";
+  message: string;
+}
+
 export function getLoginNoticeMessage(
   reason: string | string[] | null | undefined,
+  error?: string | string[] | null | undefined,
 ): string | null {
+  const normalizedError = (Array.isArray(error) ? error[0] : error)
+    ?.trim()
+    .toLowerCase();
+  if (normalizedError) {
+    if (normalizedError === "account_not_linked") {
+      return "Email ini sudah terdaftar dengan kata sandi. Masuk dengan kata sandi lalu tautkan Google di menu Akun pada Base Camp, atau gunakan Lupa Kata Sandi.";
+    }
+    if (
+      normalizedError === "access_denied" ||
+      normalizedError === "oauth_cancelled"
+    ) {
+      return "Proses masuk dengan Google dibatalkan.";
+    }
+    if (normalizedError === "email_doesn't_match") {
+      return "Email akun Google tidak cocok dengan akun Aruji Quest Anda.";
+    }
+    if (
+      normalizedError === "unable_to_link_account" ||
+      normalizedError === "state_mismatch" ||
+      normalizedError === "invalid_code"
+    ) {
+      return "Autentikasi Google gagal diproses. Silakan coba masuk kembali.";
+    }
+  }
+
   const normalized = Array.isArray(reason) ? reason[0] : reason;
   if (normalized === SESSION_REPLACED_REASON) {
     return "Sesi Anda telah berakhir karena akun ini baru saja masuk di perangkat lain atau masa sesi telah habis. Silakan masuk kembali.";
   }
+  if (normalized === PASSWORD_RESET_SUCCESS_REASON) {
+    return "Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.";
+  }
+  return null;
+}
+
+export function getHubAccountBanner(
+  notice: string | string[] | null | undefined,
+  error: string | string[] | null | undefined,
+): HubAccountBanner | null {
+  const normalizedNotice = (Array.isArray(notice) ? notice[0] : notice)
+    ?.trim()
+    .toLowerCase();
+  if (normalizedNotice === "google_linked") {
+    return {
+      tone: "success",
+      message: "Akun Google berhasil ditautkan ke akun Aruji Quest Anda.",
+    };
+  }
+
+  const normalizedError = (Array.isArray(error) ? error[0] : error)
+    ?.trim()
+    .toLowerCase();
+  if (normalizedError) {
+    if (normalizedError === "email_doesn't_match") {
+      return {
+        tone: "error",
+        message:
+          "Email akun Google yang dipilih harus sama dengan email akun Aruji Quest Anda.",
+      };
+    }
+    if (normalizedError === "account_already_linked_to_different_user") {
+      return {
+        tone: "error",
+        message: "Akun Google tersebut sudah tertaut ke akun Aruji Quest lain.",
+      };
+    }
+    if (
+      normalizedError === "access_denied" ||
+      normalizedError === "oauth_cancelled"
+    ) {
+      return {
+        tone: "error",
+        message: "Penautan akun Google dibatalkan.",
+      };
+    }
+    return {
+      tone: "error",
+      message: "Gagal menautkan akun Google. Silakan coba lagi.",
+    };
+  }
+
   return null;
 }
 

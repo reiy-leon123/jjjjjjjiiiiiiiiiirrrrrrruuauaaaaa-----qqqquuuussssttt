@@ -15,7 +15,7 @@ export function getTurnstileScriptRetryDelayMs(
   return TURNSTILE_SCRIPT_RETRY_DELAYS_MS[failedAttempt - 1] ?? null;
 }
 
-export type TurnstileAction = "login" | "register";
+export type TurnstileAction = "login" | "register" | "forgot_password";
 
 export interface TurnstileConfig {
   required: boolean;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
+  getHubAccountBanner,
   getLoginNoticeMessage,
   isBetterAuthSessionActive,
   isProtectedRoute,
+  PASSWORD_RESET_SUCCESS_REASON,
   parseSessionGuardEvent,
   resolveCrossTabAction,
   SESSION_REPLACED_REASON,
@@ -26,7 +28,11 @@ describe("isProtectedRoute", () => {
     expect(isProtectedRoute("/")).toBe(false);
     expect(isProtectedRoute("/login")).toBe(false);
     expect(isProtectedRoute("/register")).toBe(false);
+    expect(isProtectedRoute("/forgot-password")).toBe(false);
+    expect(isProtectedRoute("/reset-password")).toBe(false);
     expect(isProtectedRoute("/credits")).toBe(false);
+    expect(isProtectedRoute("/privacy")).toBe(false);
+    expect(isProtectedRoute("/terms")).toBe(false);
     expect(isProtectedRoute("/api/auth/get-session")).toBe(false);
     expect(isProtectedRoute("/random")).toBe(false);
     expect(isProtectedRoute(null)).toBe(false);
@@ -102,12 +108,45 @@ describe("isBetterAuthSessionActive", () => {
 });
 
 describe("getLoginNoticeMessage", () => {
-  it("mengembalikan pesan peringatan hanya untuk alasan session_replaced", () => {
+  it("mengembalikan pesan peringatan untuk session_replaced, password_reset_success, dan error OAuth", () => {
     const msg = getLoginNoticeMessage(SESSION_REPLACED_REASON);
     expect(msg).toContain("perangkat lain");
     expect(getLoginNoticeMessage([SESSION_REPLACED_REASON])).toBe(msg);
+    expect(getLoginNoticeMessage(PASSWORD_RESET_SUCCESS_REASON)).toContain(
+      "berhasil diperbarui",
+    );
+    expect(getLoginNoticeMessage(null, "account_not_linked")).toContain(
+      "terdaftar dengan kata sandi",
+    );
+    expect(getLoginNoticeMessage(null, "access_denied")).toContain(
+      "dibatalkan",
+    );
+    expect(getLoginNoticeMessage(null, "email_doesn't_match")).toContain(
+      "tidak cocok",
+    );
     expect(getLoginNoticeMessage("other")).toBeNull();
     expect(getLoginNoticeMessage(null)).toBeNull();
     expect(getLoginNoticeMessage(undefined)).toBeNull();
+  });
+});
+
+describe("getHubAccountBanner", () => {
+  it("memetakan notice dan error callback penautan Google di Hub", () => {
+    expect(getHubAccountBanner("google_linked", null)).toEqual({
+      tone: "success",
+      message: "Akun Google berhasil ditautkan ke akun Aruji Quest Anda.",
+    });
+    expect(getHubAccountBanner(null, "email_doesn't_match")?.tone).toBe(
+      "error",
+    );
+    expect(
+      getHubAccountBanner(null, "account_already_linked_to_different_user")
+        ?.message,
+    ).toContain("akun Aruji Quest lain");
+    expect(getHubAccountBanner(null, "access_denied")?.message).toContain(
+      "dibatalkan",
+    );
+    expect(getHubAccountBanner(null, "1")?.tone).toBe("error");
+    expect(getHubAccountBanner(null, null)).toBeNull();
   });
 });

@@ -26,6 +26,31 @@ export const RATE_LIMIT_POLICIES = {
     limit: 8,
     windowMs: 30 * 60 * 1000,
   },
+  authForgotIp: {
+    scope: "auth:forgot:ip",
+    limit: 6,
+    windowMs: 15 * 60 * 1000,
+  },
+  authForgotEmail: {
+    scope: "auth:forgot:email",
+    limit: 3,
+    windowMs: 15 * 60 * 1000,
+  },
+  authResetIp: {
+    scope: "auth:reset:ip",
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+  },
+  authSocialIp: {
+    scope: "auth:social:ip",
+    limit: 20,
+    windowMs: 15 * 60 * 1000,
+  },
+  authPasswordChange: {
+    scope: "auth:password-change",
+    limit: 8,
+    windowMs: 15 * 60 * 1000,
+  },
   adventureQuestion: {
     scope: "adv:question",
     limit: 60,

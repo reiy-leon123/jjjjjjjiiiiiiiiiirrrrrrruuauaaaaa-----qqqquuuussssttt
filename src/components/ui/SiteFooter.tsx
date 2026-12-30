@@ -98,19 +98,44 @@ export function SiteFooter() {
         })}
       </div>
 
-      <div className="space-y-1.5 pt-4 text-xs leading-relaxed text-slate-400">
-        <p>{LEGAL_DISCLAIMERS[0]}</p>
-        <p>
-          Hak cipta tiap aset tetap milik masing-masing kreator. Detail lengkap
-          sumber, format kredit resmi, dan tautan lisensi tersedia di{" "}
+      <div className="flex flex-col gap-3 pt-4 text-xs leading-relaxed text-slate-400 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1.5">
+          <p>{LEGAL_DISCLAIMERS[0]}</p>
+          <p>
+            Hak cipta tiap aset tetap milik masing-masing kreator. Detail
+            lengkap sumber, format kredit resmi, dan tautan lisensi tersedia di{" "}
+            <Link
+              href="/credits"
+              className="font-medium text-slate-200 underline decoration-slate-600 underline-offset-4 transition hover:text-gold-400"
+            >
+              halaman Kreator &amp; Lisensi
+            </Link>
+            .
+          </p>
+        </div>
+        <nav
+          aria-label="Tautan Legal"
+          className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5"
+        >
+          <Link
+            href="/privacy"
+            className="font-medium text-slate-200 underline decoration-slate-600 underline-offset-4 transition hover:text-gold-400"
+          >
+            Kebijakan Privasi
+          </Link>
+          <Link
+            href="/terms"
+            className="font-medium text-slate-200 underline decoration-slate-600 underline-offset-4 transition hover:text-gold-400"
+          >
+            Ketentuan Layanan
+          </Link>
           <Link
             href="/credits"
             className="font-medium text-slate-200 underline decoration-slate-600 underline-offset-4 transition hover:text-gold-400"
           >
-            halaman Kreator &amp; Lisensi
+            Kreator &amp; Lisensi
           </Link>
-          .
-        </p>
+        </nav>
       </div>
     </footer>
   );

@@ -16,6 +16,7 @@ import {
   collectProductionAssets,
   isExcludedRawPublicPath,
 } from "./lib/production-assets";
+import { parseResetPasswordArgs } from "./reset-password";
 
 const rootDir = path.resolve(import.meta.dir, "..");
 const read = (rel: string) => readFileSync(path.join(rootDir, rel), "utf8");
@@ -256,5 +257,60 @@ describe("konfigurasi standalone Windows/Linux & persiapan Cloudflare R2", () =>
         'TURSO_DATABASE_URL="libsql://aruji-prod.turso.io"\nTURSO_AUTH_TOKEN=""',
       ),
     ).toThrow("TURSO_AUTH_TOKEN");
+  });
+
+  test("variabel opsional Resend & Google OAuth terpasang kosong secara aman di Standalone", () => {
+    const compose = read("deploy/docker-compose.yml");
+    const envLinux = read("deploy/.env.example");
+    const envWin = read("deploy/windows/.env.example");
+
+    for (const key of [
+      "RESEND_API_KEY",
+      "EMAIL_FROM",
+      "EMAIL_RESET_REQUIRED",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+    ]) {
+      expect(compose).toContain(`${key}=\${${key}:-}`);
+      expect(envLinux).toContain(`${key}=`);
+      expect(envWin).toContain(`${key}=`);
+    }
+
+    const susunan = susunLingkungan(
+      {
+        ARUJI_SITE_ADDRESS: "localhost",
+        BETTER_AUTH_SECRET: "rahasia-uji-32-karakter-lebih-panjang-12345",
+      },
+      "C:\\ArujiQuest",
+    );
+    expect(susunan.web.RESEND_API_KEY).toBe("");
+    expect(susunan.web.GOOGLE_CLIENT_ID).toBe("");
+    expect(susunan.web.GOOGLE_CLIENT_SECRET).toBe("");
+  });
+
+  test("parseResetPasswordArgs memvalidasi opsi CLI admin reset password", () => {
+    expect(
+      parseResetPasswordArgs([
+        "--email",
+        "Player@Example.COM",
+        "--prod",
+        "--password-stdin",
+      ]),
+    ).toEqual({
+      email: "player@example.com",
+      prod: true,
+      passwordStdin: true,
+      help: false,
+    });
+    expect(parseResetPasswordArgs(["--email=test@aruji.id"])).toEqual({
+      email: "test@aruji.id",
+      prod: false,
+      passwordStdin: false,
+      help: false,
+    });
+    expect(() => parseResetPasswordArgs(["--email"])).toThrow("--email");
+    expect(() => parseResetPasswordArgs(["--unknown"])).toThrow(
+      "tidak dikenal",
+    );
   });
 });

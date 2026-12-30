@@ -237,6 +237,35 @@ describe("extractTurnstileToken & verifyTurnstileRequest", () => {
     expect(capturedBody).not.toContain("remoteip=");
   });
 
+  test("lolos untuk action forgot_password yang valid dan menolak action mismatch", async () => {
+    const okRes = await verifyTurnstileRequest({
+      token: "tok-forgot",
+      expectedAction: "forgot_password",
+      env: configuredEnv,
+      fetchImpl: (async () =>
+        Response.json({
+          success: true,
+          action: "forgot_password",
+          hostname: "aruji-quest.web.id",
+        })) as unknown as typeof fetch,
+    });
+    expect(okRes).toEqual({ ok: true });
+
+    const mismatchRes = await verifyTurnstileRequest({
+      token: "tok-forgot",
+      expectedAction: "forgot_password",
+      env: configuredEnv,
+      fetchImpl: (async () =>
+        Response.json({
+          success: true,
+          action: "login",
+          hostname: "aruji-quest.web.id",
+        })) as unknown as typeof fetch,
+    });
+    expect(mismatchRes.ok).toBe(false);
+    if (!mismatchRes.ok) expect(mismatchRes.status).toBe(403);
+  });
+
   test("backoff retry skrip Turnstile mencoba 2 kali lalu berhenti", () => {
     expect(getTurnstileScriptRetryDelayMs(0)).toBeNull();
     expect(getTurnstileScriptRetryDelayMs(1)).toBe(1_200);

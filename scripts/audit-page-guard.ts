@@ -20,7 +20,11 @@ const PUBLIC_PAGES = new Set([
   "src/app/page.tsx",
   "src/app/login/page.tsx",
   "src/app/register/page.tsx",
+  "src/app/forgot-password/page.tsx",
+  "src/app/reset-password/page.tsx",
   "src/app/credits/page.tsx",
+  "src/app/privacy/page.tsx",
+  "src/app/terms/page.tsx",
 ]);
 const PRIVATE_GUARD_RE =
   /\b(requireCharacterPage|requireAuthenticatedPage)\s*\(/;

@@ -37,6 +37,14 @@ description: >-
 - **Verifikasi DNS & Edge Cache dari Windows/ISP Indonesia:**
   - ISP lokal kadang mencegat/men-cache DNS UDP port 53; verifikasi DNS global lewat Cloudflare DoH (`https://cloudflare-dns.com/dns-query?name=assets.aruji-quest.web.id&type=A`).
   - Uji `cf-cache-status: HIT` dengan **2× request `GET`** (`curl.exe -s -o NUL -D - ...`), **bukan `HEAD` (`-I`)**, karena `HEAD` tidak mengisi edge cache Cloudflare.
+- **Custom Domain Worker Multiplayer (`mp.aruji-quest.web.id`):**
+  - Jangan membiarkan produksi memakai subdomain bawaan `*.workers.dev` di `NEXT_PUBLIC_MP_WS_URL` karena operator seluler Indonesia sering memblokir/menghambat `*.workers.dev`.
+  - Pasang Custom Domain `mp.aruji-quest.web.id` pada Worker `aruji-quest-mp` lewat Dashboard Cloudflare (*Settings → Domains & Routes → Add Custom Domain*), lalu set `NEXT_PUBLIC_MP_WS_URL=wss://mp.aruji-quest.web.id` di Vercel. Selama `mp-server/wrangler.toml` tidak mendefinisikan `routes`, Custom Domain Dashboard tetap aman lintas `bun run deploy`.
+- **Canonical `www` vs Redirect `308` untuk S2S Worker (`VERCEL_APP_URL`):**
+  - Vercel melakukan `308 Permanent Redirect` dari `https://aruji-quest.web.id` ke `https://www.aruji-quest.web.id`. Secret `VERCEL_APP_URL` di Worker `mp-server` wajib disetel langsung ke `https://www.aruji-quest.web.id` (bukan apex tanpa `www.`, dan tidak pernah `localhost`) agar panggilan S2S HMAC (`/api/internal/multiplayer/*`) berjalan langsung tanpa hop redirect.
+- **Diagnostik Cloud vs Data Seluler (Anti-Salah Dugaan Dependensi Laptop):**
+  - Seluruh jalur produksi (`www.aruji-quest.web.id`, Turso Cloud, R2 `assets.aruji-quest.web.id`, Worker `mp-server`, Cloudflare Realtime SFU/TURN, dan Turnstile) berjalan 100% di cloud dan **tidak** melewati layanan `cloudflared` lokal di laptop.
+  - Bila fitur Cloudflare (Turnstile `challenges.cloudflare.com` atau Worker) gagal diakses di HP saat laptop mati, bedakan lebih dulu **data seluler 4G+ vs Wi-Fi** (filter DNS/CGNAT operator Indonesia) dan verifikasi endpoint live via Cloudflare DoH + `curl.exe` sebelum mencurigai dependensi mesin lokal.
 
 ## 3. Database Lokal vs Turso Produksi
 

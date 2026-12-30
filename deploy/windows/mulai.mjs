@@ -112,6 +112,11 @@ export function susunLingkungan(isian, akar) {
       MULTIPLAYER_SECRET: ambil("MULTIPLAYER_SECRET"),
       NEXT_PUBLIC_MP_WS_URL: ambil("NEXT_PUBLIC_MP_WS_URL"),
       NEXT_PUBLIC_ASSET_BASE_URL: ambil("NEXT_PUBLIC_ASSET_BASE_URL"),
+      RESEND_API_KEY: ambil("RESEND_API_KEY"),
+      EMAIL_FROM: ambil("EMAIL_FROM"),
+      EMAIL_RESET_REQUIRED: ambil("EMAIL_RESET_REQUIRED"),
+      GOOGLE_CLIENT_ID: ambil("GOOGLE_CLIENT_ID"),
+      GOOGLE_CLIENT_SECRET: ambil("GOOGLE_CLIENT_SECRET"),
     },
     proxy: {
       ARUJI_SITE_ADDRESS: alamatWeb,

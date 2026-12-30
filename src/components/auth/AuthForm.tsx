@@ -11,20 +11,29 @@ import {
 } from "@/lib/password-policy";
 import { clearLocalManualLogout } from "@/lib/session-guard";
 import { TURNSTILE_TOKEN_HEADER } from "@/lib/turnstile";
+import { GoogleAuthButton } from "./GoogleAuthButton";
 import { TurnstileWidget } from "./TurnstileWidget";
 
 interface AuthFormProps {
   mode: "login" | "register";
   noticeMessage?: string | null;
+  noticeTone?: "warning" | "success";
+  initialErrorMessage?: string | null;
   turnstileSiteKey?: string | null;
   turnstileMisconfigured?: boolean;
+  googleEnabled?: boolean;
+  passwordResetEnabled?: boolean;
 }
 
 export function AuthForm({
   mode,
   noticeMessage = null,
+  noticeTone = "warning",
+  initialErrorMessage = null,
   turnstileSiteKey = null,
   turnstileMisconfigured = false,
+  googleEnabled = false,
+  passwordResetEnabled = false,
 }: AuthFormProps) {
   const router = useRouter();
   const isSubmittingRef = useRef(false);
@@ -35,7 +44,9 @@ export function AuthForm({
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    initialErrorMessage,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isRegister = mode === "register";
@@ -158,7 +169,11 @@ export function AuthForm({
       {noticeMessage && !errorMessage ? (
         <div
           role="status"
-          className="mb-5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+          className={`mb-5 rounded-xl border px-4 py-3 text-sm ${
+            noticeTone === "success"
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-200"
+          }`}
         >
           {noticeMessage}
         </div>
@@ -225,12 +240,22 @@ export function AuthForm({
         </div>
 
         <div>
-          <label
-            htmlFor="auth-password"
-            className="mb-1.5 block text-sm font-medium text-slate-200"
-          >
-            Kata Sandi
-          </label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="auth-password"
+              className="block text-sm font-medium text-slate-200"
+            >
+              Kata Sandi
+            </label>
+            {!isRegister && passwordResetEnabled ? (
+              <Link
+                href="/forgot-password"
+                className="text-xs font-medium text-gold-400 transition hover:text-amber-300"
+              >
+                Lupa kata sandi?
+              </Link>
+            ) : null}
+          </div>
           <div className="relative">
             <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
@@ -305,6 +330,21 @@ export function AuthForm({
           <ArrowRight className="h-4 w-4" />
         </button>
       </form>
+
+      {googleEnabled ? (
+        <div className="mt-4 space-y-4">
+          <div className="flex items-center gap-3 text-xs text-slate-500">
+            <span className="h-px flex-1 bg-slate-800" />
+            <span>atau</span>
+            <span className="h-px flex-1 bg-slate-800" />
+          </div>
+          <GoogleAuthButton
+            mode={mode}
+            disabled={isSubmitting}
+            onError={setErrorMessage}
+          />
+        </div>
+      ) : null}
 
       <div className="mt-6 border-t border-slate-800 pt-5 text-center text-sm text-slate-400">
         {isRegister ? (

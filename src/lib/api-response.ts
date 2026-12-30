@@ -15,6 +15,7 @@ export type ApiErrorCode =
   | "RATE_LIMITED"
   | "PAYLOAD_TOO_LARGE"
   | "UNSUPPORTED_MEDIA_TYPE"
+  | "SERVICE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 export function noStoreJson<T>(

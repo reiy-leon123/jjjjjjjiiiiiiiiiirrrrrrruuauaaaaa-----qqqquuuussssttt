@@ -8,6 +8,7 @@ import {
   Flag,
   Heart,
   History,
+  KeyRound,
   LogOut,
   Play,
   RotateCcw,
@@ -20,11 +21,13 @@ import {
   Trophy,
   UserRoundPen,
   Users,
+  X,
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { AccountSecurityModal } from "@/components/auth/AccountSecurityModal";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { Modal } from "@/components/ui/Modal";
@@ -43,6 +46,7 @@ import type { DojoSummary } from "@/lib/character-service";
 import type { EquippedCosmeticsSnapshot } from "@/lib/mp-cosmetics";
 import {
   clearLocalManualLogout,
+  type HubAccountBanner,
   notifyManualLogout,
 } from "@/lib/session-guard";
 import type { EquippedBonuses } from "@/lib/shop-service";
@@ -61,6 +65,7 @@ interface HubMpSummary {
 
 interface HubClientProps {
   userEmail: string;
+  accountBanner?: HubAccountBanner | null;
   character: Character;
   stageProgress: StageProgress[];
   dojoSummary: DojoSummary;
@@ -72,6 +77,7 @@ interface HubClientProps {
 
 export function HubClient({
   userEmail,
+  accountBanner = null,
   character,
   stageProgress,
   dojoSummary,
@@ -83,10 +89,24 @@ export function HubClient({
   const router = useRouter();
   const isSubmittingRef = useRef(false);
 
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [visibleAccountBanner, setVisibleAccountBanner] =
+    useState<HubAccountBanner | null>(accountBanner);
+
   useEffect(() => {
     audioEngine.stopAmbience();
     audioEngine.playBgm("hub");
   }, []);
+
+  useEffect(() => {
+    if (!accountBanner || typeof window === "undefined") return;
+    if (!window.location.search) return;
+    try {
+      window.history.replaceState(null, "", "/hub");
+    } catch {
+      // Abaikan jika browser membatasi history.replaceState pada konteks privat
+    }
+  }, [accountBanner]);
 
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -284,6 +304,14 @@ export function HubClient({
           <AudioToggle />
           <button
             type="button"
+            onClick={() => setAccountModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-night-900 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
+          >
+            <KeyRound className="h-4 w-4" />
+            <span>Akun</span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setLogoutError(null);
               setLogoutModalOpen(true);
@@ -297,6 +325,26 @@ export function HubClient({
       </header>
 
       <main className="mt-6 space-y-6">
+        {visibleAccountBanner ? (
+          <div
+            role={visibleAccountBanner.tone === "error" ? "alert" : "status"}
+            className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${
+              visibleAccountBanner.tone === "success"
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+            }`}
+          >
+            <span>{visibleAccountBanner.message}</span>
+            <button
+              type="button"
+              onClick={() => setVisibleAccountBanner(null)}
+              aria-label="Tutup pemberitahuan akun"
+              className="rounded-lg p-1 text-current opacity-80 transition hover:opacity-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ) : null}
         {/* Character Status Card + Banner Lanjutkan Terakhir */}
         <motion.section
           initial={{ opacity: 0, y: 10 }}
@@ -854,6 +902,11 @@ export function HubClient({
       </main>
 
       <SiteFooter />
+
+      <AccountSecurityModal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+      />
 
       <Modal
         open={editCharModalOpen}
