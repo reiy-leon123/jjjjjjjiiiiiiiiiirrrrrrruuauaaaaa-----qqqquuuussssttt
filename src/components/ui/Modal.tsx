@@ -62,7 +62,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -76,15 +76,18 @@ export function Modal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`relative w-full ${maxWidthClass} rounded-2xl border border-slate-700/80 bg-night-900 p-6 text-slate-100 shadow-2xl shadow-black/60 outline-none`}
+        className={`relative flex max-h-full w-full ${maxWidthClass} flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-night-900 text-slate-100 shadow-2xl shadow-black/60 outline-none`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
-          <div>
-            <h2 id={titleId} className="text-lg font-bold text-slate-50">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-800 px-4 pt-4 pb-3 sm:px-6 sm:pt-6 sm:pb-4">
+          <div className="min-w-0">
+            <h2
+              id={titleId}
+              className="text-base font-bold text-slate-50 sm:text-lg"
+            >
               {title}
             </h2>
             {description ? (
-              <p id={descId} className="mt-1 text-sm text-slate-400">
+              <p id={descId} className="mt-1 text-xs text-slate-400 sm:text-sm">
                 {description}
               </p>
             ) : null}
@@ -94,13 +97,15 @@ export function Modal({
               type="button"
               onClick={onClose}
               aria-label="Tutup dialog"
-              className="rounded-lg border border-slate-700/80 bg-night-850 p-1.5 text-slate-300 transition hover:border-crimson-500/60 hover:text-white focus-visible:outline-2 focus-visible:outline-gold-400"
+              className="shrink-0 rounded-lg border border-slate-700/80 bg-night-850 p-1.5 text-slate-300 transition hover:border-crimson-500/60 hover:text-white focus-visible:outline-2 focus-visible:outline-gold-400"
             >
               <X className="h-4 w-4" />
             </button>
           ) : null}
         </div>
-        <div className="mt-4">{children}</div>
+        <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:pt-4 sm:pb-6">
+          {children}
+        </div>
       </div>
     </div>
   );

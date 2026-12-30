@@ -96,6 +96,9 @@ public/items/generated/
 # Raw downloaded game audio packs (keep only optimized public/assets/audio/*.mp3)
 public/audio/raw/
 
+# Audio contoh kata & kalimat Kanji (disinkronkan ke Cloudflare R2 via `bun run r2:sync`)
+public/assets/audio/ja/*/rg/
+
 # Cloudflare Workers multiplayer server
 mp-server/.wrangler/
 mp-server/.dev.vars

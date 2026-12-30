@@ -1329,8 +1329,13 @@
     "male": 1071,
     "chibi": 1071
   },
+  "jaReadingVoicePacks": {
+    "female": 4613,
+    "male": 4613,
+    "chibi": 4613
+  },
   "productionSummary": {
-    "fileCount": 3440,
-    "totalBytes": 38922165
+    "fileCount": 17279,
+    "totalBytes": 148654089
   }
 }

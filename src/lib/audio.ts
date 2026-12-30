@@ -365,7 +365,9 @@ export function buildSpeechCandidateUrls(
       if (fallbackPack === speechVoice) continue;
       addCandidate(resolveVoicePackAudioUrl(resolvedAudioUrl, fallbackPack));
     }
-    addCandidate(resolvedAudioUrl);
+    if (!/(?:^|\/)rg\/[^/?#]+\.mp3(?:[?#].*)?$/i.test(resolvedAudioUrl)) {
+      addCandidate(resolvedAudioUrl);
+    }
   }
 
   return candidateUrls;
@@ -381,34 +383,62 @@ const NO_JA_VOICE_MESSAGE =
 const PLAY_ERROR_MESSAGE =
   "Audio belum dapat diputar otomatis. Klik tombol Putar Audio untuk mendengarkan.";
 
-function pickPreferredJapaneseVoice(
+const MALE_JA_VOICE_PATTERNS: readonly RegExp[] = [
+  /daichi/i,
+  /keita/i,
+  /ichiro/i,
+  /otoya/i,
+  /hattori/i,
+  /ja-jp-x-jac/i,
+  /ja-jp-x-jad/i,
+  /\bmale\b/i,
+  /otoko/i,
+];
+
+export function resolveWebSpeechPitch(
+  speechVoice: JapaneseVoicePack,
+  voice: SpeechSynthesisVoice | null,
+): number {
+  if (speechVoice === "chibi") return 1.22;
+  if (speechVoice === "male") {
+    const isNativeMale =
+      voice !== null &&
+      MALE_JA_VOICE_PATTERNS.some((pattern) => pattern.test(voice.name));
+    return isNativeMale ? 1 : 0.82;
+  }
+  return 1;
+}
+
+export function pickPreferredJapaneseVoice(
   voices: SpeechSynthesisVoice[],
   speechVoice: JapaneseVoicePack = DEFAULT_JAPANESE_VOICE_PACK,
 ): SpeechSynthesisVoice | null {
   const jaVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("ja"));
   if (jaVoices.length === 0) return null;
 
-  const preferredPatterns =
+  const preferredPatterns: readonly RegExp[] =
     speechVoice === "male"
-      ? [
-          /daichi/i,
-          /keita/i,
-          /ichiro/i,
-          /otoya/i,
-          /hattori/i,
-          /google\s*日本語/i,
-          /nanami/i,
-          /natural/i,
-        ]
-      : [
-          /nanami/i,
-          /google\s*日本語/i,
-          /haruka/i,
-          /kyoko/i,
-          /o-ren/i,
-          /ichiro/i,
-          /natural/i,
-        ];
+      ? [...MALE_JA_VOICE_PATTERNS, /google\s*日本語/i, /nanami/i, /natural/i]
+      : speechVoice === "chibi"
+        ? [
+            /aoi/i,
+            /mayu/i,
+            /shiori/i,
+            /nanami/i,
+            /haruka/i,
+            /google\s*日本語/i,
+            /kyoko/i,
+            /natural/i,
+          ]
+        : [
+            /nanami/i,
+            /google\s*日本語/i,
+            /haruka/i,
+            /kyoko/i,
+            /o-ren/i,
+            /ichiro/i,
+            /natural/i,
+          ];
   for (const pattern of preferredPatterns) {
     const match = jaVoices.find((v) => pattern.test(v.name));
     if (match) return match;
@@ -437,6 +467,8 @@ class ArujiAudioEngine {
   private activeSpeechAudio: HTMLAudioElement | null = null;
   private activeSpeechSource: AudioBufferSourceNode | null = null;
   private activeSpeechGain: GainNode | null = null;
+  private activeSpeechUtterance: SpeechSynthesisUtterance | null = null;
+  private speechCancelledRecently = false;
   private speechAbortController: AbortController | null = null;
   private activeVoiceHowl: Howl | null = null;
   private speechCancelTimer: number | null = null;
@@ -1195,13 +1227,15 @@ class ArujiAudioEngine {
         // Abaikan jika elemen audio belum siap
       }
     }
+    this.activeSpeechUtterance = null;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
           window.speechSynthesis.cancel();
+          this.speechCancelledRecently = true;
         }
       } catch {
-        // Abaikan bila TTS tidak tersedia
+        // Abaikan bila TTS browser tidak tersedia saat menghentikan ucapan
       }
     }
   }
@@ -1442,8 +1476,13 @@ class ArujiAudioEngine {
           const utterance = new SpeechSynthesisUtterance(text);
           utterance.lang = "ja-JP";
           utterance.rate = clampedRate;
+          utterance.pitch = resolveWebSpeechPitch(
+            this.prefs.speechVoice,
+            jaVoice,
+          );
           utterance.volume = this.getSpeechVolume();
           if (jaVoice) utterance.voice = jaVoice;
+          this.activeSpeechUtterance = utterance;
           this.applyDuck(true, 4500);
           if (hasMissingJaVoice) {
             this.emitSpeechFeedback({
@@ -1454,6 +1493,9 @@ class ArujiAudioEngine {
             this.emitSpeechFeedback({ state: "playing" });
           }
           utterance.onend = () => {
+            if (this.activeSpeechUtterance === utterance) {
+              this.activeSpeechUtterance = null;
+            }
             if (requestId !== this.speechRequestId) return;
             this.applyDuck(false);
             if (!hasMissingJaVoice) {
@@ -1461,6 +1503,9 @@ class ArujiAudioEngine {
             }
           };
           utterance.onerror = () => {
+            if (this.activeSpeechUtterance === utterance) {
+              this.activeSpeechUtterance = null;
+            }
             if (requestId !== this.speechRequestId) return;
             this.applyDuck(false);
             this.emitSpeechFeedback({
@@ -1470,8 +1515,16 @@ class ArujiAudioEngine {
                 : PLAY_ERROR_MESSAGE,
             });
           };
+          if (synth.paused) {
+            try {
+              synth.resume();
+            } catch {
+              // Abaikan bila browser belum mendukung resume pada speechSynthesis
+            }
+          }
           synth.speak(utterance);
         } catch {
+          this.activeSpeechUtterance = null;
           this.applyDuck(false);
           this.emitSpeechFeedback({
             state: "error",
@@ -1481,11 +1534,16 @@ class ArujiAudioEngine {
       };
 
       // Fix bug Chromium: beri jeda singkat setelah synth.cancel() agar speak() tidak tertelan.
-      if (synth.speaking || synth.pending) {
-        try {
-          synth.cancel();
-        } catch {
-          // Beberapa browser melempar galat saat speechSynthesis belum siap dibatalkan
+      const needsCancelDelay =
+        this.speechCancelledRecently || synth.speaking || synth.pending;
+      this.speechCancelledRecently = false;
+      if (needsCancelDelay) {
+        if (synth.speaking || synth.pending) {
+          try {
+            synth.cancel();
+          } catch {
+            // Beberapa browser melempar galat saat speechSynthesis belum siap dibatalkan
+          }
         }
         this.speechCancelTimer = window.setTimeout(() => {
           this.speechCancelTimer = null;

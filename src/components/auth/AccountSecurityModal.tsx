@@ -288,7 +288,7 @@ export function AccountSecurityModal({
       dismissible={!isMutating}
       maxWidthClass="max-w-lg"
     >
-      <div className="max-h-[75vh] space-y-5 overflow-y-auto pr-1">
+      <div className="space-y-5">
         {loading && !status ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
             <Loader2 className="h-4 w-4 animate-spin text-gold-400" />

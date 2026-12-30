@@ -5,7 +5,7 @@ const KANA_ID_RE = /^lesson-(?:hira|kata)-(.+)$/;
 const READING_PROMPT_RE = /cara\s+baca|membaca|bacalah/i;
 const JAPANESE_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff]/;
 const JA_AUDIO_URL_RE =
-  /^(.*\/assets\/audio\/ja\/)(?:(?:female|male|chibi)\/)?([^/?#]+\.mp3)([?#].*)?$/i;
+  /^(.*\/assets\/audio\/ja\/)(?:(?:female|male|chibi)\/)?((?:rg\/)?[^/?#]+\.mp3)([?#].*)?$/i;
 
 export type JapaneseVoicePack = "female" | "male" | "chibi";
 
@@ -58,6 +58,35 @@ export function resolveVoicePackAudioUrl(
   const match = url.match(JA_AUDIO_URL_RE);
   if (!match) return url;
   return `${match[1]}${pack}/${match[2]}${match[3] ?? ""}`;
+}
+
+export function hashReadingAudioKey(rawText: string): string {
+  const normalized = rawText.trim();
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < normalized.length; i += 1) {
+    const c = normalized.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
+export function getReadingAudioFilename(rawText: string): string | null {
+  const normalized = rawText.trim();
+  if (!normalized) return null;
+  return `rg-${hashReadingAudioKey(normalized)}.mp3`;
+}
+
+export function getReadingAudioPath(
+  rawText: string,
+  baseUrlOverride?: string | null,
+): string | null {
+  const filename = getReadingAudioFilename(rawText);
+  if (!filename) return null;
+  return resolveAssetUrl(`/assets/audio/ja/rg/${filename}`, baseUrlOverride);
 }
 
 const ROMAJI_TRIPLE: Record<string, string> = {

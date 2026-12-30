@@ -1,13 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
+import { KANJI_READING_GUIDES_BY_ID } from "../src/db/lessons/kanji-readings";
 import { SEED_LESSONS } from "../src/db/seed-data";
 import {
   buildLessonSpeechText,
   getLessonAudioPath,
+  getReadingAudioFilename,
   type JapaneseVoicePack,
 } from "../src/lib/dojo-audio";
 
 type TtsProvider = "aivis" | "azure" | "voicevox";
+type AudioScope = "lessons" | "readings" | "all";
+type AudioJobKind = "lesson" | "word" | "sentence";
 
 const FORCE = process.argv.includes("--force");
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -56,15 +60,19 @@ const SILENCE_AMPLITUDE_THRESHOLD = 120;
 const MIN_SPLIT_SILENCE_MS = 1100;
 const SEGMENT_PAD_MS = 60;
 const MIN_SEGMENT_MS = 100;
-const MAX_SEGMENT_MS = 12_000;
+const MAX_SEGMENT_MS = 25_000;
 const MIN_SEGMENT_PEAK = 2500;
+const DEFAULT_LESSON_BITRATE_KBPS = 48;
+const DEFAULT_READING_BITRATE_KBPS = 32;
 
 interface AudioJob {
+  kind: AudioJobKind;
   filename: string;
   audioPath: string;
   outFile: string;
   speechText: string;
   label: string;
+  bitrateKbps: number;
 }
 
 function getArgValue(prefix: string): string | undefined {
@@ -91,6 +99,16 @@ function parseProvider(pack: JapaneseVoicePack): TtsProvider {
   }
   throw new Error(
     `Provider TTS tidak dikenal: "${raw}". Gunakan --provider=aivis, --provider=azure, atau --provider=voicevox.`,
+  );
+}
+
+function parseScope(): AudioScope {
+  const raw = (getArgValue("--scope=") ?? "lessons").toLowerCase();
+  if (raw === "lessons" || raw === "readings" || raw === "all") {
+    return raw;
+  }
+  throw new Error(
+    `Scope tidak dikenal: "${raw}". Gunakan --scope=lessons, --scope=readings, atau --scope=all.`,
   );
 }
 
@@ -131,15 +149,92 @@ function buildJobs(pack: JapaneseVoicePack): AudioJob[] {
     }
 
     seen.set(filename, {
+      kind: "lesson",
       filename,
       audioPath: `/assets/audio/ja/${pack}/${filename}`,
       outFile,
       speechText,
       label: `${lesson.symbol} (${lesson.reading})`,
+      bitrateKbps: DEFAULT_LESSON_BITRATE_KBPS,
     });
   }
 
   return [...seen.values()];
+}
+
+function buildReadingJobs(pack: JapaneseVoicePack): AudioJob[] {
+  const seen = new Map<string, AudioJob>();
+  const rgDir = path.join(JA_AUDIO_ROOT, pack, "rg");
+
+  // Kumpulkan semua contoh kata terlebih dulu agar batch Azure homogen per kind.
+  for (const guide of Object.values(KANJI_READING_GUIDES_BY_ID)) {
+    for (const item of [...guide.kunyomi, ...guide.onyomi]) {
+      for (const ex of item.examples) {
+        const speechText = ex.reading.trim();
+        const filename = getReadingAudioFilename(speechText);
+        if (!filename || seen.has(filename)) continue;
+        seen.set(filename, {
+          kind: "word",
+          filename,
+          audioPath: `/assets/audio/ja/${pack}/rg/${filename}`,
+          outFile: path.join(rgDir, filename),
+          speechText,
+          label: `${ex.word} (${speechText})`,
+          bitrateKbps: DEFAULT_READING_BITRATE_KBPS,
+        });
+      }
+    }
+  }
+
+  for (const guide of Object.values(KANJI_READING_GUIDES_BY_ID)) {
+    for (const item of [...guide.kunyomi, ...guide.onyomi]) {
+      const speechText = item.sentence.jp.trim();
+      const filename = getReadingAudioFilename(speechText);
+      if (!filename || seen.has(filename)) continue;
+      seen.set(filename, {
+        kind: "sentence",
+        filename,
+        audioPath: `/assets/audio/ja/${pack}/rg/${filename}`,
+        outFile: path.join(rgDir, filename),
+        speechText,
+        label: speechText.slice(0, 24),
+        bitrateKbps: DEFAULT_READING_BITRATE_KBPS,
+      });
+    }
+  }
+
+  return [...seen.values()];
+}
+
+function groupAzureBatches(
+  jobs: AudioJob[],
+  explicitBatchSize?: number,
+): AudioJob[][] {
+  const byKind: Record<AudioJobKind, AudioJob[]> = {
+    lesson: [],
+    word: [],
+    sentence: [],
+  };
+  for (const job of jobs) {
+    byKind[job.kind].push(job);
+  }
+
+  const batches: AudioJob[][] = [];
+  const defaultSize: Record<AudioJobKind, number> = {
+    lesson: 20,
+    word: 40,
+    sentence: 20,
+  };
+
+  for (const kind of ["lesson", "word", "sentence"] as const) {
+    const group = byKind[kind];
+    if (group.length === 0) continue;
+    const size = explicitBatchSize ?? defaultSize[kind];
+    for (let i = 0; i < group.length; i += size) {
+      batches.push(group.slice(i, i + size));
+    }
+  }
+  return batches;
 }
 
 async function runProcess(
@@ -296,7 +391,9 @@ async function encodePcmToMp3(
   startSample: number,
   endSample: number,
   outFile: string,
+  bitrateKbps = DEFAULT_LESSON_BITRATE_KBPS,
 ): Promise<void> {
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
   const slice = samples.subarray(startSample, endSample);
   const pcmBytes = new Uint8Array(
     slice.buffer,
@@ -322,7 +419,7 @@ async function encodePcmToMp3(
       "-ar",
       String(PCM_SAMPLE_RATE),
       "-b:a",
-      "48k",
+      `${bitrateKbps}k`,
       outFile,
     ],
     pcmBytes,
@@ -399,6 +496,7 @@ async function synthesizeSingleWithAzure(
   voice: string,
   limiter: SlidingWindowLimiter,
 ): Promise<void> {
+  fs.mkdirSync(path.dirname(job.outFile), { recursive: true });
   const ssml = `<speak version="1.0" xml:lang="ja-JP"><voice name="${escapeXml(voice)}"><prosody rate="${DEFAULT_AZURE_RATE}">${escapeXml(job.speechText)}</prosody></voice></speak>`;
   const audioBytes = await fetchAzureTts(
     ssml,
@@ -470,7 +568,13 @@ async function synthesizeBatchWithAzure(
     const job = batch[i];
     const seg = segments[i];
     if (!job || !seg) continue;
-    await encodePcmToMp3(samples, seg.start, seg.end, job.outFile);
+    await encodePcmToMp3(
+      samples,
+      seg.start,
+      seg.end,
+      job.outFile,
+      job.bitrateKbps,
+    );
     const stat = fs.statSync(job.outFile);
     if (stat.size <= MIN_VALID_BYTES) {
       throw new Error(
@@ -523,6 +627,7 @@ async function synthesizeWithVoicevoxCompatible(
     }
 
     const wavBytes = new Uint8Array(await synthRes.arrayBuffer());
+    fs.mkdirSync(path.dirname(job.outFile), { recursive: true });
     fs.writeFileSync(tmpWav, wavBytes);
 
     const ffRes = await runProcess([
@@ -537,7 +642,7 @@ async function synthesizeWithVoicevoxCompatible(
       "-ar",
       String(PCM_SAMPLE_RATE),
       "-b:a",
-      "48k",
+      `${job.bitrateKbps}k`,
       job.outFile,
     ]);
     if (ffRes.exitCode !== 0) {
@@ -583,16 +688,23 @@ async function generateOneLocal(
 async function main() {
   const pack = parseVoicePack();
   const provider = parseProvider(pack);
+  const scope = parseScope();
   const limit = getArgValue("--limit=")
     ? parsePositiveInt("--limit=", 1)
     : undefined;
-  const batchSize = parsePositiveInt("--batch-size=", 20);
+  const explicitBatchSize = getArgValue("--batch-size=")
+    ? parsePositiveInt("--batch-size=", 20)
+    : undefined;
+  const concurrency = parsePositiveInt("--concurrency=", LOCAL_CONCURRENCY);
   const azureVoice =
     getArgValue("--voice=") ||
     process.env.AZURE_SPEECH_VOICE?.trim() ||
     PACK_DEFAULTS[pack].azureVoice;
 
-  const jobs = buildJobs(pack);
+  const jobs = [
+    ...(scope === "lessons" || scope === "all" ? buildJobs(pack) : []),
+    ...(scope === "readings" || scope === "all" ? buildReadingJobs(pack) : []),
+  ];
   const pendingAll = jobs.filter((job) => !shouldSkip(job.outFile));
   const targetJobs =
     limit !== undefined ? pendingAll.slice(0, limit) : pendingAll;
@@ -602,17 +714,20 @@ async function main() {
     0,
   );
   const allChars = jobs.reduce((sum, job) => sum + job.speechText.length, 0);
+  const wordCount = targetJobs.filter((j) => j.kind === "word").length;
+  const sentenceCount = targetJobs.filter((j) => j.kind === "sentence").length;
+  const lessonCount = targetJobs.filter((j) => j.kind === "lesson").length;
+  const azureBatches = groupAzureBatches(targetJobs, explicitBatchSize);
 
   if (DRY_RUN) {
     const estRequests =
-      provider === "azure"
-        ? Math.ceil(targetJobs.length / batchSize)
-        : targetJobs.length;
+      provider === "azure" ? azureBatches.length : targetJobs.length;
     console.log(
       [
         `[dry-run] Paket suara       : ${pack} — ${PACK_DEFAULTS[pack].label}`,
+        `[dry-run] Scope             : ${scope} (lesson:${lessonCount}, word:${wordCount}, sentence:${sentenceCount})`,
         `[dry-run] Provider / Voice  : ${provider} (${provider === "azure" ? azureVoice : provider})`,
-        `[dry-run] Folder tujuan     : public/assets/audio/ja/${pack}/`,
+        `[dry-run] Folder tujuan     : public/assets/audio/ja/${pack}/${scope === "readings" ? "rg/" : ""}`,
         `[dry-run] Total materi unik : ${jobs.length} file (${allChars} karakter)`,
         `[dry-run] Akan dibuat       : ${targetJobs.length} file (${totalChars} karakter, ~${estRequests} request)`,
         `[dry-run] Dilewati (ada)    : ${jobs.length - pendingAll.length} file`,
@@ -629,6 +744,9 @@ async function main() {
 
   const packDir = path.join(JA_AUDIO_ROOT, pack);
   fs.mkdirSync(packDir, { recursive: true });
+  if (scope === "readings" || scope === "all") {
+    fs.mkdirSync(path.join(packDir, "rg"), { recursive: true });
+  }
 
   let generated = 0;
   const skipped = jobs.length - pendingAll.length;
@@ -638,10 +756,10 @@ async function main() {
       AZURE_MAX_REQ_PER_WINDOW,
       AZURE_WINDOW_MS,
     );
-    const totalBatches = Math.ceil(targetJobs.length / batchSize);
-    for (let i = 0; i < targetJobs.length; i += batchSize) {
-      const batch = targetJobs.slice(i, i + batchSize);
-      const batchNo = Math.floor(i / batchSize) + 1;
+    const totalBatches = azureBatches.length;
+    for (let batchIdx = 0; batchIdx < azureBatches.length; batchIdx += 1) {
+      const batch = azureBatches[batchIdx] ?? [];
+      const batchNo = batchIdx + 1;
       const doneCount = await synthesizeBatchWithAzure(
         batch,
         azureVoice,
@@ -651,7 +769,7 @@ async function main() {
       const last = batch[batch.length - 1];
       if (batchNo === 1 || batchNo % 5 === 0 || batchNo === totalBatches) {
         console.log(
-          `[audio:azure:${pack}] Batch ${batchNo}/${totalBatches} (${generated}/${targetJobs.length}): terakhir ${last?.label ?? ""} -> ${last?.filename ?? ""}`,
+          `[audio:azure:${pack}] Batch ${batchNo}/${totalBatches} (${generated}/${targetJobs.length}): terakhir [${last?.kind ?? ""}] ${last?.label ?? ""} -> ${last?.filename ?? ""}`,
         );
       }
     }
@@ -666,7 +784,7 @@ async function main() {
         await generateOneLocal(job, provider);
         generated += 1;
         if (
-          generated % 20 === 0 ||
+          generated % 50 === 0 ||
           generated === 1 ||
           generated === targetJobs.length
         ) {
@@ -676,9 +794,7 @@ async function main() {
         }
       }
     }
-    await Promise.all(
-      Array.from({ length: LOCAL_CONCURRENCY }, () => worker()),
-    );
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
   }
 
   const checkJobs = limit !== undefined ? targetJobs : jobs;

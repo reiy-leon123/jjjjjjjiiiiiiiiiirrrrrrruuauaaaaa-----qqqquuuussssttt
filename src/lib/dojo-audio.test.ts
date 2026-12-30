@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { KANJI_READING_GUIDES_BY_ID } from "@/db/lessons/kanji-readings";
 import { SEED_LESSONS } from "@/db/seed-data";
 import {
   buildLessonSpeechText,
   DEFAULT_JAPANESE_VOICE_PACK,
   getLessonAudioPath,
+  getReadingAudioFilename,
+  getReadingAudioPath,
+  hashReadingAudioKey,
   isJapaneseVoicePack,
   isReadingQuestionPrompt,
   JAPANESE_VOICE_PACKS,
@@ -104,5 +108,53 @@ describe("dojo-audio", () => {
         "Pilih tata bahasa N3 yang bermakna 'berkat (pengaruh positif)':",
       ),
     ).toBe(false);
+  });
+
+  test("hashReadingAudioKey dan getReadingAudioPath deterministik serta 0 kolisi di seluruh KANJI_READING_GUIDES_BY_ID", () => {
+    expect(getReadingAudioFilename("   ")).toBeNull();
+    expect(getReadingAudioPath("")).toBeNull();
+
+    const hashA = hashReadingAudioKey("つき");
+    const hashB = hashReadingAudioKey(" つき ");
+    expect(hashA).toBe(hashB);
+    expect(/^[0-9a-f]{16}$/.test(hashA)).toBe(true);
+
+    const localPath = getReadingAudioPath("つき");
+    expect(localPath).toBe(`/assets/audio/ja/rg/rg-${hashA}.mp3`);
+    expect(resolveVoicePackAudioUrl(localPath ?? "", "male")).toBe(
+      `/assets/audio/ja/male/rg/rg-${hashA}.mp3`,
+    );
+
+    const r2Path = getReadingAudioPath(
+      "今夜は雲がなくて、きれいな月がよく見えます。",
+      "https://assets.aruji-quest.web.id",
+    );
+    expect(r2Path).toMatch(
+      /^https:\/\/assets\.aruji-quest\.web\.id\/assets\/audio\/ja\/rg\/rg-[0-9a-f]{16}\.mp3$/,
+    );
+    expect(resolveVoicePackAudioUrl(r2Path ?? "", "chibi")).toMatch(
+      /^https:\/\/assets\.aruji-quest\.web\.id\/assets\/audio\/ja\/chibi\/rg\/rg-[0-9a-f]{16}\.mp3$/,
+    );
+
+    const seenByHash = new Map<string, string>();
+    let collisions = 0;
+    for (const guide of Object.values(KANJI_READING_GUIDES_BY_ID)) {
+      for (const item of [...guide.kunyomi, ...guide.onyomi]) {
+        for (const ex of item.examples) {
+          const text = ex.reading.trim();
+          const h = hashReadingAudioKey(text);
+          const prev = seenByHash.get(h);
+          if (prev && prev !== text) collisions += 1;
+          seenByHash.set(h, text);
+        }
+        const sentenceText = item.sentence.jp.trim();
+        const sh = hashReadingAudioKey(sentenceText);
+        const prevSent = seenByHash.get(sh);
+        if (prevSent && prevSent !== sentenceText) collisions += 1;
+        seenByHash.set(sh, sentenceText);
+      }
+    }
+    expect(collisions).toBe(0);
+    expect(seenByHash.size).toBe(4613);
   });
 });

@@ -46,6 +46,7 @@ interface StaticAssetManifestFile {
   audioTracks: string[];
   jaAudioFiles: string[];
   jaVoicePacks: Record<JapaneseVoicePack, number>;
+  jaReadingVoicePacks: Record<JapaneseVoicePack, number>;
   productionSummary: {
     fileCount: number;
     totalBytes: number;
@@ -208,6 +209,22 @@ export function buildStaticAssetManifest(
     male: 0,
     chibi: 0,
   };
+  const jaReadingVoicePacks: Record<JapaneseVoicePack, number> = {
+    female: 0,
+    male: 0,
+    chibi: 0,
+  };
+
+  const countMp3Files = (dir: string): number => {
+    if (!fs.existsSync(dir)) return 0;
+    let count = 0;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      if (path.extname(entry.name).toLowerCase() !== ".mp3") continue;
+      count += 1;
+    }
+    return count;
+  };
 
   const scanJaDir = (dir: string): number => {
     if (!fs.existsSync(dir)) return 0;
@@ -223,6 +240,9 @@ export function buildStaticAssetManifest(
 
   for (const pack of JAPANESE_VOICE_PACK_IDS) {
     jaVoicePacks[pack] = scanJaDir(path.join(jaAudioDir, pack));
+    jaReadingVoicePacks[pack] = countMp3Files(
+      path.join(jaAudioDir, pack, "rg"),
+    );
   }
   scanJaDir(jaAudioDir);
 
@@ -237,6 +257,7 @@ export function buildStaticAssetManifest(
     audioTracks,
     jaAudioFiles,
     jaVoicePacks,
+    jaReadingVoicePacks,
     productionSummary: {
       fileCount: prodAssets.length,
       totalBytes,
@@ -259,6 +280,6 @@ if (import.meta.main) {
     2,
   );
   console.log(
-    `Manifest aset statis ditulis ke src/lib/asset-manifest.generated.json (${manifest.productionSummary.fileCount} berkas produksi, ${totalMb} MB, ${manifest.audioTracks.length} track audio game, ${manifest.jaAudioFiles.length} audio Jepang [female:${manifest.jaVoicePacks.female}, male:${manifest.jaVoicePacks.male}, chibi:${manifest.jaVoicePacks.chibi}]).`,
+    `Manifest aset statis ditulis ke src/lib/asset-manifest.generated.json (${manifest.productionSummary.fileCount} berkas produksi, ${totalMb} MB, ${manifest.audioTracks.length} track audio game, ${manifest.jaAudioFiles.length} audio Jepang [female:${manifest.jaVoicePacks.female}, male:${manifest.jaVoicePacks.male}, chibi:${manifest.jaVoicePacks.chibi}], reading guides [female:${manifest.jaReadingVoicePacks.female}, male:${manifest.jaReadingVoicePacks.male}, chibi:${manifest.jaReadingVoicePacks.chibi}]).`,
   );
 }

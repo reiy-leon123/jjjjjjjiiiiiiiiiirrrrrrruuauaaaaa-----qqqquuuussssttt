@@ -23,6 +23,7 @@ import {
   type JapaneseVoicePack,
   type SpeechFeedback,
 } from "@/lib/audio";
+import { getReadingAudioPath } from "@/lib/dojo-audio";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
 import type { LessonStrokeData } from "@/lib/srs";
 import { PronunciationPractice } from "./PronunciationPractice";
@@ -122,9 +123,13 @@ function ReadingItemCard({
               type="button"
               aria-label={`Dengarkan kata ${ex.word}`}
               onClick={() =>
-                audioEngine.speakJapanese(ex.reading, ex.audioUrl ?? null, {
-                  rate: 1,
-                })
+                audioEngine.speakJapanese(
+                  ex.reading,
+                  ex.audioUrl ?? getReadingAudioPath(ex.reading),
+                  {
+                    rate: 1,
+                  },
+                )
               }
               className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-night-950 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
             >
@@ -156,8 +161,9 @@ function ReadingItemCard({
               aria-label={`Dengarkan kalimat ${item.sentence.jp}`}
               onClick={() =>
                 audioEngine.speakJapanese(
-                  item.sentence.reading,
-                  item.sentence.audioUrl ?? null,
+                  item.sentence.jp,
+                  item.sentence.audioUrl ??
+                    getReadingAudioPath(item.sentence.jp),
                   { rate: 1 },
                 )
               }
@@ -170,8 +176,9 @@ function ReadingItemCard({
               aria-label={`Dengarkan kalimat lambat ${item.sentence.jp}`}
               onClick={() =>
                 audioEngine.speakJapanese(
-                  item.sentence.reading,
-                  item.sentence.audioUrl ?? null,
+                  item.sentence.jp,
+                  item.sentence.audioUrl ??
+                    getReadingAudioPath(item.sentence.jp),
                   { rate: 0.7 },
                 )
               }
@@ -290,7 +297,7 @@ export function LessonDetailModal({
       maxWidthClass="max-w-4xl"
     >
       {lesson && statusInfo ? (
-        <div className="max-h-[78vh] space-y-5 overflow-y-auto pr-1">
+        <div className="space-y-5">
           {feedback ? (
             <div
               role={feedback.type === "error" ? "alert" : "status"}
@@ -309,7 +316,7 @@ export function LessonDetailModal({
           speechFeedback.message ? (
             <div
               role="status"
-              className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-100"
+              className="sticky top-0 z-10 rounded-xl border border-amber-500/45 bg-night-950/95 px-3.5 py-2 text-xs text-amber-100 shadow-lg backdrop-blur-sm"
             >
               {speechFeedback.message}
             </div>
@@ -534,9 +541,13 @@ export function LessonDetailModal({
                           type="button"
                           aria-label={`Dengarkan kata ${item.word}`}
                           onClick={() =>
-                            audioEngine.speakJapanese(item.reading, null, {
-                              rate: 1,
-                            })
+                            audioEngine.speakJapanese(
+                              item.reading,
+                              getReadingAudioPath(item.reading),
+                              {
+                                rate: 1,
+                              },
+                            )
                           }
                           className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-night-900 text-gold-400 transition hover:border-gold-400/70 hover:bg-night-850"
                         >

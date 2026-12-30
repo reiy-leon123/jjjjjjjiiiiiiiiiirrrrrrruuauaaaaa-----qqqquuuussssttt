@@ -154,10 +154,10 @@ export const CREATOR_CREDITS: readonly CreatorCredit[] = [
     id: "microsoft-azure-speech",
     category: "audio",
     name: "Microsoft Azure AI Speech",
-    nativeName: "NanamiNeural & DaichiNeural",
-    role: "Audio Pelafalan Dewasa (Wanita & Pria)",
+    nativeName: "NanamiNeural, DaichiNeural & AoiNeural",
+    role: "Audio Pelafalan Dewasa (Wanita & Pria) & Contoh Chibi",
     assetsUsed:
-      "Pelafalan statis 2 × 1.071 berkas Hiragana, Katakana, dan Kanji JLPT N5–N1 untuk paket suara Wanita Dewasa (ja-JP-NanamiNeural, default) dan Pria Dewasa (ja-JP-DaichiNeural).",
+      "Pelafalan statis 2 × 1.071 berkas materi utama serta contoh kata & kalimat Dojo (4.613 bacaan unik) untuk paket Wanita Dewasa (ja-JP-NanamiNeural, default) dan Pria Dewasa (ja-JP-DaichiNeural), serta contoh kata & kalimat paket Chibi Anime (ja-JP-AoiNeural).",
     creatorUrl:
       "https://azure.microsoft.com/products/ai-services/text-to-speech",
     licenseLabel: "Microsoft Online Services Terms",

@@ -9,9 +9,11 @@ import {
   extractSpeakableJapanese,
   GAME_AUDIO_EXPECTED_TRACKS,
   normalizeAmbienceZone,
+  pickPreferredJapaneseVoice,
   resolveAnnouncerBaseName,
   resolveSfxVariantBaseNames,
   resolveVoiceVariantBaseNames,
+  resolveWebSpeechPitch,
   VOICE_BGM_DUCK_FACTOR,
 } from "./audio";
 import {
@@ -288,5 +290,122 @@ describe("game-audio manifest & helpers", () => {
     expect(audioEngine.isVoiceDuckingActive()).toBe(true);
     audioEngine.setVoiceDucking(false);
     expect(audioEngine.isVoiceDuckingActive()).toBe(false);
+  });
+
+  test("buildSpeechCandidateUrls untuk path rg/ hanya memakai 3 paket tanpa root fallback 404", () => {
+    const r2Base = "https://assets.aruji-quest.web.id";
+    expect(
+      buildSpeechCandidateUrls(
+        "/assets/audio/ja/rg/rg-0123456789abcdef.mp3",
+        "chibi",
+        undefined,
+        r2Base,
+      ),
+    ).toEqual([
+      `${r2Base}/assets/audio/ja/chibi/rg/rg-0123456789abcdef.mp3`,
+      `${r2Base}/assets/audio/ja/female/rg/rg-0123456789abcdef.mp3`,
+      `${r2Base}/assets/audio/ja/male/rg/rg-0123456789abcdef.mp3`,
+    ]);
+  });
+
+  test("pickPreferredJapaneseVoice dan resolveWebSpeechPitch membedakan female, male, dan chibi", () => {
+    const mkVoice = (name: string, lang = "ja-JP"): SpeechSynthesisVoice =>
+      ({ name, lang }) as SpeechSynthesisVoice;
+
+    const googleOnly = [mkVoice("Google 日本語")];
+    const withAndroidMale = [
+      mkVoice("Google 日本語"),
+      mkVoice("ja-jp-x-jac-local"),
+    ];
+
+    const pickedMaleAndroid = pickPreferredJapaneseVoice(
+      withAndroidMale,
+      "male",
+    );
+    expect(pickedMaleAndroid?.name).toBe("ja-jp-x-jac-local");
+    expect(resolveWebSpeechPitch("male", pickedMaleAndroid)).toBe(1);
+
+    const pickedMaleFallback = pickPreferredJapaneseVoice(googleOnly, "male");
+    expect(pickedMaleFallback?.name).toBe("Google 日本語");
+    expect(resolveWebSpeechPitch("male", pickedMaleFallback)).toBe(0.82);
+
+    const pickedChibi = pickPreferredJapaneseVoice(googleOnly, "chibi");
+    expect(resolveWebSpeechPitch("chibi", pickedChibi)).toBe(1.22);
+
+    const pickedFemale = pickPreferredJapaneseVoice(googleOnly, "female");
+    expect(resolveWebSpeechPitch("female", pickedFemale)).toBe(1);
+  });
+
+  test("speakJapanese via Web Speech menunda speak setelah cancel dan memanggil resume saat paused", async () => {
+    const origWindow = globalThis.window;
+    const origUtterance = globalThis.SpeechSynthesisUtterance;
+    const events: string[] = [];
+
+    class FakeUtterance {
+      text: string;
+      lang = "";
+      rate = 1;
+      pitch = 1;
+      volume = 1;
+      voice: SpeechSynthesisVoice | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+
+    const fakeSynth = {
+      speaking: true,
+      pending: false,
+      paused: true,
+      getVoices: () =>
+        [{ name: "Google 日本語", lang: "ja-JP" }] as SpeechSynthesisVoice[],
+      cancel() {
+        events.push("cancel");
+        fakeSynth.speaking = false;
+        fakeSynth.pending = false;
+      },
+      resume() {
+        events.push("resume");
+        fakeSynth.paused = false;
+      },
+      speak(u: FakeUtterance) {
+        events.push(`speak:${u.text}:pitch=${u.pitch}`);
+      },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+
+    (
+      globalThis as unknown as { SpeechSynthesisUtterance: unknown }
+    ).SpeechSynthesisUtterance = FakeUtterance;
+    (globalThis as unknown as { window: unknown }).window = {
+      speechSynthesis: fakeSynth,
+      setTimeout,
+      clearTimeout,
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    try {
+      audioEngine.setSpeechVoice("chibi");
+      audioEngine.speakJapanese("つき", null, { rate: 1 });
+      // Tidak boleh langsung speak secara sinkron setelah cancel() (bug Chromium)
+      expect(events).toEqual(["cancel"]);
+
+      await new Promise((r) => setTimeout(r, 90));
+      expect(events).toEqual(["cancel", "resume", "speak:つき:pitch=1.22"]);
+    } finally {
+      audioEngine.setSpeechVoice("female");
+      (
+        globalThis as unknown as { SpeechSynthesisUtterance: unknown }
+      ).SpeechSynthesisUtterance = origUtterance;
+      (globalThis as unknown as { window: unknown }).window = origWindow;
+    }
   });
 });
