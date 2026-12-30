@@ -21,5 +21,25 @@ export function AudioBootstrap({ availableTracks }: AudioBootstrapProps) {
     audioEngine.registerAvailableTracks(availableTracks);
   }, [availableTracks]);
 
+  // Jeda BGM/Ambience & suspend AudioContext otomatis saat keluar tab atau mengunci layar HP
+  useEffect(() => {
+    const syncVisibility = () => {
+      if (document.hidden) {
+        audioEngine.suspendForBackground();
+      } else {
+        audioEngine.resumeFromBackground();
+      }
+    };
+    const handlePageHide = () => {
+      audioEngine.suspendForBackground();
+    };
+    document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("pagehide", handlePageHide);
+    };
+  }, []);
+
   return null;
 }

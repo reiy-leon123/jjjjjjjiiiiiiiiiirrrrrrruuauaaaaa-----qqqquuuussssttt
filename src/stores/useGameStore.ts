@@ -146,6 +146,7 @@ interface AnswerOutcomePayload {
 interface GameStoreState {
   phase: GamePhase;
   isPaused: boolean;
+  pausedByTabHidden: boolean;
   jlptLevel: JlptLevel;
   gender: CharacterGender;
   characterName: string;
@@ -176,6 +177,7 @@ interface GameStoreState {
   initSession: (payload: InitSessionPayload) => void;
   setPhase: (phase: GamePhase) => void;
   setPaused: (paused: boolean) => void;
+  pauseFromTabHidden: () => void;
   setStudyMode: (studyMode: StudyMode) => void;
   setDistanceProgress: (progress: number) => void;
   markMilestone: (key: MilestoneKey) => void;
@@ -261,6 +263,7 @@ const EMPTY_SESSION_STATS: SessionStats = {
 export const useGameStore = create<GameStoreState>((set) => ({
   phase: "EXPLORING",
   isPaused: false,
+  pausedByTabHidden: false,
   jlptLevel: "N5",
   gender: "male",
   characterName: "Kenji",
@@ -303,6 +306,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
     set({
       phase: "EXPLORING",
       isPaused: false,
+      pausedByTabHidden: false,
       jlptLevel: payload.jlptLevel,
       gender: payload.gender,
       characterName: payload.characterName,
@@ -348,7 +352,17 @@ export const useGameStore = create<GameStoreState>((set) => ({
 
   setPhase: (phase) => set({ phase }),
 
-  setPaused: (isPaused) => set({ isPaused }),
+  setPaused: (isPaused) =>
+    set((state) => ({
+      isPaused,
+      pausedByTabHidden: isPaused ? state.pausedByTabHidden : false,
+    })),
+
+  pauseFromTabHidden: () =>
+    set((state) => {
+      if (state.phase !== "EXPLORING" || state.isPaused) return {};
+      return { isPaused: true, pausedByTabHidden: true };
+    }),
 
   setStudyMode: (studyMode) => set({ studyMode }),
 
@@ -401,6 +415,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
     set((state) => ({
       phase: "EXPLORING",
       isPaused: true,
+      pausedByTabHidden: false,
       currentStage: payload.currentStage,
       currentCheckpoint: payload.lastCheckpoint,
       highestCheckpoint: payload.highestCheckpoint,
@@ -637,6 +652,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
     set((state) => ({
       phase: "EXPLORING",
       isPaused: false,
+      pausedByTabHidden: false,
       distanceProgress: 0,
       triggeredMilestones: { ...EMPTY_MILESTONES },
       encounterIndex: 0,
@@ -659,6 +675,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
     set({
       phase: "EXPLORING",
       isPaused: false,
+      pausedByTabHidden: false,
       distanceProgress: 0,
       triggeredMilestones: { ...EMPTY_MILESTONES },
       encounterIndex: 0,

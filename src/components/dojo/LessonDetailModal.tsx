@@ -15,7 +15,11 @@ import {
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
-import type { KanjiReadingItem } from "@/db/lessons/kanji-readings-types";
+import type { KanjiJukugoExample } from "@/db/lessons/kanji-jukugo";
+import type {
+  KanjiReadingGuide,
+  KanjiReadingItem,
+} from "@/db/lessons/kanji-readings-types";
 import type { LessonStatus } from "@/db/schema";
 import {
   audioEngine,
@@ -40,7 +44,26 @@ const WritingCanvas = dynamic(
   },
 );
 
-const lessonStrokeClientCache = new Map<string, LessonStrokeData>();
+interface CachedLessonDetail {
+  strokePaths: LessonStrokeData;
+  jukugo: KanjiJukugoExample[];
+  readingGuide: KanjiReadingGuide | null;
+}
+
+const LESSON_DETAIL_CACHE_LIMIT = 40;
+const lessonDetailClientCache = new Map<string, CachedLessonDetail>();
+
+function setLessonDetailCache(id: string, detail: CachedLessonDetail): void {
+  if (lessonDetailClientCache.has(id)) {
+    lessonDetailClientCache.delete(id);
+  } else if (lessonDetailClientCache.size >= LESSON_DETAIL_CACHE_LIMIT) {
+    const oldest = lessonDetailClientCache.keys().next().value;
+    if (oldest !== undefined) {
+      lessonDetailClientCache.delete(oldest);
+    }
+  }
+  lessonDetailClientCache.set(id, detail);
+}
 
 interface LessonDetailModalProps {
   lesson: DojoLessonDTO | null;
@@ -208,9 +231,9 @@ export function LessonDetailModal({
     state: "idle",
   });
   const [speechVoice, setSpeechVoice] = useState<JapaneseVoicePack>("female");
-  const [loadedStroke, setLoadedStroke] = useState<{
+  const [loadedDetail, setLoadedDetail] = useState<{
     lessonId: string;
-    paths: LessonStrokeData;
+    detail: CachedLessonDetail;
   } | null>(null);
 
   useEffect(() => {
@@ -226,17 +249,31 @@ export function LessonDetailModal({
   }, []);
 
   const activeLessonId = lesson?.id ?? null;
+  const activeLessonCategory = lesson?.category ?? null;
   const inlineStrokePaths = lesson?.strokePaths ?? [];
+  const inlineJukugo = lesson?.jukugo ?? [];
+  const inlineReadingGuide = lesson?.readingGuide ?? null;
 
   useEffect(() => {
     if (!activeLessonId) return;
-    if (inlineStrokePaths.length > 0) {
-      lessonStrokeClientCache.set(activeLessonId, inlineStrokePaths);
+    const needsDetailFetch =
+      inlineStrokePaths.length === 0 ||
+      (activeLessonCategory === "kanji" &&
+        inlineReadingGuide === null &&
+        inlineJukugo.length === 0);
+
+    if (!needsDetailFetch) {
+      setLessonDetailCache(activeLessonId, {
+        strokePaths: inlineStrokePaths,
+        jukugo: inlineJukugo,
+        readingGuide: inlineReadingGuide,
+      });
       return;
     }
-    const cached = lessonStrokeClientCache.get(activeLessonId);
+
+    const cached = lessonDetailClientCache.get(activeLessonId);
     if (cached) {
-      setLoadedStroke({ lessonId: activeLessonId, paths: cached });
+      setLoadedDetail({ lessonId: activeLessonId, detail: cached });
       return;
     }
 
@@ -250,35 +287,55 @@ export function LessonDetailModal({
         if (!res.ok) return;
         const json = (await res.json()) as {
           strokePaths?: LessonStrokeData;
+          jukugo?: KanjiJukugoExample[];
+          readingGuide?: KanjiReadingGuide | null;
         };
-        if (Array.isArray(json.strokePaths)) {
-          lessonStrokeClientCache.set(activeLessonId, json.strokePaths);
-          setLoadedStroke({
-            lessonId: activeLessonId,
-            paths: json.strokePaths,
-          });
-        }
+        const detail: CachedLessonDetail = {
+          strokePaths: Array.isArray(json.strokePaths) ? json.strokePaths : [],
+          jukugo: Array.isArray(json.jukugo) ? json.jukugo : [],
+          readingGuide: json.readingGuide ?? null,
+        };
+        setLessonDetailCache(activeLessonId, detail);
+        setLoadedDetail({
+          lessonId: activeLessonId,
+          detail,
+        });
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        console.error("[Dojo] gagal memuat data guratan:", err);
+        console.error("[Dojo] gagal memuat detail & guratan materi:", err);
       }
     })();
 
     return () => {
       controller.abort();
     };
-  }, [activeLessonId, inlineStrokePaths]);
+  }, [
+    activeLessonId,
+    activeLessonCategory,
+    inlineStrokePaths,
+    inlineJukugo,
+    inlineReadingGuide,
+  ]);
+
+  const cachedForLesson = lesson
+    ? loadedDetail?.lessonId === lesson.id
+      ? loadedDetail.detail
+      : (lessonDetailClientCache.get(lesson.id) ?? null)
+    : null;
 
   const resolvedStrokePaths: LessonStrokeData = !lesson
     ? []
     : lesson.strokePaths.length > 0
       ? lesson.strokePaths
-      : loadedStroke?.lessonId === lesson.id
-        ? loadedStroke.paths
-        : (lessonStrokeClientCache.get(lesson.id) ?? []);
+      : (cachedForLesson?.strokePaths ?? []);
 
   const statusInfo = lesson ? STATUS_BADGE[lesson.status] : null;
-  const readingGuide = lesson?.readingGuide ?? null;
+  const readingGuide =
+    lesson?.readingGuide ?? cachedForLesson?.readingGuide ?? null;
+  const resolvedJukugo =
+    lesson && lesson.jukugo.length > 0
+      ? lesson.jukugo
+      : (cachedForLesson?.jukugo ?? []);
 
   return (
     <Modal
@@ -512,14 +569,14 @@ export function LessonDetailModal({
                     </div>
                   ) : null}
                 </div>
-              ) : lesson.jukugo.length > 0 ? (
+              ) : resolvedJukugo.length > 0 ? (
                 <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-4">
                   <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-indigo-300 uppercase">
                     <BookOpen className="h-4 w-4" />
                     <span>Contoh Kata (Jukugo)</span>
                   </div>
                   <div className="mt-2.5 space-y-2">
-                    {lesson.jukugo.map((item) => (
+                    {resolvedJukugo.map((item) => (
                       <div
                         key={`${lesson.id}-${item.word}`}
                         className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-night-950/75 px-3 py-2"

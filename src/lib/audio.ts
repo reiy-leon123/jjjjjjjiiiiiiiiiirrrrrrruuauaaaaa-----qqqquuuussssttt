@@ -373,7 +373,9 @@ export function buildSpeechCandidateUrls(
   return candidateUrls;
 }
 
-const SPEECH_BUFFER_CACHE_LIMIT = 64;
+export const SPEECH_BUFFER_CACHE_LIMIT = 24;
+export const SFX_CACHE_LIMIT = 14;
+export const VOICE_CACHE_LIMIT = 10;
 
 type PrefsListener = (prefs: AudioPreferences) => void;
 type SpeechFeedbackListener = (feedback: SpeechFeedback) => void;
@@ -486,6 +488,7 @@ class ArujiAudioEngine {
 
   private duckActive = false;
   private voiceDuckActive = false;
+  private backgroundSuspended = false;
   private duckTimer: number | null = null;
   private autoplayUnlockBound = false;
 
@@ -562,6 +565,90 @@ class ArujiAudioEngine {
 
   public isVoiceDuckingActive(): boolean {
     return this.voiceDuckActive;
+  }
+
+  public isBackgroundSuspended(): boolean {
+    return this.backgroundSuspended;
+  }
+
+  private evictOldestHowl(
+    cache: Map<string, Howl>,
+    limit: number,
+    protectedHowl: Howl | null = null,
+  ): void {
+    while (cache.size >= limit) {
+      let evicted = false;
+      for (const [oldestKey, oldestHowl] of cache.entries()) {
+        if (oldestHowl === protectedHowl) continue;
+        cache.delete(oldestKey);
+        try {
+          oldestHowl.stop();
+          oldestHowl.unload();
+        } catch {
+          // Abaikan bila instance Howl sudah dilepas lebih dulu oleh browser
+        }
+        evicted = true;
+        break;
+      }
+      if (!evicted) break;
+    }
+  }
+
+  public suspendForBackground(): void {
+    if (this.backgroundSuspended) return;
+    this.backgroundSuspended = true;
+    this.stopSynthBgm();
+    this.stopActiveVoice();
+    this.stopSfx("time_warning");
+    this.bgmHowl?.pause();
+    this.ambienceHowl?.pause();
+
+    if (typeof window !== "undefined") {
+      const howlerCtx = Howler.ctx as AudioContext | null | undefined;
+      if (howlerCtx && howlerCtx.state === "running") {
+        void howlerCtx.suspend().catch(() => {
+          // Abaikan bila browser menolak suspend AudioContext saat transisi tab
+        });
+      }
+      if (this.synthCtx && this.synthCtx.state === "running") {
+        void this.synthCtx.suspend().catch(() => {
+          // Abaikan bila browser menolak suspend AudioContext synth saat transisi tab
+        });
+      }
+    }
+  }
+
+  public resumeFromBackground(): void {
+    if (!this.backgroundSuspended) return;
+    this.backgroundSuspended = false;
+
+    if (typeof window !== "undefined") {
+      const howlerCtx = Howler.ctx as AudioContext | null | undefined;
+      if (howlerCtx && howlerCtx.state === "suspended") {
+        void howlerCtx.resume().catch(() => {
+          // Browser mobile mungkin mensyaratkan gestur pengguna untuk resume audio
+        });
+      }
+      if (this.synthCtx && this.synthCtx.state === "suspended") {
+        void this.synthCtx.resume().catch(() => {
+          // Browser mobile mungkin mensyaratkan gestur pengguna untuk resume audio
+        });
+      }
+    }
+
+    if (this.prefs.muted || this.prefs.bgmMuted || this.prefs.volume <= 0) {
+      return;
+    }
+    if (this.activeBgmTrack) {
+      if (this.bgmHowl) {
+        if (!this.bgmHowl.playing()) this.bgmHowl.play();
+      } else {
+        this.startSynthBgm(this.activeBgmTrack);
+      }
+    }
+    if (this.ambienceHowl && !this.ambienceHowl.playing()) {
+      this.ambienceHowl.play();
+    }
   }
 
   private syncBackgroundVolumes(): void {
@@ -676,7 +763,7 @@ class ArujiAudioEngine {
       this.stopSynthBgm();
       this.bgmHowl?.pause();
       this.ambienceHowl?.pause();
-    } else if (!this.prefs.bgmMuted) {
+    } else if (!this.prefs.bgmMuted && !this.backgroundSuspended) {
       if (this.activeBgmTrack) {
         if (this.bgmHowl) {
           if (!this.bgmHowl.playing()) this.bgmHowl.play();
@@ -704,7 +791,7 @@ class ArujiAudioEngine {
       this.stopSynthBgm();
       this.bgmHowl?.pause();
       this.ambienceHowl?.pause();
-    } else if (!this.prefs.muted) {
+    } else if (!this.prefs.muted && !this.backgroundSuspended) {
       if (this.activeBgmTrack) {
         if (this.bgmHowl) {
           if (!this.bgmHowl.playing()) this.bgmHowl.play();
@@ -890,7 +977,12 @@ class ArujiAudioEngine {
   private startSynthBgm(track: BgmTrack): void {
     if (typeof window === "undefined") return;
     this.stopSynthBgm();
-    if (this.prefs.muted || this.prefs.bgmMuted || this.prefs.volume <= 0) {
+    if (
+      this.backgroundSuspended ||
+      this.prefs.muted ||
+      this.prefs.bgmMuted ||
+      this.prefs.volume <= 0
+    ) {
       return;
     }
 
@@ -969,6 +1061,7 @@ class ArujiAudioEngine {
       this.activeBgmUrl = url;
       this.bgmHowl = new Howl({
         src: [url],
+        html5: true,
         loop: true,
         rate: this.bgmRate,
         volume: this.getBgmTargetVolume(),
@@ -984,7 +1077,11 @@ class ArujiAudioEngine {
           this.bindAutoplayUnlock();
         },
       });
-      if (!this.prefs.muted && !this.prefs.bgmMuted) {
+      if (
+        !this.backgroundSuspended &&
+        !this.prefs.muted &&
+        !this.prefs.bgmMuted
+      ) {
         this.bgmHowl.play();
       }
       return;
@@ -1041,6 +1138,7 @@ class ArujiAudioEngine {
     this.activeAmbienceUrl = url;
     this.ambienceHowl = new Howl({
       src: [url],
+      html5: true,
       loop: true,
       volume: this.getAmbienceTargetVolume(),
       onloaderror: () => {
@@ -1052,7 +1150,11 @@ class ArujiAudioEngine {
         this.bindAutoplayUnlock();
       },
     });
-    if (!this.prefs.muted && !this.prefs.bgmMuted) {
+    if (
+      !this.backgroundSuspended &&
+      !this.prefs.muted &&
+      !this.prefs.bgmMuted
+    ) {
       this.ambienceHowl.play();
     }
   }
@@ -1075,16 +1177,21 @@ class ArujiAudioEngine {
     if (url) {
       let howl = this.sfxCache.get(url);
       if (!howl) {
+        this.evictOldestHowl(this.sfxCache, SFX_CACHE_LIMIT);
         howl = new Howl({
           src: [url],
           volume: this.prefs.volume * 0.78,
           onloaderror: () => {
             this.failedUrls.add(url);
+            this.sfxCache.delete(url);
             this.playSynthSfx(name);
           },
         });
         this.sfxCache.set(url, howl);
       } else {
+        // Segarkan urutan LRU
+        this.sfxCache.delete(url);
+        this.sfxCache.set(url, howl);
         howl.volume(this.prefs.volume * 0.78);
       }
       if (name === "attack" || name === "hurt") {
@@ -1130,6 +1237,11 @@ class ArujiAudioEngine {
     };
 
     if (!howl) {
+      this.evictOldestHowl(
+        this.voiceCache,
+        VOICE_CACHE_LIMIT,
+        this.activeVoiceHowl,
+      );
       howl = new Howl({
         src: [url],
         volume: targetVolume,
@@ -1146,6 +1258,8 @@ class ArujiAudioEngine {
       });
       this.voiceCache.set(url, howl);
     } else {
+      this.voiceCache.delete(url);
+      this.voiceCache.set(url, howl);
       howl.volume(targetVolume);
     }
 

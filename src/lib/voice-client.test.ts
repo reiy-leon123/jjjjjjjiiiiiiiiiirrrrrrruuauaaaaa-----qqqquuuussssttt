@@ -928,4 +928,34 @@ describe("VoiceClient controller", () => {
     expect(hiddenCalls).toEqual([{ muted: false }]);
     h.client.destroy();
   });
+
+  test("handleVisibilityState(true) membisukan mikrofon otomatis tanpa memutus sesi voice", async () => {
+    const h = createHarness();
+    h.client.join();
+    h.client.handleServerMessage({
+      type: "VOICE_JOINED",
+      iceServers: [],
+      canSpeak: true,
+      speakBlockedReason: null,
+      speakBlockedMessage: null,
+      participants: [],
+    });
+    await flushMicrotasks(6);
+
+    h.client.setMuted(false);
+    await flushMicrotasks(6);
+    expect(h.client.getSnapshot().muted).toBe(false);
+
+    h.client.handleVisibilityState(true);
+    expect(h.client.getSnapshot().status).toBe("connected");
+    expect(h.client.getSnapshot().muted).toBe(true);
+    expect(h.client.getSnapshot().pttActive).toBe(false);
+    expect(h.client.getSnapshot().notice).toContain("keluar tab");
+
+    // Kembali ke tab tidak membuka mikrofon otomatis demi privasi
+    h.client.handleVisibilityState(false);
+    expect(h.client.getSnapshot().status).toBe("connected");
+    expect(h.client.getSnapshot().muted).toBe(true);
+    h.client.destroy();
+  });
 });

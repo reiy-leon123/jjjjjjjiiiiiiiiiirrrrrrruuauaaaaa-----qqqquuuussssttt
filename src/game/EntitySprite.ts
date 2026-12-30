@@ -157,6 +157,15 @@ export class PlayerEntity {
     this.actionTimer = 0.72;
   }
 
+  public hasActiveEffects(): boolean {
+    return (
+      this.actionTimer > 0 ||
+      this.lungeTimer > 0 ||
+      this.flashTimer > 0 ||
+      this.jumpTimer > 0
+    );
+  }
+
   public update(deltaSec: number, defaultState: PlayerAnimState): void {
     this.timer += deltaSec;
 
@@ -371,30 +380,11 @@ export class MonsterEntity {
     this.spawnByTier(isBoss ? "mega_boss" : "normal", variantIndex);
   }
 
-  public spawnByTier(tier: MonsterTier, spriteIndex = 0): void {
-    const safeIdx = Math.max(0, Math.floor(spriteIndex));
+  public spawnWithFrames(tier: MonsterTier, frames: LoadedMonsterFrames): void {
     this.tier = tier;
     this.isBoss = tier !== "normal";
     this.isRage = false;
-
-    if (tier === "mega_boss") {
-      this.currentSet =
-        this.bossSets[safeIdx % this.bossSets.length] ??
-        this.bossSets[0] ??
-        this.monsterSets[0];
-    } else if (tier === "mini_boss") {
-      this.currentSet =
-        this.miniBossSets[safeIdx % this.miniBossSets.length] ??
-        this.miniBossSets[0] ??
-        this.bossSets[0];
-    } else if (tier === "captain") {
-      this.currentSet = this.captainSet;
-    } else {
-      this.currentSet =
-        this.monsterSets[safeIdx % this.monsterSets.length] ??
-        this.monsterSets[0] ??
-        this.bossSets[0];
-    }
+    this.currentSet = frames;
 
     this.drawAuraForTier(tier);
     this.aura.visible = tier !== "normal";
@@ -409,6 +399,41 @@ export class MonsterEntity {
     this.sprite.tint = 0xffffff;
     this.sprite.y = 0;
     this.setAnimState("idle", true);
+  }
+
+  public spawnByTier(tier: MonsterTier, spriteIndex = 0): void {
+    const safeIdx = Math.max(0, Math.floor(spriteIndex));
+    let selected: LoadedMonsterFrames;
+    if (tier === "mega_boss") {
+      selected =
+        this.bossSets[safeIdx % this.bossSets.length] ??
+        this.bossSets[0] ??
+        this.monsterSets[0];
+    } else if (tier === "mini_boss") {
+      selected =
+        this.miniBossSets[safeIdx % this.miniBossSets.length] ??
+        this.miniBossSets[0] ??
+        this.bossSets[0];
+    } else if (tier === "captain") {
+      selected = this.captainSet;
+    } else {
+      selected =
+        this.monsterSets[safeIdx % this.monsterSets.length] ??
+        this.monsterSets[0] ??
+        this.bossSets[0];
+    }
+    this.spawnWithFrames(tier, selected);
+  }
+
+  public hasActiveEffects(): boolean {
+    if (!this.visible) return false;
+    return (
+      this.actionTimer > 0 ||
+      this.defeatTimer > 0 ||
+      this.lungeTimer > 0 ||
+      this.flashTimer > 0 ||
+      Math.abs(this.targetX - this.currentX) > 2
+    );
   }
 
   public setRageMode(active: boolean): void {
@@ -427,6 +452,13 @@ export class MonsterEntity {
     this.actionTimer = 0;
     this.defeatTimer = 0;
     this.container.visible = false;
+    // Kembalikan referensi sprite ke placeholder awal agar tekstur lazy lama aman di-unload
+    const fallback = this.monsterSets[0];
+    if (fallback && this.currentSet !== fallback) {
+      this.currentSet = fallback;
+      this.sprite.textures = fallback.idle;
+      this.sprite.gotoAndStop(0);
+    }
   }
 
   public playHurt(isCritical: boolean): void {
@@ -571,6 +603,10 @@ export class FloatingTextManager {
       maxLife: 0.95,
       vy: 48,
     });
+  }
+
+  public hasActiveItems(): boolean {
+    return this.items.length > 0;
   }
 
   public update(deltaSec: number): void {

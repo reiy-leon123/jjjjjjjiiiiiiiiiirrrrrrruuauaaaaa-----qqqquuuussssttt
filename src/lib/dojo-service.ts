@@ -70,12 +70,18 @@ export interface DojoLessonFilters {
   category?: LessonCategory;
   jlpt?: LessonJlptLevel;
   status?: "all" | LessonStatus;
+  /** Muat kamus jukugo & readingGuide sekaligus; default false agar hemat RAM klien */
+  includeDetails?: boolean;
+  /** Kosongkan teks panjang mnemonic/visualHint untuk halaman picker ringan seperti /practice */
+  lightweight?: boolean;
 }
 
 export async function getDojoLessonsForCharacter(
   characterId: string,
   filters: DojoLessonFilters = {},
 ): Promise<DojoLessonListResult> {
+  const includeDetails = filters.includeDetails === true;
+  const lightweight = filters.lightweight === true;
   const [allLessonRows, progressRows] = await Promise.all([
     getCachedLessonsLight(),
     db
@@ -122,19 +128,23 @@ export async function getDojoLessonsForCharacter(
       symbol: lesson.symbol,
       reading: lesson.reading,
       meaning: lesson.meaning,
-      mnemonicTrick: lesson.mnemonicTrick,
-      visualHint: lesson.visualHint,
+      mnemonicTrick: lightweight ? "" : lesson.mnemonicTrick,
+      visualHint: lightweight ? "" : lesson.visualHint,
       // Dimuat malas (lazy-load) melalui /api/dojo/lessons/[lessonId]/stroke saat modal detail dibuka
       strokePaths: [],
-      audioUrl: availableAudio.has(candidateFilename)
-        ? candidateAudioPath
-        : null,
-      speechText: buildLessonSpeechText(lesson),
+      audioUrl: lightweight
+        ? null
+        : availableAudio.has(candidateFilename)
+          ? candidateAudioPath
+          : null,
+      speechText: lightweight ? lesson.symbol : buildLessonSpeechText(lesson),
       theme,
       themeLabel: theme ? KANJI_THEME_LABELS[theme] : null,
-      jukugo: getKanjiJukugo(lesson.id),
+      jukugo: includeDetails ? getKanjiJukugo(lesson.id) : [],
       readingGuide:
-        lesson.category === "kanji" ? getKanjiReadingGuide(lesson.id) : null,
+        includeDetails && lesson.category === "kanji"
+          ? getKanjiReadingGuide(lesson.id)
+          : null,
       orderIndex: lesson.orderIndex,
       status,
       practiceCount: progress?.practiceCount ?? 0,

@@ -35,6 +35,88 @@ interface CoopHUDProps {
   onUseItem: (item: "onigiri" | "time_scroll") => void;
 }
 
+function CoopRoundTimerHeader({
+  activeRound,
+  pingMs,
+}: {
+  activeRound: MpActiveRoundView;
+  pingMs: number | null;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      setNowMs(Date.now());
+    }, 100);
+    const onVis = () => {
+      if (!document.hidden) setNowMs(Date.now());
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+
+  const remainingMs = Math.max(0, activeRound.endsAt - nowMs);
+  const remainingSec = (remainingMs / 1000).toFixed(1);
+  const timerPct = Math.max(
+    0,
+    Math.min(100, (remainingMs / activeRound.timeLimitMs) * 100),
+  );
+  const isCriticalZone = timerPct >= 70;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 font-bold text-slate-200">
+            Ronde {activeRound.roundNumber}/{activeRound.totalRounds}
+          </span>
+          <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-300 uppercase">
+            {activeRound.category}
+          </span>
+          {isCriticalZone ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/50 bg-gold-500/15 px-2 py-0.5 font-bold text-gold-400">
+              <Sparkles className="h-3 w-3" />
+              Crit Window!
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1 font-mono text-slate-300">
+            <Clock className="h-3.5 w-3.5 text-gold-400" />
+            {remainingSec}d
+          </span>
+          {pingMs !== null ? (
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-300">
+              <Wifi className="h-3.5 w-3.5" />
+              {pingMs}ms
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Bar Timer */}
+      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-night-950">
+        <div
+          className={`h-full transition-all duration-100 ${
+            timerPct >= 70
+              ? "bg-gradient-to-r from-amber-400 to-gold-400"
+              : timerPct >= 30
+                ? "bg-emerald-500"
+                : "bg-rose-500"
+          }`}
+          style={{ width: `${timerPct}%` }}
+        />
+      </div>
+    </>
+  );
+}
+
 export function CoopHUD({
   myCharacterId,
   players,
@@ -48,7 +130,6 @@ export function CoopHUD({
   onSubmitAnswer,
   onUseItem,
 }: CoopHUDProps) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
     state: "idle",
   });
@@ -56,13 +137,6 @@ export function CoopHUD({
   useEffect(() => {
     return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
   }, []);
-
-  useEffect(() => {
-    if (!activeRound) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 100);
-    return () => window.clearInterval(id);
-  }, [activeRound]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: putar ulang audio setiap roundId baru aktif
   useEffect(() => {
@@ -102,12 +176,6 @@ export function CoopHUD({
   }, [activeRound, selectedIndex, roundReveal, onSubmitAnswer]);
 
   const me = players.find((p) => p.characterId === myCharacterId) ?? null;
-  const remainingMs = activeRound ? Math.max(0, activeRound.endsAt - nowMs) : 0;
-  const remainingSec = (remainingMs / 1000).toFixed(1);
-  const timerPct = activeRound
-    ? Math.max(0, Math.min(100, (remainingMs / activeRound.timeLimitMs) * 100))
-    : 0;
-  const isCriticalZone = timerPct >= 70;
 
   return (
     <div className="space-y-3">
@@ -240,49 +308,11 @@ export function CoopHUD({
       {/* Panel Soal & Consumable Tim */}
       {activeRound ? (
         <div className="rounded-2xl border border-slate-700/80 bg-night-900/95 p-4 shadow-xl">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 font-bold text-slate-200">
-                Ronde {activeRound.roundNumber}/{activeRound.totalRounds}
-              </span>
-              <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-300 uppercase">
-                {activeRound.category}
-              </span>
-              {isCriticalZone ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/50 bg-gold-500/15 px-2 py-0.5 font-bold text-gold-400">
-                  <Sparkles className="h-3 w-3" />
-                  Crit Window!
-                </span>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1 font-mono text-slate-300">
-                <Clock className="h-3.5 w-3.5 text-gold-400" />
-                {remainingSec}d
-              </span>
-              {pingMs !== null ? (
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-300">
-                  <Wifi className="h-3.5 w-3.5" />
-                  {pingMs}ms
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          {/* Bar Timer */}
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-night-950">
-            <div
-              className={`h-full transition-all duration-100 ${
-                timerPct >= 70
-                  ? "bg-gradient-to-r from-amber-400 to-gold-400"
-                  : timerPct >= 30
-                    ? "bg-emerald-500"
-                    : "bg-rose-500"
-              }`}
-              style={{ width: `${timerPct}%` }}
-            />
-          </div>
+          <CoopRoundTimerHeader
+            key={`${activeRound.roundId}-${activeRound.endsAt}`}
+            activeRound={activeRound}
+            pingMs={pingMs}
+          />
 
           {/* Mode Semangat banner */}
           {me && me.hp <= 0 ? (

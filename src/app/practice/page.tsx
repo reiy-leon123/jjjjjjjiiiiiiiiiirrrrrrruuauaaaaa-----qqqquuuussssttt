@@ -49,7 +49,10 @@ export default async function PracticePage({
       : null;
 
   const [dojoData, deckRows, srsRows] = await Promise.all([
-    getDojoLessonsForCharacter(character.id),
+    getDojoLessonsForCharacter(character.id, {
+      includeDetails: false,
+      lightweight: true,
+    }),
     db
       .select()
       .from(practiceDecks)

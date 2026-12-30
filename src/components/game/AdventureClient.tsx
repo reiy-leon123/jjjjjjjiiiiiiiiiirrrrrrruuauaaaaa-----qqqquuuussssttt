@@ -74,6 +74,7 @@ export function AdventureClient({
 
   const phase = useGameStore((s) => s.phase);
   const isPaused = useGameStore((s) => s.isPaused);
+  const pausedByTabHidden = useGameStore((s) => s.pausedByTabHidden);
   const studyMode = useGameStore((s) => s.studyMode);
   const currentStage = useGameStore((s) => s.currentStage);
   const currentCheckpoint = useGameStore((s) => s.currentCheckpoint);
@@ -93,6 +94,7 @@ export function AdventureClient({
   const initSession = useGameStore((s) => s.initSession);
   const setPhase = useGameStore((s) => s.setPhase);
   const setPaused = useGameStore((s) => s.setPaused);
+  const pauseFromTabHidden = useGameStore((s) => s.pauseFromTabHidden);
   const setStudyMode = useGameStore((s) => s.setStudyMode);
   const setActiveQuestion = useGameStore((s) => s.setActiveQuestion);
   const setBossRageActive = useGameStore((s) => s.setBossRageActive);
@@ -221,14 +223,32 @@ export function AdventureClient({
     };
   }, []);
 
-  // Preload ringan 46 audio Kana saat memasuki zona N5 (total ~110 KB) agar soal listening instan
+  // Auto-Pause otomatis saat pemain keluar tab atau meminimalkan aplikasi di HP
   useEffect(() => {
-    if (jlptLevel !== "N5") return;
+    const handleTabHidden = () => {
+      if (document.hidden) {
+        pauseFromTabHidden();
+      }
+    };
+    const handlePageHide = () => {
+      pauseFromTabHidden();
+    };
+    document.addEventListener("visibilitychange", handleTabHidden);
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", handleTabHidden);
+      window.removeEventListener("pagehide", handlePageHide);
+    };
+  }, [pauseFromTabHidden]);
+
+  // Preload ringan audio Kana hanya saat mode Listening aktif di zona N5 agar hemat RAM & jaringan
+  useEffect(() => {
+    if (jlptLevel !== "N5" || studyMode !== "listening") return;
     const timer = window.setTimeout(() => {
       audioEngine.preloadJapaneseAudioBatch(getBasicKanaAudioPaths());
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [jlptLevel]);
+  }, [jlptLevel, studyMode]);
 
   // Sinkronkan ambience zona & suara awal karakter per sesi stage
   useEffect(() => {
@@ -1037,17 +1057,36 @@ export function AdventureClient({
                 : "Menyiapkan soal pertempuran..."}
             </p>
           ) : phase === "EXPLORING" ? (
-            <>
-              <p className="text-sm font-semibold text-slate-200">
-                {isPaused
-                  ? "Petualangan dijeda. Tekan Lanjut untuk berlari kembali."
-                  : `${character.name} sedang menjelajahi jalur JLPT ${jlptLevel}...`}
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                Monster muncul di 25%, 65%, dan 82%. Gerbang Jalan Pintas
-                menanti di 50%.
-              </p>
-            </>
+            isPaused && pausedByTabHidden ? (
+              <div className="flex flex-col items-center gap-2.5">
+                <p className="text-sm font-bold text-amber-200">
+                  Petualangan dijeda otomatis saat kamu keluar tab
+                </p>
+                <p className="text-xs text-slate-400">
+                  Render &amp; audio dihentikan sementara agar hemat baterai dan
+                  karakter tetap aman.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPaused(false)}
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-xl bg-gradient-to-r from-crimson-600 to-crimson-500 px-5 py-2 text-xs font-bold text-white shadow-md shadow-crimson-600/25 transition hover:from-crimson-500 hover:to-rose-500"
+                >
+                  Lanjutkan Petualangan
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="text-sm font-semibold text-slate-200">
+                  {isPaused
+                    ? "Petualangan dijeda. Tekan Lanjut untuk berlari kembali."
+                    : `${character.name} sedang menjelajahi jalur JLPT ${jlptLevel}...`}
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Monster muncul di 25%, 65%, dan 82%. Gerbang Jalan Pintas
+                  menanti di 50%.
+                </p>
+              </>
+            )
           ) : phase === "ENCOUNTER" ? (
             <p className="text-sm font-bold text-rose-300">
               {currentMonster?.name ?? "Monster"} menghadang jalurmu! Bersiap

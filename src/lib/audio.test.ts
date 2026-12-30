@@ -14,7 +14,10 @@ import {
   resolveSfxVariantBaseNames,
   resolveVoiceVariantBaseNames,
   resolveWebSpeechPitch,
+  SFX_CACHE_LIMIT,
+  SPEECH_BUFFER_CACHE_LIMIT,
   VOICE_BGM_DUCK_FACTOR,
+  VOICE_CACHE_LIMIT,
 } from "./audio";
 import {
   BASIC_KANA_AUDIO_SLUGS,
@@ -407,5 +410,19 @@ describe("game-audio manifest & helpers", () => {
       ).SpeechSynthesisUtterance = origUtterance;
       (globalThis as unknown as { window: unknown }).window = origWindow;
     }
+  });
+
+  test("suspendForBackground dan resumeFromBackground menyelaraskan status tidur audio & batas cache LRU", () => {
+    expect(SFX_CACHE_LIMIT).toBeGreaterThan(0);
+    expect(SFX_CACHE_LIMIT).toBeLessThanOrEqual(20);
+    expect(VOICE_CACHE_LIMIT).toBeGreaterThan(0);
+    expect(VOICE_CACHE_LIMIT).toBeLessThanOrEqual(16);
+    expect(SPEECH_BUFFER_CACHE_LIMIT).toBeLessThanOrEqual(32);
+
+    expect(audioEngine.isBackgroundSuspended()).toBe(false);
+    audioEngine.suspendForBackground();
+    expect(audioEngine.isBackgroundSuspended()).toBe(true);
+    audioEngine.resumeFromBackground();
+    expect(audioEngine.isBackgroundSuspended()).toBe(false);
   });
 });

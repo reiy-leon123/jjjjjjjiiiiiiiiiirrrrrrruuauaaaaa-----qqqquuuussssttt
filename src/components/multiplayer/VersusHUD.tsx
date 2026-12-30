@@ -130,6 +130,139 @@ const CLASH_BADGE: Record<
   },
 };
 
+function VersusRoundTimerHeader({
+  activeRound,
+  pingMs,
+  nextHitHasOverdrive,
+}: {
+  activeRound: MpVersusActiveRoundView;
+  pingMs: number | null;
+  nextHitHasOverdrive: boolean;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      setNowMs(Date.now());
+    }, 100);
+    const onVis = () => {
+      if (!document.hidden) setNowMs(Date.now());
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+
+  const remainingMs = Math.max(0, activeRound.endsAt - nowMs);
+  const remainingSec = (remainingMs / 1000).toFixed(1);
+  const timerPct = Math.max(
+    0,
+    Math.min(100, (remainingMs / activeRound.timeLimitMs) * 100),
+  );
+  const liveSpeedTier = getLiveSpeedTier(timerPct);
+  const liveTierUi = VERSUS_SPEED_TIER_UI[liveSpeedTier];
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {activeRound.isSuddenDeath ? (
+            <span className="animate-pulse rounded-full border border-rose-400/70 bg-rose-600/25 px-2.5 py-0.5 font-black text-rose-200 uppercase">
+              SUDDEN DEATH!
+            </span>
+          ) : (
+            <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 font-bold text-slate-200">
+              Ronde {activeRound.roundNumber}/{activeRound.totalRounds}
+            </span>
+          )}
+          <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-300 uppercase">
+            {activeRound.category}
+          </span>
+          {!activeRound.isSuddenDeath ? (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-bold ${liveTierUi.badgeClass}`}
+            >
+              {liveSpeedTier === "kilat" ? (
+                <Sparkles className="h-3 w-3" />
+              ) : (
+                <Zap className="h-3 w-3" />
+              )}
+              {liveTierUi.label} · {liveTierUi.dmg} DMG
+              {nextHitHasOverdrive ? " +5 OD" : ""}
+            </span>
+          ) : null}
+          {!activeRound.isSuddenDeath && activeRound.roundNumber >= 8 ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-semibold text-rose-300">
+              <Shield className="h-3 w-3" />
+              Sudden Pressure
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1 font-mono text-slate-300">
+            <Clock className="h-3.5 w-3.5 text-gold-400" />
+            {remainingSec}d
+          </span>
+          {pingMs !== null ? (
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-300">
+              <Wifi className="h-3.5 w-3.5" />
+              {pingMs}ms
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-night-950">
+        <div
+          className={`h-full transition-all duration-100 ${liveTierUi.barClass}`}
+          style={{ width: `${timerPct}%` }}
+        />
+        {!activeRound.isSuddenDeath ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-night-950/85"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-night-950/85"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-night-950/85"
+            />
+          </>
+        ) : null}
+      </div>
+      {!activeRound.isSuddenDeath ? (
+        <div className="mt-1 grid grid-cols-4 text-center text-[10px]">
+          {VERSUS_SPEED_TIER_LEGEND.map((tierKey) => {
+            const ui = VERSUS_SPEED_TIER_UI[tierKey];
+            const isActive = liveSpeedTier === tierKey;
+            return (
+              <span
+                key={tierKey}
+                className={
+                  isActive
+                    ? `font-bold ${ui.textClass}`
+                    : "font-medium text-slate-500"
+                }
+              >
+                {ui.label} {ui.dmg}
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function VersusHUD({
   myCharacterId,
   mode,
@@ -144,7 +277,6 @@ export function VersusHUD({
   speakingCharacterIds = [],
   onSubmitAnswer,
 }: VersusHUDProps) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
     state: "idle",
   });
@@ -152,13 +284,6 @@ export function VersusHUD({
   useEffect(() => {
     return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
   }, []);
-
-  useEffect(() => {
-    if (!activeRound) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 100);
-    return () => window.clearInterval(id);
-  }, [activeRound]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: putar ulang audio setiap roundId baru aktif
   useEffect(() => {
@@ -199,14 +324,6 @@ export function VersusHUD({
 
   const me = players.find((p) => p.characterId === myCharacterId) ?? players[0];
   const opp = players.find((p) => p.characterId !== me?.characterId) ?? null;
-
-  const remainingMs = activeRound ? Math.max(0, activeRound.endsAt - nowMs) : 0;
-  const remainingSec = (remainingMs / 1000).toFixed(1);
-  const timerPct = activeRound
-    ? Math.max(0, Math.min(100, (remainingMs / activeRound.timeLimitMs) * 100))
-    : 0;
-  const liveSpeedTier = getLiveSpeedTier(timerPct);
-  const liveTierUi = VERSUS_SPEED_TIER_UI[liveSpeedTier];
   const nextHitHasOverdrive = (me?.correctStreak ?? 0) >= 2;
 
   const renderFighterCard = (
@@ -391,97 +508,12 @@ export function VersusHUD({
               : "border-slate-700/80"
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              {activeRound.isSuddenDeath ? (
-                <span className="animate-pulse rounded-full border border-rose-400/70 bg-rose-600/25 px-2.5 py-0.5 font-black text-rose-200 uppercase">
-                  SUDDEN DEATH!
-                </span>
-              ) : (
-                <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 font-bold text-slate-200">
-                  Ronde {activeRound.roundNumber}/{activeRound.totalRounds}
-                </span>
-              )}
-              <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-300 uppercase">
-                {activeRound.category}
-              </span>
-              {!activeRound.isSuddenDeath ? (
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-bold ${liveTierUi.badgeClass}`}
-                >
-                  {liveSpeedTier === "kilat" ? (
-                    <Sparkles className="h-3 w-3" />
-                  ) : (
-                    <Zap className="h-3 w-3" />
-                  )}
-                  {liveTierUi.label} · {liveTierUi.dmg} DMG
-                  {nextHitHasOverdrive ? " +5 OD" : ""}
-                </span>
-              ) : null}
-              {!activeRound.isSuddenDeath && activeRound.roundNumber >= 8 ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-semibold text-rose-300">
-                  <Shield className="h-3 w-3" />
-                  Sudden Pressure
-                </span>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1 font-mono text-slate-300">
-                <Clock className="h-3.5 w-3.5 text-gold-400" />
-                {remainingSec}d
-              </span>
-              {pingMs !== null ? (
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-300">
-                  <Wifi className="h-3.5 w-3.5" />
-                  {pingMs}ms
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="relative mt-2 h-2 w-full overflow-hidden rounded-full bg-night-950">
-            <div
-              className={`h-full transition-all duration-100 ${liveTierUi.barClass}`}
-              style={{ width: `${timerPct}%` }}
-            />
-            {!activeRound.isSuddenDeath ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-night-950/85"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-night-950/85"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-night-950/85"
-                />
-              </>
-            ) : null}
-          </div>
-          {!activeRound.isSuddenDeath ? (
-            <div className="mt-1 grid grid-cols-4 text-center text-[10px]">
-              {VERSUS_SPEED_TIER_LEGEND.map((tierKey) => {
-                const ui = VERSUS_SPEED_TIER_UI[tierKey];
-                const isActive = liveSpeedTier === tierKey;
-                return (
-                  <span
-                    key={tierKey}
-                    className={
-                      isActive
-                        ? `font-bold ${ui.textClass}`
-                        : "font-medium text-slate-500"
-                    }
-                  >
-                    {ui.label} {ui.dmg}
-                  </span>
-                );
-              })}
-            </div>
-          ) : null}
+          <VersusRoundTimerHeader
+            key={`${activeRound.roundId}-${activeRound.endsAt}`}
+            activeRound={activeRound}
+            pingMs={pingMs}
+            nextHitHasOverdrive={nextHitHasOverdrive}
+          />
 
           <div className="mt-3 text-center">
             <p className="text-sm font-semibold text-slate-200">

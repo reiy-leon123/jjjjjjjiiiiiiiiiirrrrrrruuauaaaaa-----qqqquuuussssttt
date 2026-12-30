@@ -124,7 +124,6 @@ export function WritingCanvas({
   const activeStrokeRef = useRef<BrushStroke | null>(null);
 
   const [strokes, setStrokes] = useState<BrushStroke[]>([]);
-  const [activeStroke, setActiveStroke] = useState<BrushStroke | null>(null);
   const [showGuide, setShowGuide] = useState(true);
   const [isPlayingOrder, setIsPlayingOrder] = useState(false);
   const [hintMessage, setHintMessage] = useState<string | null>(null);
@@ -153,7 +152,6 @@ export function WritingCanvas({
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset kanvas saat berpindah huruf
   useEffect(() => {
     setStrokes([]);
-    setActiveStroke(null);
     activeStrokeRef.current = null;
     setHintMessage(null);
     stopAnimation();
@@ -196,7 +194,7 @@ export function WritingCanvas({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
     const width = CANVAS_CSS_SIZE;
     const height = CANVAS_CSS_SIZE;
 
@@ -238,20 +236,14 @@ export function WritingCanvas({
 
     // Coretan tangan user bergaya kuas halus
     ctx.save();
-    const allUserStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
-    for (const stroke of allUserStrokes) {
+    for (const stroke of strokes) {
       drawBrushStroke(ctx, stroke);
     }
+    if (activeStrokeRef.current && activeStrokeRef.current.length > 0) {
+      drawBrushStroke(ctx, activeStrokeRef.current);
+    }
     ctx.restore();
-  }, [
-    activeStroke,
-    animationState,
-    isKanjiVgMode,
-    showGuide,
-    strokePaths,
-    strokes,
-    symbol,
-  ]);
+  }, [animationState, isKanjiVgMode, showGuide, strokePaths, strokes, symbol]);
 
   useEffect(() => {
     drawFrame();
@@ -285,6 +277,58 @@ export function WritingCanvas({
     return { x: clampedX, y: clampedY, t: now, w: smoothW };
   }
 
+  const drawIncrementalSegment = useCallback(
+    (stroke: BrushStroke, startIndex: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = "#f8fafc";
+      ctx.strokeStyle = "#f8fafc";
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      if (stroke.length === 1) {
+        const pt = stroke[0];
+        if (pt) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.w / 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        return;
+      }
+
+      const from = Math.max(1, startIndex);
+      for (let i = from; i < stroke.length; i += 1) {
+        const prev = stroke[i - 1] as BrushPoint;
+        const curr = stroke[i] as BrushPoint;
+        ctx.beginPath();
+        ctx.lineWidth = (prev.w + curr.w) / 2;
+        if (i >= 2) {
+          const p0 = stroke[i - 2] as BrushPoint;
+          ctx.moveTo((p0.x + prev.x) / 2, (p0.y + prev.y) / 2);
+          ctx.quadraticCurveTo(
+            prev.x,
+            prev.y,
+            (prev.x + curr.x) / 2,
+            (prev.y + curr.y) / 2,
+          );
+        } else {
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(curr.x, curr.y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+    [],
+  );
+
   function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
     if (isPlayingOrder) stopAnimation();
     setHintMessage(null);
@@ -298,8 +342,9 @@ export function WritingCanvas({
       null,
       performance.now(),
     );
-    activeStrokeRef.current = [pt];
-    setActiveStroke([pt]);
+    const nextStroke: BrushStroke = [pt];
+    activeStrokeRef.current = nextStroke;
+    drawIncrementalSegment(nextStroke, 0);
   }
 
   function handlePointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -316,7 +361,7 @@ export function WritingCanvas({
         ? nativeEvent.getCoalescedEvents()
         : [nativeEvent];
 
-    const appended: BrushPoint[] = [];
+    const prevLen = current.length;
     const baseTime = performance.now();
     for (let i = 0; i < samples.length; i += 1) {
       const s = samples[i];
@@ -325,14 +370,13 @@ export function WritingCanvas({
         samples.length > 1 ? baseTime - (samples.length - 1 - i) * 4 : baseTime;
       const pt = toCanvasPoint(s.clientX, s.clientY, rect, prev, sampleTime);
       if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 0.8) {
-        appended.push(pt);
+        current.push(pt);
         prev = pt;
       }
     }
-    if (appended.length === 0) return;
-    const next = [...current, ...appended];
-    activeStrokeRef.current = next;
-    setActiveStroke(next);
+    if (current.length === prevLen) return;
+    activeStrokeRef.current = current;
+    drawIncrementalSegment(current, prevLen);
   }
 
   function finalizeStroke() {
@@ -340,9 +384,8 @@ export function WritingCanvas({
     drawingRef.current = false;
     const current = activeStrokeRef.current;
     activeStrokeRef.current = null;
-    setActiveStroke(null);
     if (current && current.length > 0) {
-      setStrokes((prev) => [...prev, current]);
+      setStrokes((prev) => [...prev, [...current]]);
     }
   }
 

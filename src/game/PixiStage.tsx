@@ -9,6 +9,10 @@ import {
   getStageEnderForStage,
   isBossCheckpointSegment,
 } from "@/lib/combat";
+import {
+  resolveAdventureTickerPolicy,
+  resolvePixiPerfProfile,
+} from "@/lib/pixi-perf";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
 import { useGameStore } from "@/stores/useGameStore";
 import { loadGameAssets } from "./AssetLoader";
@@ -18,6 +22,37 @@ import {
   PlayerEntity,
 } from "./EntitySprite";
 import { ParallaxController } from "./ParallaxController";
+
+function StageStatusBadge() {
+  const phase = useGameStore((s) => s.phase);
+  const isPaused = useGameStore((s) => s.isPaused);
+  const pausedByTabHidden = useGameStore((s) => s.pausedByTabHidden);
+  const distanceProgress = useGameStore((s) => s.distanceProgress);
+
+  return (
+    <span className="rounded-full border border-slate-700/80 bg-night-950/92 px-3 py-1 text-[11px] font-bold tracking-wide text-slate-200 uppercase">
+      {isPaused
+        ? pausedByTabHidden
+          ? "Dijeda (Keluar Tab)"
+          : "Dijeda"
+        : phase === "EXPLORING"
+          ? `Menjelajah · ${distanceProgress}%`
+          : phase === "ENCOUNTER"
+            ? "Monster Muncul!"
+            : phase === "COMBAT_TURN"
+              ? "Pertarungan Kuis"
+              : phase === "VICTORY_ENCOUNTER"
+                ? "Menang!"
+                : phase === "SHORTCUT_GATE"
+                  ? "Gerbang Jalan Pintas"
+                  : phase === "CHECKPOINT_REACHED"
+                    ? "Checkpoint Tercapai"
+                    : phase === "STAGE_CLEAR"
+                      ? "Stage Selesai!"
+                      : "Tumbang"}
+    </span>
+  );
+}
 
 interface PixiStageProps {
   jlptLevel: JlptLevel;
@@ -40,11 +75,8 @@ export function PixiStage({
   useEffect(() => {
     playerEntityRef.current?.setSlashAuraColor(slashAuraColor);
   }, [slashAuraColor]);
-  const phase = useGameStore((s) => s.phase);
-  const isPaused = useGameStore((s) => s.isPaused);
   const currentMonster = useGameStore((s) => s.currentMonster);
   const bossRageActive = useGameStore((s) => s.bossRageActive);
-  const distanceProgress = useGameStore((s) => s.distanceProgress);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -55,23 +87,35 @@ export function PixiStage({
     let unsubscribe = () => {};
     let resizeObserver: ResizeObserver | null = null;
     let disposeGenerated = () => {};
+    let removeVisibilityListener = () => {};
     const app = new Application();
     const palette = JLPT_STAGE_PALETTES[jlptLevel];
+    const perfProfile = resolvePixiPerfProfile();
 
     async function boot() {
       if (!container) return;
       const initOptions = {
         resizeTo: container,
         backgroundColor: palette.skyTop,
-        antialias: true,
+        antialias: perfProfile.antialias,
         autoDensity: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        resolution: perfProfile.resolution,
+        preference: perfProfile.preference,
+        powerPreference: perfProfile.powerPreference,
       };
 
       try {
-        await app.init({ ...initOptions, preference: "webgpu" });
+        await app.init(initOptions);
       } catch {
-        await app.init({ ...initOptions, preference: "webgl" });
+        // Fallback tanpa powerPreference jika driver WebGL perangkat menolak opsi tersebut
+        await app.init({
+          resizeTo: container,
+          backgroundColor: palette.skyTop,
+          antialias: false,
+          autoDensity: true,
+          resolution: Math.min(perfProfile.resolution, 1),
+          preference: "webgl",
+        });
       }
 
       if (cancelled) {
@@ -80,9 +124,12 @@ export function PixiStage({
       }
 
       initialized = true;
+      app.ticker.maxFPS = perfProfile.activeMaxFPS;
       container.replaceChildren(app.canvas);
 
-      const assets = await loadGameAssets(app, gender, jlptLevel, manifest);
+      const assets = await loadGameAssets(app, gender, jlptLevel, manifest, {
+        lazyMonsters: true,
+      });
       if (cancelled) {
         assets.disposeGenerated();
         app.destroy(true, { children: true, texture: false });
@@ -159,6 +206,41 @@ export function PixiStage({
       let lastCueSeq = useGameStore.getState().cueSeq;
       let shakeTimer = 0;
       let hitstopTimer = 0;
+      let monsterLoadSeq = 0;
+
+      const hasPendingEffects = () =>
+        shakeTimer > 0 ||
+        hitstopTimer > 0 ||
+        player.hasActiveEffects() ||
+        monster.hasActiveEffects() ||
+        floatingText.hasActiveItems();
+
+      const syncTickerState = (renderSnapshotIfStopping = false) => {
+        if (cancelled) return;
+        const st = useGameStore.getState();
+        const decision = resolveAdventureTickerPolicy({
+          hidden: typeof document !== "undefined" && document.hidden,
+          isPaused: st.isPaused,
+          phase: st.phase,
+          hasActiveEffects: hasPendingEffects(),
+          profile: perfProfile,
+        });
+
+        if (app.ticker.maxFPS !== decision.maxFPS) {
+          app.ticker.maxFPS = decision.maxFPS;
+        }
+
+        if (decision.running) {
+          if (!app.ticker.started) {
+            app.ticker.start();
+          }
+        } else if (app.ticker.started) {
+          if (renderSnapshotIfStopping) {
+            app.renderer.render(app.stage);
+          }
+          app.ticker.stop();
+        }
+      };
 
       const handleStoreChange = (
         state: ReturnType<typeof useGameStore.getState>,
@@ -174,23 +256,29 @@ export function PixiStage({
         if (state.phase !== lastPhase) {
           lastPhase = state.phase;
           if (state.phase === "EXPLORING") {
+            monsterLoadSeq += 1;
             toriiSprite.visible = false;
             shrineSprite.visible = false;
             monster.hideImmediate();
+            assets.releaseActiveMonster();
             parallax.setBossAtmosphere(false);
           } else if (state.phase === "ENCOUNTER") {
             toriiSprite.visible = false;
             shrineSprite.visible = false;
             const current = state.currentMonster;
             const tier = current?.tier ?? "normal";
+            const spriteIdx =
+              current?.spriteIndex ??
+              state.currentCheckpoint + state.encounterIndex;
             const isAtmosphereBoss =
               tier === "mega_boss" || tier === "mini_boss";
             parallax.setBossAtmosphere(isAtmosphereBoss);
-            monster.spawnByTier(
-              tier,
-              current?.spriteIndex ??
-                state.currentCheckpoint + state.encounterIndex,
-            );
+            const seq = ++monsterLoadSeq;
+            void assets.loadMonsterForTier(tier, spriteIdx).then((frames) => {
+              if (cancelled || seq !== monsterLoadSeq) return;
+              monster.spawnWithFrames(tier, frames);
+              syncTickerState();
+            });
             if (current?.isAmbush) {
               shakeTimer = 0.28;
               floatingText.spawn(
@@ -229,13 +317,17 @@ export function PixiStage({
               );
             }
           } else if (state.phase === "SHORTCUT_GATE") {
+            monsterLoadSeq += 1;
             shrineSprite.visible = false;
             monster.hideImmediate();
+            assets.releaseActiveMonster();
             parallax.setBossAtmosphere(false);
             toriiSprite.visible = true;
           } else if (state.phase === "CHECKPOINT_REACHED") {
+            monsterLoadSeq += 1;
             toriiSprite.visible = false;
             monster.hideImmediate();
+            assets.releaseActiveMonster();
             parallax.setBossAtmosphere(false);
             shrineSprite.visible = true;
             floatingText.spawn(
@@ -246,8 +338,10 @@ export function PixiStage({
               20,
             );
           } else if (state.phase === "STAGE_CLEAR") {
+            monsterLoadSeq += 1;
             toriiSprite.visible = false;
             monster.hideImmediate();
+            assets.releaseActiveMonster();
             parallax.setBossAtmosphere(false);
             shrineSprite.visible = true;
             floatingText.spawn(
@@ -381,9 +475,22 @@ export function PixiStage({
             );
           }
         }
+
+        syncTickerState(true);
       };
 
       unsubscribe = useGameStore.subscribe(handleStoreChange);
+
+      const handleVisibilityChange = () => {
+        syncTickerState(true);
+      };
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      removeVisibilityListener = () => {
+        document.removeEventListener(
+          "visibilitychange",
+          handleVisibilityChange,
+        );
+      };
 
       app.ticker.add((ticker) => {
         const deltaSec = Math.min(0.05, ticker.deltaMS / 1000);
@@ -409,7 +516,10 @@ export function PixiStage({
           app.stage.y = 0;
         }
 
-        if (!isRunning) return;
+        if (!isRunning) {
+          syncTickerState();
+          return;
+        }
 
         internalDistance = Math.min(100, internalDistance + deltaSec * 12);
         const floored = Math.floor(internalDistance);
@@ -477,6 +587,8 @@ export function PixiStage({
           state.setPhase("CHECKPOINT_REACHED");
         }
       });
+
+      syncTickerState(true);
     }
 
     void boot();
@@ -484,11 +596,12 @@ export function PixiStage({
     return () => {
       cancelled = true;
       playerEntityRef.current = null;
+      removeVisibilityListener();
       unsubscribe();
       resizeObserver?.disconnect();
       if (initialized) {
-        disposeGenerated();
         app.destroy(true, { children: true, texture: false });
+        disposeGenerated();
       }
     };
   }, [jlptLevel, gender, manifest]);
@@ -508,31 +621,13 @@ export function PixiStage({
 
       {/* Lencana status di pojok kiri atas arena */}
       <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-2">
-        <span className="rounded-full border border-slate-700/80 bg-night-950/85 px-3 py-1 text-[11px] font-bold tracking-wide text-slate-200 uppercase backdrop-blur-sm">
-          {isPaused
-            ? "Dijeda"
-            : phase === "EXPLORING"
-              ? `Menjelajah · ${distanceProgress}%`
-              : phase === "ENCOUNTER"
-                ? "Monster Muncul!"
-                : phase === "COMBAT_TURN"
-                  ? "Pertarungan Kuis"
-                  : phase === "VICTORY_ENCOUNTER"
-                    ? "Menang!"
-                    : phase === "SHORTCUT_GATE"
-                      ? "Gerbang Jalan Pintas"
-                      : phase === "CHECKPOINT_REACHED"
-                        ? "Checkpoint Tercapai"
-                        : phase === "STAGE_CLEAR"
-                          ? "Stage Selesai!"
-                          : "Tumbang"}
-        </span>
+        <StageStatusBadge />
       </div>
 
       {/* Bar HP monster aktif di pojok kanan atas arena */}
       {currentMonster ? (
         <div
-          className={`pointer-events-none absolute top-3 right-3 w-48 rounded-xl border bg-night-950/85 p-2.5 backdrop-blur-sm sm:w-60 ${
+          className={`pointer-events-none absolute top-3 right-3 w-48 rounded-xl border bg-night-950/92 p-2.5 sm:w-60 ${
             bossRageActive
               ? "border-rose-400 shadow-lg shadow-rose-600/50 ring-1 ring-rose-500/60"
               : currentMonster.tier === "mega_boss"

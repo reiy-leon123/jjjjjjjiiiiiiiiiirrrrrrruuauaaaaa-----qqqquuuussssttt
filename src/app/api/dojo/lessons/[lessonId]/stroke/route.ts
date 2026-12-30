@@ -1,3 +1,5 @@
+import { getKanjiJukugo } from "@/db/lessons/kanji-jukugo";
+import { getKanjiReadingGuide } from "@/db/lessons/kanji-readings";
 import { apiError, noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { parseStrokeDataJson } from "@/lib/srs";
@@ -24,5 +26,9 @@ export async function GET(request: Request, context: StrokeRouteContext) {
   }
 
   const strokePaths = parseStrokeDataJson(result.strokeDataJson);
-  return noStoreJson({ lessonId, strokePaths });
+  const jukugo = getKanjiJukugo(lessonId);
+  const readingGuide = lessonId.startsWith("lesson-kanji-")
+    ? getKanjiReadingGuide(lessonId)
+    : null;
+  return noStoreJson({ lessonId, strokePaths, jukugo, readingGuide });
 }

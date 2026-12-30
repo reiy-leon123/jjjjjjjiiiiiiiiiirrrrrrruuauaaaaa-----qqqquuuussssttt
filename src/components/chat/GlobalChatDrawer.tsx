@@ -449,6 +449,7 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
 
     void connectGlobalChat();
     const pingId = window.setInterval(() => {
+      if (document.hidden) return;
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "PING", ts: Date.now() }));
@@ -461,13 +462,21 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
     };
   }, [open, isRoomTabActive, routeMode, wsUrl, connectGlobalChat, closeSocket]);
 
+  const hasActiveChatCountdown =
+    slowModeUntil > nowMs ||
+    (sanction.mutedUntil !== null && sanction.mutedUntil > nowMs) ||
+    (activeVoteKick !== null && activeVoteKick.expiresAt > nowMs) ||
+    (lastGlobalShareAt !== null &&
+      lastGlobalShareAt + SHARE_COOLDOWN_MS > nowMs);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || !hasActiveChatCountdown) return;
     const id = window.setInterval(() => {
+      if (document.hidden) return;
       setNowMs(Date.now());
     }, 1_000);
     return () => window.clearInterval(id);
-  }, [open]);
+  }, [open, hasActiveChatCountdown]);
 
   const lastVisibleMessageId = isRoomTabActive
     ? (visibleRoomMessages[visibleRoomMessages.length - 1]?.id ?? "")
@@ -707,7 +716,7 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
                 setOpen(true);
                 setRoomToast(null);
               }}
-              className="max-w-[260px] rounded-2xl border border-gold-400/50 bg-night-900/95 px-3 py-2 text-left text-xs text-slate-100 shadow-xl shadow-black/70 backdrop-blur transition hover:border-gold-400"
+              className="max-w-[260px] rounded-2xl border border-gold-400/50 bg-night-900/95 px-3 py-2 text-left text-xs text-slate-100 shadow-xl shadow-black/70 transition hover:border-gold-400"
             >
               <p className="text-[10px] font-bold text-gold-400">
                 {roomTabLabel} · {roomToast.senderName}
@@ -735,7 +744,7 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="relative inline-flex items-center gap-2 rounded-full border border-slate-700/90 bg-night-900/95 px-4 py-2.5 text-xs font-bold text-slate-100 shadow-xl shadow-black/60 backdrop-blur transition hover:border-gold-400/70 hover:text-gold-300"
+              className="relative inline-flex items-center gap-2 rounded-full border border-slate-700/90 bg-night-900/95 px-4 py-2.5 text-xs font-bold text-slate-100 shadow-xl shadow-black/60 transition hover:border-gold-400/70 hover:text-gold-300"
             >
               <MessageCircle className="h-4 w-4 text-gold-400" />
               <span>{routeMode === "arena" ? "Chat" : "Global"}</span>

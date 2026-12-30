@@ -91,6 +91,158 @@ interface QuizModalProps {
   onContinue: () => void;
 }
 
+interface QuizTimerHeaderProps {
+  question: ActiveQuestion;
+  isBossRage: boolean;
+  totalMs: number;
+  startedAtRef: React.RefObject<number>;
+  active: boolean;
+  onTimeout: () => void;
+}
+
+function QuizTimerHeader({
+  question,
+  isBossRage,
+  totalMs,
+  startedAtRef,
+  active,
+  onTimeout,
+}: QuizTimerHeaderProps) {
+  const warningPlayedRef = useRef(false);
+  const firedTimeoutRef = useRef(false);
+  const onTimeoutRef = useRef(onTimeout);
+  onTimeoutRef.current = onTimeout;
+
+  const [remainingMs, setRemainingMs] = useState(totalMs);
+
+  useEffect(() => {
+    warningPlayedRef.current = false;
+    firedTimeoutRef.current = false;
+    setRemainingMs(
+      Math.max(0, totalMs - Math.max(0, Date.now() - startedAtRef.current)),
+    );
+  }, [totalMs, startedAtRef]);
+
+  useEffect(() => {
+    if (!active) return;
+
+    const syncTick = () => {
+      const elapsed = Math.max(0, Date.now() - startedAtRef.current);
+      const nextRemaining = Math.max(0, totalMs - elapsed);
+      setRemainingMs(nextRemaining);
+
+      if (nextRemaining > 5200 && warningPlayedRef.current) {
+        warningPlayedRef.current = false;
+      }
+
+      if (
+        nextRemaining > 0 &&
+        nextRemaining <= 5000 &&
+        !warningPlayedRef.current &&
+        !document.hidden
+      ) {
+        warningPlayedRef.current = true;
+        audioEngine.playSfx("time_warning");
+      }
+
+      if (nextRemaining <= 0 && !firedTimeoutRef.current) {
+        firedTimeoutRef.current = true;
+        audioEngine.stopSfx("time_warning");
+        onTimeoutRef.current();
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      // Hemat CPU saat tab tersembunyi; jam server tetap otoritatif saat kembali ke tab (anti-cheat)
+      if (document.hidden) return;
+      syncTick();
+    }, 100);
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        syncTick();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [active, totalMs, startedAtRef]);
+
+  const timeRatio = Math.max(0, Math.min(1, remainingMs / totalMs));
+  const isCritZone = timeRatio >= 0.7;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-3 py-0.5 text-[11px] font-bold uppercase ${
+              isBossRage
+                ? "border-rose-400/80 bg-rose-600/35 text-amber-200"
+                : question.difficulty === "boss"
+                  ? "border-gold-400/70 bg-crimson-600/30 text-gold-300"
+                  : question.difficulty === "shortcut"
+                    ? "border-gold-400/50 bg-gold-500/15 text-gold-400"
+                    : "border-crimson-500/40 bg-crimson-500/15 text-rose-300"
+            }`}
+          >
+            {isBossRage ? (
+              <>
+                <Flame className="h-3 w-3" />
+                <span>Boss Rage</span>
+              </>
+            ) : question.difficulty === "boss" ? (
+              <>
+                <Crown className="h-3 w-3" />
+                <span>Pertarungan Boss</span>
+              </>
+            ) : question.difficulty === "shortcut" ? (
+              "Jalan Pintas"
+            ) : (
+              "Pertarungan"
+            )}
+          </span>
+          <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 uppercase">
+            {question.jlptLevel} · {question.category}
+          </span>
+          {active && isCritZone ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-gold-400">
+              <Zap className="h-3 w-3" />
+              {isBossRage ? "Zona Critical 2.5×" : "Zona Critical 1.5×"}
+            </span>
+          ) : null}
+        </div>
+
+        <span
+          className={`inline-flex items-center gap-1 font-mono text-sm font-bold ${
+            timeRatio > 0.35 ? "text-slate-100" : "text-rose-400"
+          }`}
+        >
+          <Clock className="h-4 w-4" />
+          {(remainingMs / 1000).toFixed(1)}d
+        </span>
+      </div>
+
+      {/* Bar Timer */}
+      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-night-950">
+        <div
+          className={`h-full rounded-full transition-all duration-100 ${
+            isCritZone
+              ? "bg-gradient-to-r from-amber-500 to-gold-400"
+              : timeRatio > 0.3
+                ? "bg-gradient-to-r from-sky-500 to-emerald-400"
+                : "bg-gradient-to-r from-crimson-600 to-rose-400"
+          }`}
+          style={{ width: `${timeRatio * 100}%` }}
+        />
+      </div>
+    </>
+  );
+}
+
 export function QuizModal({
   question,
   submitting,
@@ -112,16 +264,12 @@ export function QuizModal({
   const isSubmittingRef = useRef(false);
   const startedAtRef = useRef(Date.now());
   const timedOutRef = useRef(false);
-  const warningPlayedRef = useRef(false);
   const onSubmitRef = useRef(onSubmitAnswer);
   const onContinueRef = useRef(onContinue);
 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [selectedTokenIndices, setSelectedTokenIndices] = useState<number[]>(
     [],
-  );
-  const [remainingMs, setRemainingMs] = useState(
-    (question.timeLimitSec + bonusTimeSec) * 1000,
   );
   const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
     state: "idle",
@@ -137,22 +285,19 @@ export function QuizModal({
   const isSentenceBuilder = question.questionFormat === "sentence_builder";
   const isBossRage = question.isBossRage || question.difficulty === "boss_rage";
   const totalMs = (question.timeLimitSec + bonusTimeSec) * 1000;
-  const timeRatio = Math.max(0, Math.min(1, remainingMs / totalMs));
-  const isCritZone = timeRatio >= 0.7;
   const isReadingSpoiler =
     isReadingQuestionPrompt(question.prompt) ||
     question.direction === "listening";
   const isLongSubPrompt = (question.subPrompt?.length ?? 0) > 14;
 
   useEffect(() => {
+    if (!question.id) return;
     startedAtRef.current = Date.now();
     timedOutRef.current = false;
-    warningPlayedRef.current = false;
     isSubmittingRef.current = false;
     setSelectedIndex(null);
     setSelectedTokenIndices([]);
-    setRemainingMs(question.timeLimitSec * 1000);
-  }, [question.timeLimitSec]);
+  }, [question.id]);
 
   // Auto-play audio saat mode listening aktif
   useEffect(() => {
@@ -160,12 +305,6 @@ export function QuizModal({
       audioEngine.speakJapanese("", question.audioUrl, { rate: 1 });
     }
   }, [question.direction, question.audioUrl]);
-
-  useEffect(() => {
-    if (remainingMs > 5200 && warningPlayedRef.current) {
-      warningPlayedRef.current = false;
-    }
-  }, [remainingMs]);
 
   useEffect(() => {
     if (feedback) {
@@ -176,47 +315,22 @@ export function QuizModal({
     };
   }, [feedback]);
 
-  useEffect(() => {
-    if (feedback || submitting) return;
-
-    const interval = window.setInterval(() => {
-      const elapsed = Date.now() - startedAtRef.current;
-      const nextRemaining = Math.max(0, totalMs - elapsed);
-      setRemainingMs(nextRemaining);
-
-      if (
-        nextRemaining > 0 &&
-        nextRemaining <= 5000 &&
-        !warningPlayedRef.current
-      ) {
-        warningPlayedRef.current = true;
-        audioEngine.playSfx("time_warning");
-      }
-
-      if (
-        nextRemaining <= 0 &&
-        !timedOutRef.current &&
-        !isSubmittingRef.current
-      ) {
-        timedOutRef.current = true;
-        isSubmittingRef.current = true;
-        window.clearInterval(interval);
-        audioEngine.stopSfx("time_warning");
-        void onSubmitRef
-          .current({
-            selectedIndex: null,
-            selectedTokens: isSentenceBuilder ? [] : undefined,
-            isTimeout: true,
-            elapsedMs: totalMs,
-          })
-          .finally(() => {
-            isSubmittingRef.current = false;
-          });
-      }
-    }, 60);
-
-    return () => window.clearInterval(interval);
-  }, [feedback, submitting, totalMs, isSentenceBuilder]);
+  const handleTimerTimeout = useCallback(() => {
+    if (timedOutRef.current || isSubmittingRef.current) return;
+    timedOutRef.current = true;
+    isSubmittingRef.current = true;
+    audioEngine.stopSfx("time_warning");
+    void onSubmitRef
+      .current({
+        selectedIndex: null,
+        selectedTokens: isSentenceBuilder ? [] : undefined,
+        isTimeout: true,
+        elapsedMs: totalMs,
+      })
+      .finally(() => {
+        isSubmittingRef.current = false;
+      });
+  }, [isSentenceBuilder, totalMs]);
 
   const handleChoose = useCallback(
     async (idx: number) => {
@@ -384,70 +498,16 @@ export function QuizModal({
         </div>
       ) : null}
 
-      {/* Header soal & countdown timer */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full border px-3 py-0.5 text-[11px] font-bold uppercase ${
-              isBossRage
-                ? "border-rose-400/80 bg-rose-600/35 text-amber-200"
-                : question.difficulty === "boss"
-                  ? "border-gold-400/70 bg-crimson-600/30 text-gold-300"
-                  : question.difficulty === "shortcut"
-                    ? "border-gold-400/50 bg-gold-500/15 text-gold-400"
-                    : "border-crimson-500/40 bg-crimson-500/15 text-rose-300"
-            }`}
-          >
-            {isBossRage ? (
-              <>
-                <Flame className="h-3 w-3" />
-                <span>Boss Rage</span>
-              </>
-            ) : question.difficulty === "boss" ? (
-              <>
-                <Crown className="h-3 w-3" />
-                <span>Pertarungan Boss</span>
-              </>
-            ) : question.difficulty === "shortcut" ? (
-              "Jalan Pintas"
-            ) : (
-              "Pertarungan"
-            )}
-          </span>
-          <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 uppercase">
-            {question.jlptLevel} · {question.category}
-          </span>
-          {!feedback && isCritZone ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-gold-400">
-              <Zap className="h-3 w-3" />
-              {isBossRage ? "Zona Critical 2.5×" : "Zona Critical 1.5×"}
-            </span>
-          ) : null}
-        </div>
-
-        <span
-          className={`inline-flex items-center gap-1 font-mono text-sm font-bold ${
-            timeRatio > 0.35 ? "text-slate-100" : "text-rose-400"
-          }`}
-        >
-          <Clock className="h-4 w-4" />
-          {(remainingMs / 1000).toFixed(1)}d
-        </span>
-      </div>
-
-      {/* Bar Timer */}
-      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-night-950">
-        <div
-          className={`h-full rounded-full transition-all duration-75 ${
-            isCritZone
-              ? "bg-gradient-to-r from-amber-500 to-gold-400"
-              : timeRatio > 0.3
-                ? "bg-gradient-to-r from-sky-500 to-emerald-400"
-                : "bg-gradient-to-r from-crimson-600 to-rose-400"
-          }`}
-          style={{ width: `${timeRatio * 100}%` }}
-        />
-      </div>
+      {/* Header soal & countdown timer terisolasi agar opsi jawaban tidak ikut re-render tiap tick */}
+      <QuizTimerHeader
+        key={question.id}
+        question={question}
+        isBossRage={isBossRage}
+        totalMs={totalMs}
+        startedAtRef={startedAtRef}
+        active={!feedback && !submitting}
+        onTimeout={handleTimerTimeout}
+      />
 
       {/* Prompt & Teks Jepang / Audio Listening */}
       <div className="mt-2.5 text-center">

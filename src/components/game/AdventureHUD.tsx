@@ -33,6 +33,61 @@ interface AdventureHUDProps {
   onTogglePause: () => void;
 }
 
+function AdventureDistanceBar({
+  currentCheckpoint,
+  enderLabel,
+  stageEnderTier,
+}: {
+  currentCheckpoint: number;
+  enderLabel: string;
+  stageEnderTier: "mega_boss" | "mini_boss" | "captain";
+}) {
+  const distanceProgress = useGameStore((s) => s.distanceProgress);
+
+  return (
+    <div className="mt-2">
+      <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
+        <span className="inline-flex items-center gap-1 font-medium text-slate-300">
+          <Flag className="h-3 w-3 text-gold-400" />
+          Jarak ke Checkpoint {currentCheckpoint + 1}
+        </span>
+        <span className="font-mono text-gold-400">{distanceProgress}%</span>
+      </div>
+      <div className="relative h-2 w-full overflow-hidden rounded-full bg-night-950">
+        <div
+          className="h-full rounded-full bg-gradient-to-r from-crimson-600 via-rose-500 to-gold-400 transition-all duration-200"
+          style={{ width: `${distanceProgress}%` }}
+        />
+        {[25, 50, 65, 82].map((mark) => (
+          <span
+            key={mark}
+            title={mark === 50 ? "Gerbang Jalan Pintas" : "Encounter Monster"}
+            className={`absolute top-0 h-full w-0.5 ${
+              mark === 50 ? "bg-gold-400/80" : "bg-slate-400/50"
+            }`}
+            style={{ left: `${mark}%` }}
+          />
+        ))}
+        {isBossCheckpointSegment(currentCheckpoint) ? (
+          <span
+            title={enderLabel}
+            className={`absolute -top-1.5 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border ${
+              stageEnderTier === "mega_boss"
+                ? "border-gold-400 bg-crimson-600 text-gold-300"
+                : stageEnderTier === "captain"
+                  ? "border-sky-400 bg-sky-700 text-sky-100"
+                  : "border-amber-400 bg-amber-600 text-amber-100"
+            }`}
+            style={{ left: "96%" }}
+          >
+            <Crown className="h-3 w-3" />
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function AdventureHUD({
   studyMode,
   updatingStudyMode = false,
@@ -46,7 +101,6 @@ export function AdventureHUD({
   const characterName = useGameStore((s) => s.characterName);
   const currentStage = useGameStore((s) => s.currentStage);
   const currentCheckpoint = useGameStore((s) => s.currentCheckpoint);
-  const distanceProgress = useGameStore((s) => s.distanceProgress);
   const phase = useGameStore((s) => s.phase);
   const isPaused = useGameStore((s) => s.isPaused);
   const playerStats = useGameStore((s) => s.playerStats);
@@ -239,47 +293,12 @@ export function AdventureHUD({
         </div>
       </div>
 
-      {/* Bar Jarak menuju Checkpoint Berikutnya */}
-      <div className="mt-2">
-        <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
-          <span className="inline-flex items-center gap-1 font-medium text-slate-300">
-            <Flag className="h-3 w-3 text-gold-400" />
-            Jarak ke Checkpoint {currentCheckpoint + 1}
-          </span>
-          <span className="font-mono text-gold-400">{distanceProgress}%</span>
-        </div>
-        <div className="relative h-2 w-full overflow-hidden rounded-full bg-night-950">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-crimson-600 via-rose-500 to-gold-400 transition-all duration-200"
-            style={{ width: `${distanceProgress}%` }}
-          />
-          {[25, 50, 65, 82].map((mark) => (
-            <span
-              key={mark}
-              title={mark === 50 ? "Gerbang Jalan Pintas" : "Encounter Monster"}
-              className={`absolute top-0 h-full w-0.5 ${
-                mark === 50 ? "bg-gold-400/80" : "bg-slate-400/50"
-              }`}
-              style={{ left: `${mark}%` }}
-            />
-          ))}
-          {isBossCheckpointSegment(currentCheckpoint) ? (
-            <span
-              title={enderLabel}
-              className={`absolute -top-1.5 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full border ${
-                stageDiff.stageEnderTier === "mega_boss"
-                  ? "border-gold-400 bg-crimson-600 text-gold-300"
-                  : stageDiff.stageEnderTier === "captain"
-                    ? "border-sky-400 bg-sky-700 text-sky-100"
-                    : "border-amber-400 bg-amber-600 text-amber-100"
-              }`}
-              style={{ left: "96%" }}
-            >
-              <Crown className="h-3 w-3" />
-            </span>
-          ) : null}
-        </div>
-      </div>
+      {/* Bar Jarak menuju Checkpoint Berikutnya (terisolasi agar HUD tidak re-render tiap tick) */}
+      <AdventureDistanceBar
+        currentCheckpoint={currentCheckpoint}
+        enderLabel={enderLabel}
+        stageEnderTier={stageDiff.stageEnderTier}
+      />
     </section>
   );
 }

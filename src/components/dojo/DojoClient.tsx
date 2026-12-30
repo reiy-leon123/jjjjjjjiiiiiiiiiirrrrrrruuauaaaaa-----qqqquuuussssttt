@@ -34,6 +34,7 @@ const CATEGORY_TABS: Array<{ key: LessonCategory; label: string }> = [
 ];
 
 const KANJI_JLPT_FILTERS: Array<"ALL" | JlptLevel> = ["ALL", ...JLPT_LEVELS];
+const DOJO_PAGE_SIZE = 60;
 
 const CARD_STATUS_STYLES: Record<
   LessonStatus,
@@ -79,6 +80,7 @@ export function DojoClient({
   >("ALL");
   const [statusFilter, setStatusFilter] = useState<"all" | LessonStatus>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(DOJO_PAGE_SIZE);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [modalFeedback, setModalFeedback] = useState<{
@@ -164,27 +166,7 @@ export function DojoClient({
         return (
           item.symbol.toLowerCase().includes(q) ||
           item.reading.toLowerCase().includes(q) ||
-          item.meaning.toLowerCase().includes(q) ||
-          item.jukugo.some(
-            (j) =>
-              j.word.toLowerCase().includes(q) ||
-              j.reading.toLowerCase().includes(q) ||
-              j.meaning.toLowerCase().includes(q),
-          ) ||
-          Boolean(
-            item.readingGuide &&
-              [...item.readingGuide.kunyomi, ...item.readingGuide.onyomi].some(
-                (r) =>
-                  r.kana.toLowerCase().includes(q) ||
-                  r.romaji.toLowerCase().includes(q) ||
-                  r.examples.some(
-                    (ex) =>
-                      ex.word.toLowerCase().includes(q) ||
-                      ex.reading.toLowerCase().includes(q) ||
-                      ex.meaning.toLowerCase().includes(q),
-                  ),
-              ),
-          )
+          item.meaning.toLowerCase().includes(q)
         );
       }
       return true;
@@ -197,6 +179,27 @@ export function DojoClient({
     searchQuery,
     statusFilter,
   ]);
+
+  // Reset batas pagination setiap kali tab/filter/pencarian berubah agar DOM tetap ringan
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sengaja reset batas halaman saat filter berubah
+  useEffect(() => {
+    setVisibleLimit(DOJO_PAGE_SIZE);
+  }, [
+    activeCategory,
+    kanjiFilter,
+    kanjiThemeFilter,
+    statusFilter,
+    searchQuery,
+  ]);
+
+  const renderedLessons = useMemo(
+    () => visibleLessons.slice(0, visibleLimit),
+    [visibleLessons, visibleLimit],
+  );
+  const remainingCount = Math.max(
+    0,
+    visibleLessons.length - renderedLessons.length,
+  );
 
   const selectedIndex = useMemo(() => {
     if (!selectedLessonId) return -1;
@@ -517,52 +520,73 @@ export function DojoClient({
               Tidak ada materi yang cocok dengan filter saat ini.
             </div>
           ) : (
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {visibleLessons.map((lesson) => {
-                const style = CARD_STATUS_STYLES[lesson.status];
-                return (
+            <>
+              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                {renderedLessons.map((lesson) => {
+                  const style = CARD_STATUS_STYLES[lesson.status];
+                  return (
+                    <button
+                      key={lesson.id}
+                      type="button"
+                      onClick={() => {
+                        setModalFeedback(null);
+                        setSelectedLessonId(lesson.id);
+                      }}
+                      className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${style.card}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${style.badge}`}
+                        >
+                          {style.label}
+                        </span>
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          {lesson.jlptLevel}
+                        </span>
+                      </div>
+
+                      <div className="my-3 text-center">
+                        <p className="font-jp text-4xl font-bold text-slate-50 transition group-hover:scale-105">
+                          {lesson.symbol}
+                        </p>
+                        <p className="mt-1 text-sm font-bold text-gold-400">
+                          {lesson.reading}
+                        </p>
+                      </div>
+
+                      <div className="space-y-1 border-t border-slate-800/70 pt-2">
+                        <p className="line-clamp-2 text-[11px] text-slate-300">
+                          {lesson.meaning}
+                        </p>
+                        <p className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                          <PenTool className="h-3 w-3" />
+                          <span>{lesson.practiceCount}× latihan</span>
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {remainingCount > 0 ? (
+                <div className="mt-5 flex flex-col items-center gap-2">
+                  <p className="text-xs text-slate-400">
+                    Menampilkan {renderedLessons.length} dari{" "}
+                    {visibleLessons.length} huruf
+                  </p>
                   <button
-                    key={lesson.id}
                     type="button"
-                    onClick={() => {
-                      setModalFeedback(null);
-                      setSelectedLessonId(lesson.id);
-                    }}
-                    className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${style.card}`}
+                    onClick={() =>
+                      setVisibleLimit((prev) => prev + DOJO_PAGE_SIZE)
+                    }
+                    className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-gold-400/50 bg-gold-500/10 px-5 py-2 text-xs font-bold text-gold-300 transition hover:bg-gold-500/20"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${style.badge}`}
-                      >
-                        {style.label}
-                      </span>
-                      <span className="text-[10px] font-semibold text-slate-500">
-                        {lesson.jlptLevel}
-                      </span>
-                    </div>
-
-                    <div className="my-3 text-center">
-                      <p className="font-jp text-4xl font-bold text-slate-50 transition group-hover:scale-105">
-                        {lesson.symbol}
-                      </p>
-                      <p className="mt-1 text-sm font-bold text-gold-400">
-                        {lesson.reading}
-                      </p>
-                    </div>
-
-                    <div className="space-y-1 border-t border-slate-800/70 pt-2">
-                      <p className="line-clamp-2 text-[11px] text-slate-300">
-                        {lesson.meaning}
-                      </p>
-                      <p className="inline-flex items-center gap-1 text-[10px] text-slate-500">
-                        <PenTool className="h-3 w-3" />
-                        <span>{lesson.practiceCount}× latihan</span>
-                      </p>
-                    </div>
+                    Muat Lebih Banyak (+
+                    {Math.min(DOJO_PAGE_SIZE, remainingCount)})
                   </button>
-                );
-              })}
-            </div>
+                </div>
+              ) : null}
+            </>
           )}
 
           <LessonDetailModal

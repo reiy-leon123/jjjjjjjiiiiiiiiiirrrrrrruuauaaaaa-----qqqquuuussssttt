@@ -531,6 +531,47 @@ export class VoiceClient {
     this.leave();
   };
 
+  private readonly handleVisibilityChange = () => {
+    if (typeof document === "undefined") return;
+    this.handleVisibilityState(document.hidden);
+  };
+
+  /**
+   * Menghentikan polling analyser/stats & membisukan mikrofon otomatis saat keluar tab
+   * (demi privasi & baterai HP), tanpa langsung memutus koneksi room WebSocket.
+   */
+  public handleVisibilityState(hidden: boolean): void {
+    if (this.destroyed) return;
+    if (hidden) {
+      if (this.speakingTimer !== null) {
+        clearInterval(this.speakingTimer);
+        this.speakingTimer = null;
+      }
+      if (this.statsTimer !== null) {
+        clearInterval(this.statsTimer);
+        this.statsTimer = null;
+      }
+      if (
+        !this.snapshot.muted ||
+        this.snapshot.pttActive ||
+        this.snapshot.publishing
+      ) {
+        this.clearPttReleaseTimer();
+        this.updateSnapshot({
+          muted: true,
+          pttActive: false,
+          notice: "Mikrofon dibisukan otomatis saat keluar tab.",
+        });
+        this.stopLocalPublishing(true);
+      }
+      return;
+    }
+
+    if (this.isConnectedLike()) {
+      this.startPollingLoops();
+    }
+  }
+
   constructor(options: VoiceClientOptions) {
     this.localCharacterId = options.localCharacterId;
     this.send = options.send;
@@ -691,6 +732,12 @@ export class VoiceClient {
     this.pageUnloadBound = true;
     window.addEventListener("pagehide", this.handlePageHide);
     window.addEventListener("beforeunload", this.handlePageHide);
+    if (typeof document !== "undefined") {
+      document.addEventListener(
+        "visibilitychange",
+        this.handleVisibilityChange,
+      );
+    }
   }
 
   private unbindPageUnload(): void {
@@ -698,6 +745,12 @@ export class VoiceClient {
     this.pageUnloadBound = false;
     window.removeEventListener("pagehide", this.handlePageHide);
     window.removeEventListener("beforeunload", this.handlePageHide);
+    if (typeof document !== "undefined") {
+      document.removeEventListener(
+        "visibilitychange",
+        this.handleVisibilityChange,
+      );
+    }
   }
 
   private clearTimerHandles(): void {

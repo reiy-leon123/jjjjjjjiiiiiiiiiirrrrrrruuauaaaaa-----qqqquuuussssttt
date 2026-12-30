@@ -497,14 +497,30 @@ export function CoopArenaClient({
     void connectWithFreshTicket();
 
     const pingId = window.setInterval(() => {
+      if (document.hidden) return;
       sendWs({ type: "PING", ts: Date.now() });
-    }, 5000);
+    }, 10_000);
     const pruneId = window.setInterval(() => {
-      useMultiplayerStore.getState().pruneOldEmotes(Date.now());
-    }, 750);
+      if (document.hidden) return;
+      const st = useMultiplayerStore.getState();
+      if (st.activeEmotes.length > 0) {
+        st.pruneOldEmotes(Date.now());
+      }
+    }, 1_000);
+    const onVis = () => {
+      if (!document.hidden) {
+        sendWs({ type: "PING", ts: Date.now() });
+        const st = useMultiplayerStore.getState();
+        if (st.activeEmotes.length > 0) {
+          st.pruneOldEmotes(Date.now());
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
 
     return () => {
       intentionalLeaveRef.current = true;
+      document.removeEventListener("visibilitychange", onVis);
       window.clearInterval(pingId);
       window.clearInterval(pruneId);
       useMultiplayerStore.getState().setRoomChatBridge(null);

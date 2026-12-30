@@ -16,7 +16,65 @@ import {
   JLPT_STAGE_PALETTES,
   type StagePalette,
 } from "@/lib/assets";
+import type { MonsterTier } from "@/lib/combat";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
+
+/**
+ * Penghitung referensi per URL tekstur yang dimuat via PIXI.Assets.load()
+ * agar `Assets.unload()` benar-benar membebaskan VRAM saat keluar/ganti zona
+ * tanpa merusak tekstur yang sedang dipakai bersamaan (mis. saat Strict Mode).
+ */
+const loadedAssetRefCounts = new Map<string, number>();
+
+async function acquireTexture(
+  rawUrl: string,
+  ownedUrls: Set<string>,
+): Promise<Texture | null> {
+  const resolved = resolveAssetUrl(rawUrl);
+  if (!resolved) return null;
+  try {
+    const tex = (await Assets.load(resolved)) as Texture;
+    if (!ownedUrls.has(resolved)) {
+      ownedUrls.add(resolved);
+      loadedAssetRefCounts.set(
+        resolved,
+        (loadedAssetRefCounts.get(resolved) ?? 0) + 1,
+      );
+    }
+    return tex;
+  } catch {
+    // Tekstur eksternal opsional tidak tersedia; fallback prosedural akan dipakai
+    return null;
+  }
+}
+
+async function acquireTextures(
+  urls: readonly string[],
+  ownedUrls: Set<string>,
+): Promise<Texture[]> {
+  const loaded = await Promise.all(
+    urls.map((url) => acquireTexture(url, ownedUrls)),
+  );
+  return loaded.filter((t): t is Texture => t !== null);
+}
+
+export function releaseAcquiredUrls(urls: Iterable<string>): void {
+  const toUnload: string[] = [];
+  for (const resolved of urls) {
+    const current = loadedAssetRefCounts.get(resolved) ?? 0;
+    if (current <= 1) {
+      loadedAssetRefCounts.delete(resolved);
+      toUnload.push(resolved);
+    } else {
+      loadedAssetRefCounts.set(resolved, current - 1);
+    }
+  }
+  for (const url of toUnload) {
+    void Assets.unload(url).catch(() => {
+      // Abaikan bila tekstur sudah lebih dulu dibuang dari cache global PixiJS
+    });
+  }
+}
 
 export interface LoadedPlayerFrames {
   idle: Texture[];
@@ -48,20 +106,69 @@ export interface LoadedGameAssets {
   };
   toriiTexture: Texture;
   shrineTexture: Texture;
+  loadMonsterForTier: (
+    tier: MonsterTier,
+    spriteIndex: number,
+  ) => Promise<LoadedMonsterFrames>;
+  releaseActiveMonster: () => void;
   disposeGenerated: () => void;
 }
 
-async function safeLoadTexture(url: string): Promise<Texture | null> {
-  try {
-    return (await Assets.load(resolveAssetUrl(url))) as Texture;
-  } catch {
-    return null;
-  }
+export interface LoadGameAssetsOptions {
+  /** Muat spritesheet monster/boss secara lazy per encounter untuk hemat VRAM */
+  lazyMonsters?: boolean;
+  /** Lewati pembuatan tekstur prosedural parallax/torii/shrine bila tidak dipakai */
+  skipEnvironment?: boolean;
 }
 
-async function safeLoadTextures(urls: string[]): Promise<Texture[]> {
-  const loaded = await Promise.all(urls.map(safeLoadTexture));
-  return loaded.filter((t): t is Texture => t !== null);
+export interface LoadedPlayerBundle {
+  frames: LoadedPlayerFrames;
+  dispose: () => void;
+}
+
+export async function loadPlayerOnlyAssets(
+  app: Application,
+  gender: CharacterGender,
+  characterManifest: AdventureAssetManifest["character"],
+): Promise<LoadedPlayerBundle> {
+  const ownedUrls = new Set<string>();
+  const generatedTextures: Texture[] = [];
+  const track = (t: Texture): Texture => {
+    generatedTextures.push(t);
+    return t;
+  };
+
+  const [idleRaw, runRaw, attackRaw, hurtRaw, jumpRaw] = await Promise.all([
+    acquireTextures(characterManifest.idle, ownedUrls),
+    acquireTextures(characterManifest.run, ownedUrls),
+    acquireTextures(characterManifest.attack, ownedUrls),
+    acquireTextures(characterManifest.hurt, ownedUrls),
+    acquireTextures(characterManifest.jump, ownedUrls),
+  ]);
+
+  const fallbackHero =
+    idleRaw.length === 0
+      ? track(createProceduralHeroTexture(app, gender))
+      : null;
+  const idle = idleRaw.length > 0 ? idleRaw : [fallbackHero as Texture];
+  const run = runRaw.length > 0 ? runRaw : idle;
+  const attack = attackRaw.length > 0 ? attackRaw : idle;
+  const hurt = hurtRaw.length > 0 ? hurtRaw : idle;
+  const jump = jumpRaw.length > 0 ? jumpRaw : run;
+
+  let disposed = false;
+  return {
+    frames: { idle, run, attack, hurt, jump },
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      for (const tex of generatedTextures) {
+        if (!tex.destroyed) tex.destroy(true);
+      }
+      releaseAcquiredUrls(ownedUrls);
+      ownedUrls.clear();
+    },
+  };
 }
 
 function createProceduralHeroTexture(
@@ -441,8 +548,11 @@ export async function loadGameAssets(
   gender: CharacterGender,
   jlptLevel: JlptLevel,
   manifest: AdventureAssetManifest,
+  options: LoadGameAssetsOptions = {},
 ): Promise<LoadedGameAssets> {
+  const { lazyMonsters = false, skipEnvironment = false } = options;
   const palette = JLPT_STAGE_PALETTES[jlptLevel];
+  const ownedUrls = new Set<string>();
   const generatedTextures: Texture[] = [];
   const slicedTextures: Texture[] = [];
   const track = (t: Texture): Texture => {
@@ -453,6 +563,14 @@ export async function loadGameAssets(
     slicedTextures.push(t);
     return t;
   };
+
+  const bossUrlList =
+    manifest.bosses && manifest.bosses.length > 0
+      ? manifest.bosses
+      : manifest.boss
+        ? [manifest.boss]
+        : [];
+  const miniBossUrlList = manifest.miniBosses ?? [];
 
   const [
     idleRaw,
@@ -465,83 +583,272 @@ export async function loadGameAssets(
     bossListRaw,
     captainLoaded,
   ] = await Promise.all([
-    safeLoadTextures(manifest.character.idle),
-    safeLoadTextures(manifest.character.run),
-    safeLoadTextures(manifest.character.attack),
-    safeLoadTextures(manifest.character.hurt),
-    safeLoadTextures(manifest.character.jump),
-    safeLoadTextures(manifest.monsters),
-    safeLoadTextures(manifest.miniBosses ?? []),
-    safeLoadTextures(
-      manifest.bosses && manifest.bosses.length > 0
-        ? manifest.bosses
-        : manifest.boss
-          ? [manifest.boss]
-          : [],
-    ),
-    manifest.captain
-      ? safeLoadTexture(manifest.captain)
-      : Promise.resolve(null),
+    acquireTextures(manifest.character.idle, ownedUrls),
+    acquireTextures(manifest.character.run, ownedUrls),
+    acquireTextures(manifest.character.attack, ownedUrls),
+    acquireTextures(manifest.character.hurt, ownedUrls),
+    acquireTextures(manifest.character.jump, ownedUrls),
+    lazyMonsters
+      ? Promise.resolve<Texture[]>([])
+      : acquireTextures(manifest.monsters, ownedUrls),
+    lazyMonsters
+      ? Promise.resolve<Texture[]>([])
+      : acquireTextures(miniBossUrlList, ownedUrls),
+    lazyMonsters
+      ? Promise.resolve<Texture[]>([])
+      : acquireTextures(bossUrlList, ownedUrls),
+    lazyMonsters || !manifest.captain
+      ? Promise.resolve<Texture | null>(null)
+      : acquireTexture(manifest.captain, ownedUrls),
   ]);
 
-  const fallbackHero = track(createProceduralHeroTexture(app, gender));
-  const idle = idleRaw.length > 0 ? idleRaw : [fallbackHero];
+  const fallbackHero =
+    idleRaw.length === 0
+      ? track(createProceduralHeroTexture(app, gender))
+      : null;
+  const idle = idleRaw.length > 0 ? idleRaw : [fallbackHero as Texture];
   const run = runRaw.length > 0 ? runRaw : idle;
   const attack = attackRaw.length > 0 ? attackRaw : idle;
   const hurt = hurtRaw.length > 0 ? hurtRaw : idle;
   const jump = jumpRaw.length > 0 ? jumpRaw : run;
 
-  const monsterBaseTextures =
-    monsterRaw.length > 0
-      ? monsterRaw
-      : (ZONE_MONSTER_COLORS[jlptLevel] ?? ZONE_MONSTER_COLORS.N5).map(
-          ([accent, secondary], idx) =>
+  const zoneColors = ZONE_MONSTER_COLORS[jlptLevel] ?? ZONE_MONSTER_COLORS.N5;
+  const createFallbackMonsterFrames = (
+    tier: MonsterTier,
+    variantIdx: number,
+    trackGen: (t: Texture) => Texture,
+    trackSlice: (t: Texture) => Texture,
+  ): LoadedMonsterFrames => {
+    if (tier === "mega_boss" || tier === "mini_boss") {
+      return buildMonsterFrames(
+        trackGen(createProceduralBossTexture(app, jlptLevel)),
+        trackSlice,
+      );
+    }
+    const [accent, secondary] =
+      zoneColors[variantIdx % zoneColors.length] ?? zoneColors[0];
+    return buildMonsterFrames(
+      trackGen(
+        createProceduralMonsterTexture(app, accent, secondary, variantIdx % 3),
+      ),
+      trackSlice,
+    );
+  };
+
+  let monsterFrames: LoadedMonsterFrames[];
+  let bossFramesList: LoadedMonsterFrames[];
+  let bossFrames: LoadedMonsterFrames;
+  let miniBossFrames: LoadedMonsterFrames[];
+  let captainFrames: LoadedMonsterFrames;
+
+  if (lazyMonsters) {
+    // Placeholder ringan untuk inisialisasi awal; spritesheet asli dimuat on-demand per encounter
+    const placeholder = createFallbackMonsterFrames(
+      "normal",
+      0,
+      track,
+      trackSliced,
+    );
+    monsterFrames = [placeholder];
+    bossFramesList = [placeholder];
+    bossFrames = placeholder;
+    miniBossFrames = [placeholder];
+    captainFrames = placeholder;
+  } else {
+    const monsterBaseTextures =
+      monsterRaw.length > 0
+        ? monsterRaw
+        : zoneColors.map(([accent, secondary], idx) =>
             track(
               createProceduralMonsterTexture(app, accent, secondary, idx % 3),
             ),
-        );
-  const monsterFrames = monsterBaseTextures.map((tex) =>
-    buildMonsterFrames(tex, trackSliced),
-  );
+          );
+    monsterFrames = monsterBaseTextures.map((tex) =>
+      buildMonsterFrames(tex, trackSliced),
+    );
 
-  const fallbackBossTexture =
-    bossListRaw.length === 0
-      ? track(createProceduralBossTexture(app, jlptLevel))
-      : null;
-  const bossFramesList =
-    bossListRaw.length > 0
-      ? bossListRaw.map((tex) => buildMonsterFrames(tex, trackSliced))
-      : [buildMonsterFrames(fallbackBossTexture as Texture, trackSliced)];
-  const bossFrames = bossFramesList[0] as LoadedMonsterFrames;
+    const fallbackBossTexture =
+      bossListRaw.length === 0
+        ? track(createProceduralBossTexture(app, jlptLevel))
+        : null;
+    bossFramesList =
+      bossListRaw.length > 0
+        ? bossListRaw.map((tex) => buildMonsterFrames(tex, trackSliced))
+        : [buildMonsterFrames(fallbackBossTexture as Texture, trackSliced)];
+    bossFrames = bossFramesList[0] as LoadedMonsterFrames;
 
-  const miniBossFrames =
-    miniBossRaw.length > 0
-      ? miniBossRaw.map((tex) => buildMonsterFrames(tex, trackSliced))
-      : [bossFrames];
-  const captainFrames = captainLoaded
-    ? buildMonsterFrames(captainLoaded, trackSliced)
-    : (monsterFrames[monsterFrames.length - 1] ?? bossFrames);
+    miniBossFrames =
+      miniBossRaw.length > 0
+        ? miniBossRaw.map((tex) => buildMonsterFrames(tex, trackSliced))
+        : [bossFrames];
+    captainFrames = captainLoaded
+      ? buildMonsterFrames(captainLoaded, trackSliced)
+      : (monsterFrames[monsterFrames.length - 1] ?? bossFrames);
+  }
 
-  const [farLoaded, midLoaded, groundLoaded] = await Promise.all([
-    manifest.backgrounds.far
-      ? safeLoadTexture(manifest.backgrounds.far)
-      : Promise.resolve(null),
-    manifest.backgrounds.mid
-      ? safeLoadTexture(manifest.backgrounds.mid)
-      : Promise.resolve(null),
-    manifest.backgrounds.ground
-      ? safeLoadTexture(manifest.backgrounds.ground)
-      : Promise.resolve(null),
-  ]);
+  let parallaxTextures: LoadedGameAssets["parallaxTextures"];
+  let toriiTexture: Texture;
+  let shrineTexture: Texture;
 
-  const parallaxTextures = {
-    far: farLoaded ?? track(createFarParallaxTexture(app, palette)),
-    mid: midLoaded ?? track(createMidParallaxTexture(app, palette)),
-    ground: groundLoaded ?? track(createGroundParallaxTexture(app, palette)),
+  if (skipEnvironment) {
+    parallaxTextures = {
+      far: Texture.EMPTY,
+      mid: Texture.EMPTY,
+      ground: Texture.EMPTY,
+    };
+    toriiTexture = Texture.EMPTY;
+    shrineTexture = Texture.EMPTY;
+  } else {
+    const [farLoaded, midLoaded, groundLoaded] = await Promise.all([
+      manifest.backgrounds.far
+        ? acquireTexture(manifest.backgrounds.far, ownedUrls)
+        : Promise.resolve(null),
+      manifest.backgrounds.mid
+        ? acquireTexture(manifest.backgrounds.mid, ownedUrls)
+        : Promise.resolve(null),
+      manifest.backgrounds.ground
+        ? acquireTexture(manifest.backgrounds.ground, ownedUrls)
+        : Promise.resolve(null),
+    ]);
+
+    parallaxTextures = {
+      far: farLoaded ?? track(createFarParallaxTexture(app, palette)),
+      mid: midLoaded ?? track(createMidParallaxTexture(app, palette)),
+      ground: groundLoaded ?? track(createGroundParallaxTexture(app, palette)),
+    };
+
+    toriiTexture = track(createToriiTexture(app));
+    shrineTexture = track(createShrineTexture(app));
+  }
+
+  // State monster lazy aktif: maksimal 1 spritesheet monster hidup di VRAM sekaligus
+  let activeMonsterCacheKey: string | null = null;
+  let activeMonsterFrames: LoadedMonsterFrames | null = null;
+  let activeMonsterOwnedUrls = new Set<string>();
+  let activeMonsterSliced: Texture[] = [];
+  let activeMonsterGenerated: Texture[] = [];
+  let disposed = false;
+
+  const releaseActiveMonster = () => {
+    for (const tex of activeMonsterSliced) {
+      if (!tex.destroyed) tex.destroy(false);
+    }
+    for (const tex of activeMonsterGenerated) {
+      if (!tex.destroyed) tex.destroy(true);
+    }
+    if (activeMonsterOwnedUrls.size > 0) {
+      releaseAcquiredUrls(activeMonsterOwnedUrls);
+    }
+    activeMonsterCacheKey = null;
+    activeMonsterFrames = null;
+    activeMonsterOwnedUrls = new Set<string>();
+    activeMonsterSliced = [];
+    activeMonsterGenerated = [];
   };
 
-  const toriiTexture = track(createToriiTexture(app));
-  const shrineTexture = track(createShrineTexture(app));
+  const resolveMonsterCandidateUrl = (
+    tier: MonsterTier,
+    spriteIndex: number,
+  ): string | null => {
+    const safeIdx = Math.max(0, Math.floor(spriteIndex));
+    if (tier === "mega_boss") {
+      return bossUrlList[safeIdx % Math.max(1, bossUrlList.length)] ?? null;
+    }
+    if (tier === "mini_boss") {
+      if (miniBossUrlList.length > 0) {
+        return miniBossUrlList[safeIdx % miniBossUrlList.length] ?? null;
+      }
+      return bossUrlList[0] ?? null;
+    }
+    if (tier === "captain") {
+      return (
+        manifest.captain ??
+        manifest.monsters[manifest.monsters.length - 1] ??
+        bossUrlList[0] ??
+        null
+      );
+    }
+    if (manifest.monsters.length > 0) {
+      return manifest.monsters[safeIdx % manifest.monsters.length] ?? null;
+    }
+    return null;
+  };
+
+  const loadMonsterForTier = async (
+    tier: MonsterTier,
+    spriteIndex: number,
+  ): Promise<LoadedMonsterFrames> => {
+    const safeIdx = Math.max(0, Math.floor(spriteIndex));
+    if (!lazyMonsters) {
+      if (tier === "mega_boss") {
+        return (
+          bossFramesList[safeIdx % bossFramesList.length] ??
+          bossFramesList[0] ??
+          monsterFrames[0]
+        );
+      }
+      if (tier === "mini_boss") {
+        return (
+          miniBossFrames[safeIdx % miniBossFrames.length] ??
+          miniBossFrames[0] ??
+          bossFrames
+        );
+      }
+      if (tier === "captain") {
+        return captainFrames;
+      }
+      return (
+        monsterFrames[safeIdx % monsterFrames.length] ??
+        monsterFrames[0] ??
+        bossFrames
+      );
+    }
+
+    const candidateUrl = resolveMonsterCandidateUrl(tier, safeIdx);
+    const cacheKey = `${tier}:${candidateUrl ?? `fallback-${safeIdx % 3}`}`;
+    if (activeMonsterCacheKey === cacheKey && activeMonsterFrames) {
+      return activeMonsterFrames;
+    }
+
+    const nextOwned = new Set<string>();
+    const nextSliced: Texture[] = [];
+    const nextGenerated: Texture[] = [];
+    const loadedTex = candidateUrl
+      ? await acquireTexture(candidateUrl, nextOwned)
+      : null;
+
+    if (disposed) {
+      releaseAcquiredUrls(nextOwned);
+      return monsterFrames[0];
+    }
+
+    const nextFrames = loadedTex
+      ? buildMonsterFrames(loadedTex, (t) => {
+          nextSliced.push(t);
+          return t;
+        })
+      : createFallbackMonsterFrames(
+          tier,
+          safeIdx,
+          (t) => {
+            nextGenerated.push(t);
+            return t;
+          },
+          (t) => {
+            nextSliced.push(t);
+            return t;
+          },
+        );
+
+    // Lepas monster sebelumnya setelah tekstur monster baru siap dipakai
+    releaseActiveMonster();
+    activeMonsterCacheKey = cacheKey;
+    activeMonsterFrames = nextFrames;
+    activeMonsterOwnedUrls = nextOwned;
+    activeMonsterSliced = nextSliced;
+    activeMonsterGenerated = nextGenerated;
+    return nextFrames;
+  };
 
   return {
     playerFrames: { idle, run, attack, hurt, jump },
@@ -553,7 +860,12 @@ export async function loadGameAssets(
     parallaxTextures,
     toriiTexture,
     shrineTexture,
+    loadMonsterForTier,
+    releaseActiveMonster,
     disposeGenerated: () => {
+      if (disposed) return;
+      disposed = true;
+      releaseActiveMonster();
       for (const tex of slicedTextures) {
         if (!tex.destroyed) {
           tex.destroy(false);
@@ -564,6 +876,8 @@ export async function loadGameAssets(
           tex.destroy(true);
         }
       }
+      releaseAcquiredUrls(ownedUrls);
+      ownedUrls.clear();
     },
   };
 }

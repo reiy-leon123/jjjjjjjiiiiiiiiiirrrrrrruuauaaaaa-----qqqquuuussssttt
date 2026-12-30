@@ -642,9 +642,12 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
     })),
 
   pruneOldEmotes: (nowMs) =>
-    set((state) => ({
-      activeEmotes: state.activeEmotes.filter((e) => nowMs - e.sentAt < 3500),
-    })),
+    set((state) => {
+      if (state.activeEmotes.length === 0) return state;
+      const next = state.activeEmotes.filter((e) => nowMs - e.sentAt < 3500);
+      if (next.length === state.activeEmotes.length) return state;
+      return { activeEmotes: next };
+    }),
 
   applyMatchSummary: (matchSummary) =>
     set({

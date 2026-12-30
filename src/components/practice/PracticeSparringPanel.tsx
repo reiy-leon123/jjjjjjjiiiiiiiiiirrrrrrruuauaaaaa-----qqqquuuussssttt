@@ -37,6 +37,128 @@ interface PracticeSparringPanelProps {
   onExit: () => void;
 }
 
+interface SparringTimerHeaderProps {
+  index: number;
+  total: number;
+  directionLabel: string;
+  totalMs: number;
+  startedAtRef: React.RefObject<number>;
+  active: boolean;
+  onTimeout: () => void;
+  onExit: () => void;
+}
+
+function SparringTimerHeader({
+  index,
+  total,
+  directionLabel,
+  totalMs,
+  startedAtRef,
+  active,
+  onTimeout,
+  onExit,
+}: SparringTimerHeaderProps) {
+  const warningPlayedRef = useRef(false);
+  const hiddenAtRef = useRef<number | null>(null);
+  const onTimeoutRef = useRef(onTimeout);
+  onTimeoutRef.current = onTimeout;
+
+  const [remainingMs, setRemainingMs] = useState(totalMs);
+
+  useEffect(() => {
+    if (!active) return;
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (hiddenAtRef.current === null) {
+          hiddenAtRef.current = Date.now();
+          audioEngine.stopSfx("time_warning");
+        }
+      } else if (hiddenAtRef.current !== null) {
+        // Jeda waktu latihan solo selama keluar tab agar pemain tidak kehilangan waktu
+        startedAtRef.current += Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      const elapsed = Math.max(0, Date.now() - startedAtRef.current);
+      const left = Math.max(0, totalMs - elapsed);
+      setRemainingMs(left);
+      if (left > 0 && left <= 4000 && !warningPlayedRef.current) {
+        warningPlayedRef.current = true;
+        audioEngine.playSfx("time_warning");
+      }
+      if (left <= 0) {
+        window.clearInterval(timer);
+        onTimeoutRef.current();
+      }
+    }, 100);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [active, totalMs, startedAtRef]);
+
+  const timeRatio = Math.max(0, Math.min(1, remainingMs / totalMs));
+  const isCritZone = timeRatio >= 0.7;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-slate-700 bg-night-950 px-3 py-0.5 text-[11px] font-bold text-slate-200">
+            {index + 1} / {total}
+          </span>
+          <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 text-[11px] font-semibold text-gold-400">
+            {directionLabel}
+          </span>
+          {active && isCritZone ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-gold-400">
+              <Zap className="h-3 w-3" />
+              Zona Critical
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span
+            className={`inline-flex items-center gap-1 font-mono text-sm font-bold ${
+              timeRatio > 0.35 ? "text-slate-100" : "text-rose-400"
+            }`}
+          >
+            <Clock className="h-4 w-4" />
+            {(remainingMs / 1000).toFixed(1)}d
+          </span>
+          <button
+            type="button"
+            onClick={onExit}
+            className="rounded-lg border border-slate-700 bg-night-950 px-3 py-1 text-xs font-semibold text-slate-300 hover:border-slate-500"
+          >
+            Keluar
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-night-950">
+        <div
+          className={`h-full rounded-full transition-all duration-100 ${
+            isCritZone
+              ? "bg-gradient-to-r from-amber-500 to-gold-400"
+              : timeRatio > 0.3
+                ? "bg-gradient-to-r from-sky-500 to-emerald-400"
+                : "bg-gradient-to-r from-crimson-600 to-rose-400"
+          }`}
+          style={{ width: `${timeRatio * 100}%` }}
+        />
+      </div>
+    </>
+  );
+}
+
 export function PracticeSparringPanel({
   item,
   index,
@@ -58,9 +180,7 @@ export function PracticeSparringPanel({
 
   const startedAtRef = useRef(Date.now());
   const resolvedRef = useRef(false);
-  const warningPlayedRef = useRef(false);
 
-  const [remainingMs, setRemainingMs] = useState(totalMs);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [result, setResult] = useState<{
     isCorrect: boolean;
@@ -78,14 +198,9 @@ export function PracticeSparringPanel({
     return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
   }, []);
 
-  const timeRatio = Math.max(0, Math.min(1, remainingMs / totalMs));
-  const isCritZone = timeRatio >= 0.7;
-
   useEffect(() => {
     startedAtRef.current = Date.now();
     resolvedRef.current = false;
-    warningPlayedRef.current = false;
-    setRemainingMs(totalMs);
     setSelectedKey(null);
     setResult(null);
     if (item.hideSymbolUntilAnswered) {
@@ -94,7 +209,7 @@ export function PracticeSparringPanel({
     return () => {
       audioEngine.stopSfx("time_warning");
     };
-  }, [item, totalMs]);
+  }, [item]);
 
   const finishTurn = useCallback(
     (key: string | null, isTimeout: boolean) => {
@@ -133,23 +248,9 @@ export function PracticeSparringPanel({
     [item.answerKey, totalMs, characterGender],
   );
 
-  useEffect(() => {
-    if (result) return;
-    const timer = window.setInterval(() => {
-      const elapsed = Date.now() - startedAtRef.current;
-      const left = Math.max(0, totalMs - elapsed);
-      setRemainingMs(left);
-      if (left > 0 && left <= 4000 && !warningPlayedRef.current) {
-        warningPlayedRef.current = true;
-        audioEngine.playSfx("time_warning");
-      }
-      if (left <= 0) {
-        window.clearInterval(timer);
-        finishTurn(null, true);
-      }
-    }, 60);
-    return () => window.clearInterval(timer);
-  }, [result, totalMs, finishTurn]);
+  const handleSparringTimeout = useCallback(() => {
+    finishTurn(null, true);
+  }, [finishTurn]);
 
   const handleNext = useCallback(() => {
     if (!result || saving) return;
@@ -319,55 +420,19 @@ export function PracticeSparringPanel({
         </div>
       </div>
 
-      {/* Panel Soal & Timer */}
+      {/* Panel Soal & Timer terisolasi agar Boneka Kayu & pilihan tidak ikut re-render tiap tick */}
       <section className="rounded-3xl border border-slate-800 bg-night-900/95 p-6 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-slate-700 bg-night-950 px-3 py-0.5 text-[11px] font-bold text-slate-200">
-              {index + 1} / {total}
-            </span>
-            <span className="rounded-full border border-slate-700 bg-night-950 px-2.5 py-0.5 text-[11px] font-semibold text-gold-400">
-              {STUDY_MODE_SHORT_LABELS[item.direction]}
-            </span>
-            {!result && isCritZone ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-gold-400">
-                <Zap className="h-3 w-3" />
-                Zona Critical
-              </span>
-            ) : null}
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span
-              className={`inline-flex items-center gap-1 font-mono text-sm font-bold ${
-                timeRatio > 0.35 ? "text-slate-100" : "text-rose-400"
-              }`}
-            >
-              <Clock className="h-4 w-4" />
-              {(remainingMs / 1000).toFixed(1)}d
-            </span>
-            <button
-              type="button"
-              onClick={onExit}
-              className="rounded-lg border border-slate-700 bg-night-950 px-3 py-1 text-xs font-semibold text-slate-300 hover:border-slate-500"
-            >
-              Keluar
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-night-950">
-          <div
-            className={`h-full rounded-full transition-all duration-75 ${
-              isCritZone
-                ? "bg-gradient-to-r from-amber-500 to-gold-400"
-                : timeRatio > 0.3
-                  ? "bg-gradient-to-r from-sky-500 to-emerald-400"
-                  : "bg-gradient-to-r from-crimson-600 to-rose-400"
-            }`}
-            style={{ width: `${timeRatio * 100}%` }}
-          />
-        </div>
+        <SparringTimerHeader
+          key={`${index}-${item.cardKey}`}
+          index={index}
+          total={total}
+          directionLabel={STUDY_MODE_SHORT_LABELS[item.direction]}
+          totalMs={totalMs}
+          startedAtRef={startedAtRef}
+          active={!result}
+          onTimeout={handleSparringTimeout}
+          onExit={onExit}
+        />
 
         <div className="mt-4 text-center">
           <p className="text-sm text-slate-300">{item.prompt}</p>

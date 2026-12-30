@@ -2,7 +2,7 @@ export const SESSION_GUARD_CHANNEL = "aruji-quest:session-guard";
 export const SESSION_GUARD_STORAGE_KEY = "aruji-quest:session-guard-event";
 export const SESSION_REPLACED_REASON = "session_replaced";
 export const PASSWORD_RESET_SUCCESS_REASON = "password_reset_success";
-export const SESSION_POLL_INTERVAL_MS = 30_000;
+export const SESSION_POLL_INTERVAL_MS = 60_000;
 
 export const PROTECTED_ROUTE_PREFIXES = [
   "/hub",

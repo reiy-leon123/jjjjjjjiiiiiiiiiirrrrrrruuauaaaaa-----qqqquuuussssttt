@@ -12,13 +12,21 @@ import {
 import { getMultiplayerEmoteIconUrl } from "@/lib/chat-emotes";
 import { getMultiplayerEmoteMeta } from "@/lib/mp-cosmetics";
 import {
+  resolveMultiplayerTickerPolicy,
+  resolvePixiPerfProfile,
+} from "@/lib/pixi-perf";
+import {
   type MpEmoteEvent,
   type MpPlayerView,
   type MpRaidBossView,
   type MpVersusPlayerView,
   useMultiplayerStore,
 } from "@/stores/useMultiplayerStore";
-import { type LoadedPlayerFrames, loadGameAssets } from "../AssetLoader";
+import {
+  type LoadedPlayerFrames,
+  loadGameAssets,
+  loadPlayerOnlyAssets,
+} from "../AssetLoader";
 import {
   FloatingTextManager,
   MonsterEntity,
@@ -73,24 +81,36 @@ export function MultiplayerPixiStage({
     let initialized = false;
     let unsubscribe = () => {};
     let resizeObserver: ResizeObserver | null = null;
+    let removeVisibilityListener = () => {};
     const disposeFns: Array<() => void> = [];
     const app = new Application();
     const palette = JLPT_STAGE_PALETTES[jlptLevel];
+    const perfProfile = resolvePixiPerfProfile();
 
     async function boot() {
       if (!container) return;
       const initOptions = {
         resizeTo: container,
         backgroundColor: palette.skyTop,
-        antialias: true,
+        antialias: perfProfile.antialias,
         autoDensity: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2),
+        resolution: perfProfile.resolution,
+        preference: perfProfile.preference,
+        powerPreference: perfProfile.powerPreference,
       };
 
       try {
-        await app.init({ ...initOptions, preference: "webgpu" });
+        await app.init(initOptions);
       } catch {
-        await app.init({ ...initOptions, preference: "webgl" });
+        // Fallback tanpa powerPreference jika driver WebGL perangkat menolak opsi tersebut
+        await app.init({
+          resizeTo: container,
+          backgroundColor: palette.skyTop,
+          antialias: false,
+          autoDensity: true,
+          resolution: Math.min(perfProfile.resolution, 1),
+          preference: "webgl",
+        });
       }
 
       if (cancelled) {
@@ -99,6 +119,7 @@ export function MultiplayerPixiStage({
       }
 
       initialized = true;
+      app.ticker.maxFPS = perfProfile.idleMaxFPS;
       container.replaceChildren(app.canvas);
 
       const levelSlug = jlptLevel.toLowerCase();
@@ -108,16 +129,39 @@ export function MultiplayerPixiStage({
           : bossSpritePath
             ? resolveAssetUrl(bossSpritePath)
             : null;
-      const [maleAssets, femaleAssets] = await Promise.all([
-        loadGameAssets(app, "male", jlptLevel, {
-          character: {
-            portrait: null,
-            idle: [...KENJI_SPRITE_FRAMES.idle],
-            run: [...KENJI_SPRITE_FRAMES.run],
-            attack: [...KENJI_SPRITE_FRAMES.attack],
-            hurt: [...KENJI_SPRITE_FRAMES.hurt],
-            jump: [...KENJI_SPRITE_FRAMES.jump],
-          },
+
+      const spriteFramesFor = (g: CharacterGender) => {
+        const src = g === "male" ? KENJI_SPRITE_FRAMES : YUKI_SPRITE_FRAMES;
+        return {
+          portrait: null,
+          idle: [...src.idle],
+          run: [...src.run],
+          attack: [...src.attack],
+          hurt: [...src.hurt],
+          jump: [...src.jump],
+        };
+      };
+
+      const initStore = useMultiplayerStore.getState();
+      const initialGenders = new Set<CharacterGender>();
+      const seedPlayers =
+        mode === "versus" ? initStore.versusPlayers : initStore.players;
+      for (const p of seedPlayers) {
+        initialGenders.add(p.gender);
+      }
+      const primaryGender: CharacterGender =
+        initialGenders.has("female") && !initialGenders.has("male")
+          ? "female"
+          : "male";
+      const secondaryGender: CharacterGender =
+        primaryGender === "male" ? "female" : "male";
+
+      const primaryAssets = await loadGameAssets(
+        app,
+        primaryGender,
+        jlptLevel,
+        {
+          character: spriteFramesFor(primaryGender),
           monsters: [],
           miniBosses: effectiveBossPath ? [effectiveBossPath] : [],
           captain: null,
@@ -128,47 +172,73 @@ export function MultiplayerPixiStage({
             mid: resolveAssetUrl(`/backgrounds/${levelSlug}/mid.webp`),
             ground: resolveAssetUrl(`/backgrounds/${levelSlug}/ground.webp`),
           },
-        }),
-        loadGameAssets(app, "female", jlptLevel, {
-          character: {
-            portrait: null,
-            idle: [...YUKI_SPRITE_FRAMES.idle],
-            run: [...YUKI_SPRITE_FRAMES.run],
-            attack: [...YUKI_SPRITE_FRAMES.attack],
-            hurt: [...YUKI_SPRITE_FRAMES.hurt],
-            jump: [...YUKI_SPRITE_FRAMES.jump],
-          },
-          monsters: [],
-          miniBosses: effectiveBossPath ? [effectiveBossPath] : [],
-          captain: null,
-          boss: effectiveBossPath,
-          bosses: effectiveBossPath ? [effectiveBossPath] : [],
-          backgrounds: {},
-        }),
-      ]);
+        },
+      );
 
       if (cancelled) {
-        maleAssets.disposeGenerated();
-        femaleAssets.disposeGenerated();
+        primaryAssets.disposeGenerated();
         app.destroy(true, { children: true, texture: false });
         return;
       }
 
-      disposeFns.push(
-        maleAssets.disposeGenerated,
-        femaleAssets.disposeGenerated,
-      );
+      disposeFns.push(primaryAssets.disposeGenerated);
 
-      const framesByGender: Record<CharacterGender, LoadedPlayerFrames> = {
-        male: maleAssets.playerFrames,
-        female: femaleAssets.playerFrames,
+      const framesByGender: Partial<
+        Record<CharacterGender, LoadedPlayerFrames>
+      > = {
+        [primaryGender]: primaryAssets.playerFrames,
       };
+      const loadingGenderPromises = new Map<
+        CharacterGender,
+        Promise<LoadedPlayerFrames | null>
+      >();
+
+      const ensureGenderFrames = (
+        g: CharacterGender,
+        onReady: () => void,
+      ): LoadedPlayerFrames => {
+        const existing = framesByGender[g];
+        if (existing) return existing;
+        if (!loadingGenderPromises.has(g)) {
+          const task = loadPlayerOnlyAssets(app, g, spriteFramesFor(g)).then(
+            (bundle) => {
+              if (cancelled) {
+                bundle.dispose();
+                return null;
+              }
+              disposeFns.push(bundle.dispose);
+              framesByGender[g] = bundle.frames;
+              onReady();
+              return bundle.frames;
+            },
+          );
+          loadingGenderPromises.set(g, task);
+        }
+        return primaryAssets.playerFrames;
+      };
+
+      // Bila pemain bergender lain sudah ada saat mount, muat paralel sejak awal
+      if (initialGenders.has(secondaryGender)) {
+        const extraBundle = await loadPlayerOnlyAssets(
+          app,
+          secondaryGender,
+          spriteFramesFor(secondaryGender),
+        );
+        if (cancelled) {
+          extraBundle.dispose();
+          for (const fn of disposeFns) fn();
+          app.destroy(true, { children: true, texture: false });
+          return;
+        }
+        disposeFns.push(extraBundle.dispose);
+        framesByGender[secondaryGender] = extraBundle.frames;
+      }
 
       const stageW = Math.max(320, app.screen.width);
       const stageH = Math.max(180, app.screen.height);
 
       const parallax = new ParallaxController(
-        maleAssets.parallaxTextures,
+        primaryAssets.parallaxTextures,
         stageW,
         stageH,
       );
@@ -204,14 +274,21 @@ export function MultiplayerPixiStage({
           const nextAnchors: Record<string, { x: number; y: number }> = {};
           ordered.slice(0, 2).forEach((p, idx) => {
             let slot = partySlots.get(p.characterId);
-            if (!slot || slot.gender !== p.gender) {
+            const hasExactGenderFrames = Boolean(framesByGender[p.gender]);
+            const resolvedFrames = ensureGenderFrames(p.gender, () => {
+              syncVersusLayout(useMultiplayerStore.getState().versusPlayers);
+            });
+            const effectiveSlotGender = hasExactGenderFrames
+              ? p.gender
+              : primaryGender;
+            if (!slot || slot.gender !== effectiveSlotGender) {
               if (slot) {
                 app.stage.removeChild(slot.entity.container, slot.nameLabel);
                 slot.nameLabel.destroy();
               }
               const entity = new PlayerEntity(
-                framesByGender[p.gender],
-                p.gender,
+                resolvedFrames,
+                effectiveSlotGender,
               );
               const nameLabel = new Text({
                 text: p.isShadow ? `影 · ${p.name}` : p.name,
@@ -268,6 +345,32 @@ export function MultiplayerPixiStage({
 
         let lastCueSeq = useMultiplayerStore.getState().cueSeq;
         let shakeTimer = 0;
+
+        const syncVersusTicker = () => {
+          if (cancelled) return;
+          let hasFx = shakeTimer > 0 || floatingText.hasActiveItems();
+          if (!hasFx) {
+            for (const slot of partySlots.values()) {
+              if (slot.entity.hasActiveEffects()) {
+                hasFx = true;
+                break;
+              }
+            }
+          }
+          const decision = resolveMultiplayerTickerPolicy({
+            hidden: typeof document !== "undefined" && document.hidden,
+            hasActiveEffects: hasFx,
+            profile: perfProfile,
+          });
+          if (app.ticker.maxFPS !== decision.maxFPS) {
+            app.ticker.maxFPS = decision.maxFPS;
+          }
+          if (decision.running) {
+            if (!app.ticker.started) app.ticker.start();
+          } else if (app.ticker.started) {
+            app.ticker.stop();
+          }
+        };
 
         const handleVersusStore = (
           state: ReturnType<typeof useMultiplayerStore.getState>,
@@ -371,10 +474,18 @@ export function MultiplayerPixiStage({
               }
             }
           }
+
+          syncVersusTicker();
         };
 
         unsubscribe = useMultiplayerStore.subscribe(handleVersusStore);
         handleVersusStore(useMultiplayerStore.getState());
+
+        const onVersusVis = () => syncVersusTicker();
+        document.addEventListener("visibilitychange", onVersusVis);
+        removeVisibilityListener = () => {
+          document.removeEventListener("visibilitychange", onVersusVis);
+        };
 
         app.ticker.add((ticker) => {
           const deltaSec = Math.min(0.05, ticker.deltaMS / 1000);
@@ -393,16 +504,18 @@ export function MultiplayerPixiStage({
             app.stage.x = 0;
             app.stage.y = 0;
           }
+          syncVersusTicker();
         });
+        syncVersusTicker();
         return;
       }
 
       // --- Jalur Render Co-op Boss Raid ---
       const bossEntity = new MonsterEntity(
-        maleAssets.monsterFrames,
-        maleAssets.bossFramesList,
-        maleAssets.miniBossFrames,
-        maleAssets.captainFrames,
+        primaryAssets.monsterFrames,
+        primaryAssets.bossFramesList,
+        primaryAssets.miniBossFrames,
+        primaryAssets.captainFrames,
       );
       const shieldDome = new Graphics();
       shieldDome.circle(0, -84, 88).fill({ color: 0x38bdf8, alpha: 0.14 });
@@ -445,12 +558,22 @@ export function MultiplayerPixiStage({
 
         players.forEach((p, idx) => {
           let slot = partySlots.get(p.characterId);
-          if (!slot || slot.gender !== p.gender) {
+          const hasExactGenderFrames = Boolean(framesByGender[p.gender]);
+          const resolvedFrames = ensureGenderFrames(p.gender, () => {
+            syncPartyVisuals(useMultiplayerStore.getState().players);
+          });
+          const effectiveSlotGender = hasExactGenderFrames
+            ? p.gender
+            : primaryGender;
+          if (!slot || slot.gender !== effectiveSlotGender) {
             if (slot) {
               app.stage.removeChild(slot.entity.container, slot.nameLabel);
               slot.nameLabel.destroy();
             }
-            const entity = new PlayerEntity(framesByGender[p.gender], p.gender);
+            const entity = new PlayerEntity(
+              resolvedFrames,
+              effectiveSlotGender,
+            );
             const nameLabel = new Text({
               text: p.name,
               style: {
@@ -523,6 +646,35 @@ export function MultiplayerPixiStage({
 
       let lastCueSeq = useMultiplayerStore.getState().cueSeq;
       let shakeTimer = 0;
+
+      const syncCoopTicker = () => {
+        if (cancelled) return;
+        let hasFx =
+          shakeTimer > 0 ||
+          bossEntity.hasActiveEffects() ||
+          floatingText.hasActiveItems();
+        if (!hasFx) {
+          for (const slot of partySlots.values()) {
+            if (slot.entity.hasActiveEffects()) {
+              hasFx = true;
+              break;
+            }
+          }
+        }
+        const decision = resolveMultiplayerTickerPolicy({
+          hidden: typeof document !== "undefined" && document.hidden,
+          hasActiveEffects: hasFx,
+          profile: perfProfile,
+        });
+        if (app.ticker.maxFPS !== decision.maxFPS) {
+          app.ticker.maxFPS = decision.maxFPS;
+        }
+        if (decision.running) {
+          if (!app.ticker.started) app.ticker.start();
+        } else if (app.ticker.started) {
+          app.ticker.stop();
+        }
+      };
 
       const handleStore = (
         state: ReturnType<typeof useMultiplayerStore.getState>,
@@ -655,10 +807,18 @@ export function MultiplayerPixiStage({
             }
           }
         }
+
+        syncCoopTicker();
       };
 
       unsubscribe = useMultiplayerStore.subscribe(handleStore);
       handleStore(useMultiplayerStore.getState());
+
+      const onCoopVis = () => syncCoopTicker();
+      document.addEventListener("visibilitychange", onCoopVis);
+      removeVisibilityListener = () => {
+        document.removeEventListener("visibilitychange", onCoopVis);
+      };
 
       app.ticker.add((ticker) => {
         const deltaSec = Math.min(0.05, ticker.deltaMS / 1000);
@@ -682,18 +842,21 @@ export function MultiplayerPixiStage({
           app.stage.x = 0;
           app.stage.y = 0;
         }
+        syncCoopTicker();
       });
+      syncCoopTicker();
     }
 
     void boot();
 
     return () => {
       cancelled = true;
+      removeVisibilityListener();
       unsubscribe();
       resizeObserver?.disconnect();
       if (initialized) {
-        for (const fn of disposeFns) fn();
         app.destroy(true, { children: true, texture: false });
+        for (const fn of disposeFns) fn();
       }
     };
   }, [mode, jlptLevel, bossSpritePath, myCharacterId]);
@@ -776,7 +939,7 @@ export function MultiplayerPixiStage({
 
       {mode === "coop" && boss ? (
         <div
-          className={`pointer-events-none absolute top-3 right-3 w-56 rounded-xl border bg-night-950/88 p-2.5 backdrop-blur-sm sm:w-68 ${
+          className={`pointer-events-none absolute top-3 right-3 w-56 rounded-xl border bg-night-950/92 p-2.5 sm:w-68 ${
             boss.enraged
               ? "border-rose-400 shadow-lg shadow-rose-700/40"
               : boss.tier === "mini_boss"
