@@ -5,8 +5,54 @@ export const TURNSTILE_SITEVERIFY_URL =
 export const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 export const TURNSTILE_SCRIPT_RETRY_DELAYS_MS = [1_200, 2_500] as const;
+export const TURNSTILE_SCRIPT_LOAD_TIMEOUT_MS = 10_000;
+export const TURNSTILE_WIDGET_STALL_TIMEOUT_MS = 18_000;
+export const TURNSTILE_MAX_AUTO_ERROR_RETRIES = 1;
 export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token";
 export const MAX_TURNSTILE_TOKEN_LENGTH = 2048;
+
+const TRANSIENT_TURNSTILE_ERROR_CODES = new Set([
+  "110600",
+  "110620",
+  "200500",
+  "300030",
+  "600010",
+]);
+
+export function sanitizeTurnstileErrorCode(
+  errorCode?: string | number,
+): string | null {
+  if (errorCode === undefined || errorCode === null) return null;
+  const trimmed = String(errorCode).trim();
+  if (!/^[a-zA-Z0-9_-]{1,24}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function isTransientTurnstileErrorCode(
+  errorCode?: string | number,
+): boolean {
+  const code = sanitizeTurnstileErrorCode(errorCode);
+  return code !== null && TRANSIENT_TURNSTILE_ERROR_CODES.has(code);
+}
+
+export function formatTurnstileClientError(
+  errorCode?: string | number,
+): string {
+  const code = sanitizeTurnstileErrorCode(errorCode);
+  if (code === "110200") {
+    return "Domain situs belum diizinkan pada konfigurasi Cloudflare Turnstile (Kode: 110200).";
+  }
+  if (code?.startsWith("1106")) {
+    return `Waktu verifikasi Cloudflare habis karena jaringan lambat. Ketuk Muat Ulang Verifikasi (Kode: ${code}).`;
+  }
+  if (code && (code.startsWith("300") || code.startsWith("600"))) {
+    return `Verifikasi Cloudflare gagal diproses pada jaringan ini. Ketuk Muat Ulang Verifikasi, ganti ke Wi-Fi, atau aktifkan DNS Pribadi (Kode: ${code}).`;
+  }
+  if (code) {
+    return `Verifikasi keamanan gagal diproses. Ketuk Muat Ulang Verifikasi atau nonaktifkan pemblokir skrip lalu coba lagi (Kode: ${code}).`;
+  }
+  return "Verifikasi keamanan gagal diproses. Ketuk Muat Ulang Verifikasi atau nonaktifkan pemblokir skrip lalu coba lagi.";
+}
 
 export function getTurnstileScriptRetryDelayMs(
   failedAttempt: number,

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   extractTurnstileToken,
+  formatTurnstileClientError,
   getTurnstileConfig,
   getTurnstilePublicConfig,
   getTurnstileScriptRetryDelayMs,
+  isTransientTurnstileErrorCode,
   MAX_TURNSTILE_TOKEN_LENGTH,
   resolveTurnstileHostnames,
+  sanitizeTurnstileErrorCode,
   TURNSTILE_TOKEN_HEADER,
   verifyTurnstileRequest,
 } from "./turnstile";
@@ -271,5 +274,25 @@ describe("extractTurnstileToken & verifyTurnstileRequest", () => {
     expect(getTurnstileScriptRetryDelayMs(1)).toBe(1_200);
     expect(getTurnstileScriptRetryDelayMs(2)).toBe(2_500);
     expect(getTurnstileScriptRetryDelayMs(3)).toBeNull();
+  });
+
+  test("diagnostik kode error klien Turnstile membedakan transien dan memformat pesan aman", () => {
+    expect(sanitizeTurnstileErrorCode("600010")).toBe("600010");
+    expect(sanitizeTurnstileErrorCode(300030)).toBe("300030");
+    expect(sanitizeTurnstileErrorCode("<script>")).toBeNull();
+    expect(sanitizeTurnstileErrorCode("")).toBeNull();
+
+    expect(isTransientTurnstileErrorCode("110600")).toBe(true);
+    expect(isTransientTurnstileErrorCode("300030")).toBe(true);
+    expect(isTransientTurnstileErrorCode("600010")).toBe(true);
+    expect(isTransientTurnstileErrorCode("110200")).toBe(false);
+
+    expect(formatTurnstileClientError("110200")).toContain("110200");
+    expect(formatTurnstileClientError("110600")).toContain("jaringan lambat");
+    expect(formatTurnstileClientError("300030")).toContain("DNS Pribadi");
+    expect(formatTurnstileClientError("600010")).toContain("600010");
+    expect(formatTurnstileClientError("999999")).toContain("(Kode: 999999)");
+    expect(formatTurnstileClientError("<invalid>")).not.toContain("Kode:");
+    expect(formatTurnstileClientError(undefined)).not.toContain("Kode:");
   });
 });

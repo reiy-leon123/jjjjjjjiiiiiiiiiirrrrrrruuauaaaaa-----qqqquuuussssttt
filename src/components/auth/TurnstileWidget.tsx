@@ -3,8 +3,13 @@
 import { RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  formatTurnstileClientError,
   getTurnstileScriptRetryDelayMs,
+  isTransientTurnstileErrorCode,
+  TURNSTILE_MAX_AUTO_ERROR_RETRIES,
+  TURNSTILE_SCRIPT_LOAD_TIMEOUT_MS,
   TURNSTILE_SCRIPT_URL,
+  TURNSTILE_WIDGET_STALL_TIMEOUT_MS,
   type TurnstileAction,
 } from "@/lib/turnstile";
 
@@ -20,10 +25,12 @@ interface TurnstileRenderOptions {
   action: TurnstileAction;
   theme?: "dark" | "light" | "auto";
   size?: "normal" | "flexible" | "compact";
+  retry?: "auto" | "never";
+  "retry-interval"?: number;
   callback?: (token: string) => void;
   "expired-callback"?: () => void;
   "timeout-callback"?: () => void;
-  "error-callback"?: () => void;
+  "error-callback"?: (errorCode?: string | number) => boolean | undefined;
 }
 
 interface TurnstileApi {
@@ -59,12 +66,14 @@ export function TurnstileWidget({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<TurnstileWidgetId | null>(null);
   const lastResetSignalRef = useRef(resetSignal);
+  const autoErrorRetryCountRef = useRef(0);
   const onTokenChangeRef = useRef(onTokenChange);
   const onErrorChangeRef = useRef(onErrorChange);
 
   const [scriptStatus, setScriptStatus] = useState<ScriptStatus>("loading");
   const [loadAttempt, setLoadAttempt] = useState(1);
   const [loadCycle, setLoadCycle] = useState(0);
+  const [renderCycle, setRenderCycle] = useState(0);
   const [widgetCanRetry, setWidgetCanRetry] = useState(false);
 
   useEffect(() => {
@@ -92,14 +101,31 @@ export function TurnstileWidget({
 
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let loadTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
     let attachedScript: HTMLScriptElement | null = null;
     let currentAttempt = 1;
 
+    const clearLoadTimeout = () => {
+      if (loadTimeoutTimer !== null) {
+        clearTimeout(loadTimeoutTimer);
+        loadTimeoutTimer = null;
+      }
+    };
+
     const detachListeners = () => {
+      clearLoadTimeout();
       if (!attachedScript) return;
       attachedScript.removeEventListener("load", handleLoad);
       attachedScript.removeEventListener("error", handleError);
       attachedScript = null;
+    };
+
+    const armLoadTimeout = () => {
+      clearLoadTimeout();
+      loadTimeoutTimer = setTimeout(() => {
+        loadTimeoutTimer = null;
+        handleError();
+      }, TURNSTILE_SCRIPT_LOAD_TIMEOUT_MS);
     };
 
     const handleLoad = () => {
@@ -160,6 +186,7 @@ export function TurnstileWidget({
           attachedScript = existing;
           existing.addEventListener("load", handleLoad, { once: true });
           existing.addEventListener("error", handleError, { once: true });
+          armLoadTimeout();
           return;
         }
         existing.remove();
@@ -176,6 +203,7 @@ export function TurnstileWidget({
       script.addEventListener("load", handleLoad, { once: true });
       script.addEventListener("error", handleError, { once: true });
       document.head.appendChild(script);
+      armLoadTimeout();
     };
 
     setScriptStatus("loading");
@@ -215,17 +243,46 @@ export function TurnstileWidget({
       return;
     }
 
-    const widgetId = window.turnstile.render(containerRef.current, {
+    const widgetContainer = containerRef.current;
+    widgetContainer.dataset.cfRenderCycle = String(renderCycle);
+
+    autoErrorRetryCountRef.current = 0;
+    let stallTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearStallTimer = () => {
+      if (stallTimer !== null) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+
+    const armStallTimer = () => {
+      clearStallTimer();
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        setWidgetCanRetry(true);
+        onTokenChangeRef.current("");
+        onErrorChangeRef.current?.(
+          "Verifikasi Cloudflare terlalu lama merespons di jaringan ini. Ketuk Muat Ulang Verifikasi, ganti ke Wi-Fi, atau aktifkan DNS Pribadi.",
+        );
+      }, TURNSTILE_WIDGET_STALL_TIMEOUT_MS);
+    };
+
+    const widgetId = window.turnstile.render(widgetContainer, {
       sitekey: siteKey,
       action,
       theme: "dark",
       size: "flexible",
+      retry: "auto",
+      "retry-interval": 3_000,
       callback: (token: string) => {
+        clearStallTimer();
         setWidgetCanRetry(false);
         onErrorChangeRef.current?.(null);
         onTokenChangeRef.current(token);
       },
       "expired-callback": () => {
+        clearStallTimer();
         setWidgetCanRetry(true);
         onTokenChangeRef.current("");
         onErrorChangeRef.current?.(
@@ -233,23 +290,35 @@ export function TurnstileWidget({
         );
       },
       "timeout-callback": () => {
+        clearStallTimer();
         setWidgetCanRetry(true);
         onTokenChangeRef.current("");
         onErrorChangeRef.current?.(
           "Waktu verifikasi habis. Muat ulang kotak verifikasi lalu coba lagi.",
         );
       },
-      "error-callback": () => {
+      "error-callback": (errorCode?: string | number) => {
+        if (
+          isTransientTurnstileErrorCode(errorCode) &&
+          autoErrorRetryCountRef.current < TURNSTILE_MAX_AUTO_ERROR_RETRIES
+        ) {
+          autoErrorRetryCountRef.current += 1;
+          onTokenChangeRef.current("");
+          armStallTimer();
+          return false;
+        }
+        clearStallTimer();
         setWidgetCanRetry(true);
         onTokenChangeRef.current("");
-        onErrorChangeRef.current?.(
-          "Verifikasi keamanan gagal diproses. Muat ulang verifikasi atau nonaktifkan pemblokir skrip lalu coba lagi.",
-        );
+        onErrorChangeRef.current?.(formatTurnstileClientError(errorCode));
+        return true;
       },
     });
     widgetIdRef.current = widgetId;
+    armStallTimer();
 
     return () => {
+      clearStallTimer();
       const currentId = widgetIdRef.current;
       widgetIdRef.current = null;
       if (currentId !== null && window.turnstile?.remove) {
@@ -261,7 +330,7 @@ export function TurnstileWidget({
       }
       onTokenChangeRef.current("");
     };
-  }, [scriptStatus, siteKey, action]);
+  }, [scriptStatus, siteKey, action, renderCycle]);
 
   useEffect(() => {
     if (resetSignal === lastResetSignalRef.current) return;
@@ -285,15 +354,16 @@ export function TurnstileWidget({
     setWidgetCanRetry(false);
     onErrorChangeRef.current?.(null);
     onTokenChangeRef.current("");
-    if (widgetIdRef.current !== null && window.turnstile?.reset) {
+    const currentId = widgetIdRef.current;
+    widgetIdRef.current = null;
+    if (currentId !== null && window.turnstile?.remove) {
       try {
-        window.turnstile.reset(widgetIdRef.current);
-        return;
+        window.turnstile.remove(currentId);
       } catch {
-        // Fallback ke reload skrip penuh jika reset widget gagal
+        // Widget dapat sudah terlepas sebelum dirender ulang secara bersih
       }
     }
-    triggerScriptReload();
+    setRenderCycle((prev) => prev + 1);
   }
 
   return (
