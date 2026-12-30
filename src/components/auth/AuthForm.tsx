@@ -138,7 +138,7 @@ export function AuthForm({
   }
 
   return (
-    <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-night-900/95 p-7 shadow-2xl shadow-black/60 backdrop-blur">
+    <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-night-900/95 p-4 shadow-2xl shadow-black/60 backdrop-blur sm:p-7">
       <div className="mb-6 text-center">
         <div className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border border-crimson-500/40 bg-crimson-500/10 px-3.5 py-1 text-xs font-semibold tracking-wider text-rose-200 uppercase">
           <ScrollText className="h-3.5 w-3.5 text-gold-400" />

@@ -2,8 +2,18 @@ import { resolveTrustedOrigins } from "./origin-guard";
 
 export const TURNSTILE_SITEVERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+export const TURNSTILE_SCRIPT_URL =
+  "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+export const TURNSTILE_SCRIPT_RETRY_DELAYS_MS = [1_200, 2_500] as const;
 export const TURNSTILE_TOKEN_HEADER = "x-turnstile-token";
 export const MAX_TURNSTILE_TOKEN_LENGTH = 2048;
+
+export function getTurnstileScriptRetryDelayMs(
+  failedAttempt: number,
+): number | null {
+  if (!Number.isInteger(failedAttempt) || failedAttempt < 1) return null;
+  return TURNSTILE_SCRIPT_RETRY_DELAYS_MS[failedAttempt - 1] ?? null;
+}
 
 export type TurnstileAction = "login" | "register";
 

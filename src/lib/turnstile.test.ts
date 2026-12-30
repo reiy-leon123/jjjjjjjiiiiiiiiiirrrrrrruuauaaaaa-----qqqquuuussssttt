@@ -3,6 +3,7 @@ import {
   extractTurnstileToken,
   getTurnstileConfig,
   getTurnstilePublicConfig,
+  getTurnstileScriptRetryDelayMs,
   MAX_TURNSTILE_TOKEN_LENGTH,
   resolveTurnstileHostnames,
   TURNSTILE_TOKEN_HEADER,
@@ -234,5 +235,12 @@ describe("extractTurnstileToken & verifyTurnstileRequest", () => {
     expect(capturedBody).toContain("secret=0x4AAAAAAA_secret");
     expect(capturedBody).toContain("response=tok-valid");
     expect(capturedBody).not.toContain("remoteip=");
+  });
+
+  test("backoff retry skrip Turnstile mencoba 2 kali lalu berhenti", () => {
+    expect(getTurnstileScriptRetryDelayMs(0)).toBeNull();
+    expect(getTurnstileScriptRetryDelayMs(1)).toBe(1_200);
+    expect(getTurnstileScriptRetryDelayMs(2)).toBe(2_500);
+    expect(getTurnstileScriptRetryDelayMs(3)).toBeNull();
   });
 });
