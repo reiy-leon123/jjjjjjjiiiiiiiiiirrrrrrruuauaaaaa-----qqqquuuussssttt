@@ -45,6 +45,101 @@ export interface VoicePolicySnapshot {
   isPermanentBan: boolean;
 }
 
+export interface VoiceParticipantView {
+  characterId: string;
+  joined: boolean;
+  publishing: boolean;
+  mutedByHost: boolean;
+  canSpeak: boolean;
+  trackId: string | null;
+}
+
+export interface StoredVoiceRemoteSubscription {
+  targetCharacterId: string;
+  mid: string;
+  trackName: string;
+}
+
+export interface StoredVoiceSession {
+  characterId: string;
+  sfuSessionId: string;
+  joinedAt: number;
+  lastVoiceActivityAt: number;
+  lastUsageReportedAt: number;
+  publishedMid: string | null;
+  publishedTrackName: string | null;
+  subscribedTracks: StoredVoiceRemoteSubscription[];
+}
+
+export interface VoiceRoomPersistedState {
+  capReached: boolean;
+  capCheckedAt: number;
+  sessions: Record<string, StoredVoiceSession>;
+  policies: Record<string, VoicePolicySnapshot>;
+}
+
+export type VoiceForcedMuteReason =
+  | "host_muted"
+  | "chat_banned"
+  | "chat_muted"
+  | "public_coop_gate"
+  | "kicked"
+  | "afk_timeout"
+  | "monthly_cap_reached";
+
+export type VoiceClientMessage =
+  | { type: "VOICE_JOIN" }
+  | { type: "VOICE_LEAVE" }
+  | { type: "VOICE_PUBLISH_OFFER"; sdp: string; mid: string }
+  | { type: "VOICE_UNPUBLISH" }
+  | { type: "VOICE_PULL_TRACKS"; targetCharacterIds: string[] }
+  | { type: "VOICE_RENEGOTIATE_ANSWER"; sdp: string }
+  | { type: "VOICE_BLOCK_SYNC" };
+
+export type VoiceServerMessage =
+  | {
+      type: "VOICE_JOINED";
+      iceServers: VoiceIceServer[];
+      canSpeak: boolean;
+      speakBlockedReason: string | null;
+      speakBlockedMessage: string | null;
+      participants: VoiceParticipantView[];
+    }
+  | {
+      type: "VOICE_SDP_ANSWER";
+      sdp: string;
+      requiresImmediateRenegotiation: boolean;
+      mid?: string;
+      trackId?: string;
+    }
+  | {
+      type: "VOICE_SDP_OFFER";
+      sdp: string;
+      requiresImmediateRenegotiation: boolean;
+      pulledTracks: Array<{
+        characterId: string;
+        mid: string;
+        trackId: string;
+      }>;
+    }
+  | {
+      type: "VOICE_STATE_UPDATE";
+      voiceEnabled: boolean;
+      voiceCapReached: boolean;
+      participants: VoiceParticipantView[];
+    }
+  | {
+      type: "VOICE_FORCED_MUTE";
+      reason: VoiceForcedMuteReason;
+      message: string;
+    }
+  | {
+      type: "VOICE_ERROR";
+      code?: string;
+      message: string;
+      retryAfterMs?: number;
+    };
+
 export interface MultiplayerChatClaims {
   canGlobalChat: boolean;
   isModerator: boolean;
@@ -357,7 +452,8 @@ export type ClientToServerMessage =
   | { type: "KICK_PLAYER"; targetCharacterId: string }
   | { type: "VOTE_KICK"; targetCharacterId: string }
   | { type: "RETURN_TO_LOBBY" }
-  | { type: "LEAVE_ROOM" };
+  | { type: "LEAVE_ROOM" }
+  | VoiceClientMessage;
 
 export type ServerToClientMessage =
   | { type: "PONG"; ts: number }
@@ -382,6 +478,9 @@ export type ServerToClientMessage =
       chatHistory: RoomChatMessageItem[];
       lastGlobalShareAt: number | null;
       activeVoteKick: VoteKickStateView | null;
+      voiceEnabled: boolean;
+      voiceCapReached: boolean;
+      voiceParticipants: VoiceParticipantView[];
     }
   | { type: "COUNTDOWN"; sec: number }
   | { type: "ROUND_START"; round: ActiveRoundView }
@@ -423,7 +522,8 @@ export type ServerToClientMessage =
   | { type: "KICKED"; reason: string; by: "host" | "vote" }
   | { type: "CHAT_ERROR"; message: string; retryAfterMs?: number }
   | { type: "GLOBAL_SHARE_OK"; sharedAt: number }
-  | { type: "ERROR"; message: string };
+  | { type: "ERROR"; message: string }
+  | VoiceServerMessage;
 
 // --- Kontrak Versus 1v1 Arena (Tahap 6B) ---
 
@@ -574,7 +674,8 @@ export type VersusClientToServerMessage =
   | { type: "KICK_PLAYER"; targetCharacterId: string }
   | { type: "REQUEST_REMATCH" }
   | { type: "RETURN_TO_LOBBY" }
-  | { type: "LEAVE_ROOM" };
+  | { type: "LEAVE_ROOM" }
+  | VoiceClientMessage;
 
 export type VersusServerToClientMessage =
   | { type: "PONG"; ts: number }
@@ -596,6 +697,9 @@ export type VersusServerToClientMessage =
       chatEnabled: boolean;
       chatHistory: RoomChatMessageItem[];
       lastGlobalShareAt: number | null;
+      voiceEnabled: boolean;
+      voiceCapReached: boolean;
+      voiceParticipants: VoiceParticipantView[];
     }
   | { type: "COUNTDOWN"; sec: number }
   | { type: "ROUND_START"; round: VersusActiveRoundView }
@@ -618,7 +722,8 @@ export type VersusServerToClientMessage =
   | { type: "KICKED"; reason: string; by: "host" }
   | { type: "CHAT_ERROR"; message: string; retryAfterMs?: number }
   | { type: "GLOBAL_SHARE_OK"; sharedAt: number }
-  | { type: "ERROR"; message: string };
+  | { type: "ERROR"; message: string }
+  | VoiceServerMessage;
 
 export type QueueServerMessage =
   | {

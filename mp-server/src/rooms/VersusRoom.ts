@@ -23,6 +23,14 @@ import {
   VERSUS_RANKED_ROUNDS,
 } from "../lib/combat";
 import { simulateGhostRoundAnswer } from "../lib/ghost";
+import {
+  createEmptyVoiceRoomState,
+  isVoiceClientMessage,
+  MAX_VOICE_SDP_PAYLOAD_BYTES,
+  RoomVoiceController,
+  type VoiceRoomCallbacks,
+  type VoiceRoomContext,
+} from "../lib/room-voice-controller";
 import { postInternalApi } from "../lib/s2s";
 import { verifyTicketJwt } from "../lib/security";
 import type {
@@ -30,6 +38,7 @@ import type {
   GhostOpponentProfile,
   InternalQuestionItem,
   JlptLevel,
+  MultiplayerChatClaims,
   RoomChatMessageItem,
   VerifiedMistakeItem,
   VerifiedTicketPayload,
@@ -44,6 +53,7 @@ import type {
   VersusRoundRevealView,
   VersusServerToClientMessage,
   VersusWinReason,
+  VoiceRoomPersistedState,
 } from "../types";
 
 const MAX_PAYLOAD_BYTES = 2048;
@@ -96,6 +106,7 @@ interface InternalVersusPlayer {
   chatStrikeCount?: number;
   spamFlagged?: boolean;
   recentChatMessages?: RecentChatMessage[];
+  chatClaims?: MultiplayerChatClaims;
   roundTimings: Array<{ correct: boolean; answerMs: number }>;
   mistakes: VerifiedMistakeItem[];
   cosmetics: VerifiedTicketPayload["cosmetics"];
@@ -140,6 +151,7 @@ interface StoredVersusState {
   kickedCharacterIds?: string[];
   lastGlobalShareAt?: number | null;
   opponentJoinDeadlineAt: number | null;
+  voice?: VoiceRoomPersistedState;
   lastActivityAt: number;
 }
 
@@ -150,11 +162,50 @@ interface SocketMeta {
 export class VersusRoom implements DurableObject {
   private readonly ctx: DurableObjectState;
   private readonly env: Env;
+  private readonly voice: RoomVoiceController;
   private state: StoredVersusState | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
     this.env = env;
+    this.voice = new RoomVoiceController(env, "VersusRoom");
+  }
+
+  private ensureVoiceState(state: StoredVersusState): VoiceRoomPersistedState {
+    if (!state.voice) {
+      state.voice = createEmptyVoiceRoomState();
+    }
+    return state.voice;
+  }
+
+  private toVoiceContext(state: StoredVersusState): VoiceRoomContext {
+    return {
+      roomCode: state.code,
+      roomType:
+        state.mode === "versus_friendly" ? "versus_friendly" : "versus_ranked",
+      isPublicCoop: false,
+      phase: state.phase,
+      lastActivityAt: state.lastActivityAt,
+      players: state.players,
+      voice: this.ensureVoiceState(state),
+    };
+  }
+
+  private toVoiceCallbacks(state: StoredVersusState): VoiceRoomCallbacks {
+    return {
+      saveState: () => this.saveState(state),
+      scheduleNextAlarm: () => this.scheduleNextAlarm(state),
+      sendToSocket: (ws, msg) => this.send(ws, msg),
+      sendToCharacter: (characterId, msg) => {
+        for (const ws of this.ctx.getWebSockets()) {
+          const meta = ws.deserializeAttachment() as SocketMeta | null;
+          if (meta?.characterId === characterId) {
+            this.send(ws, msg);
+          }
+        }
+      },
+      broadcast: (msg) => this.broadcast(msg),
+    };
   }
 
   private async loadState(): Promise<StoredVersusState | null> {
@@ -269,6 +320,15 @@ export class VersusRoom implements DurableObject {
       chatHistory:
         state.mode === "versus_friendly" ? (state.chatHistory ?? []) : [],
       lastGlobalShareAt: state.lastGlobalShareAt ?? null,
+      voiceEnabled:
+        state.mode === "versus_friendly" &&
+        this.voice.isEnabled("versus_friendly"),
+      voiceCapReached:
+        state.mode === "versus_friendly" && Boolean(state.voice?.capReached),
+      voiceParticipants:
+        state.mode === "versus_friendly"
+          ? this.voice.buildParticipantViews(this.toVoiceContext(state))
+          : [],
     };
   }
 
@@ -328,6 +388,7 @@ export class VersusRoom implements DurableObject {
       correctCount: 0,
       wrongCount: 0,
       critCount: 0,
+      chatClaims: ticket.chat,
       roundTimings: [],
       mistakes: [],
       cosmetics: ticket.cosmetics,
@@ -392,6 +453,15 @@ export class VersusRoom implements DurableObject {
 
     if (state.phase === "LOBBY" || state.phase === "MATCH_ENDED") {
       deadlines.push(state.lastActivityAt + IDLE_DESTROY_MS);
+    }
+
+    if (state.mode === "versus_friendly") {
+      const voiceDeadline = this.voice.getNextAlarmDeadline(
+        this.toVoiceContext(state),
+      );
+      if (voiceDeadline) {
+        deadlines.push(voiceDeadline);
+      }
     }
 
     if (deadlines.length > 0) {
@@ -634,6 +704,7 @@ export class VersusRoom implements DurableObject {
         kickedCharacterIds: [],
         lastGlobalShareAt: null,
         opponentJoinDeadlineAt: null,
+        voice: createEmptyVoiceRoomState(),
         lastActivityAt: nowMs,
       };
 
@@ -644,6 +715,14 @@ export class VersusRoom implements DurableObject {
 
     if (url.pathname === "/kick" && request.method === "POST") {
       const body = (await request.json()) as { characterId: string };
+      const kickState = await this.loadState();
+      if (kickState?.initialized && kickState.mode === "versus_friendly") {
+        await this.voice.teardownParticipant(
+          this.toVoiceContext(kickState),
+          this.toVoiceCallbacks(kickState),
+          body.characterId,
+        );
+      }
       for (const ws of this.ctx.getWebSockets()) {
         const meta = ws.deserializeAttachment() as SocketMeta | null;
         if (meta?.characterId === body.characterId) {
@@ -708,6 +787,7 @@ export class VersusRoom implements DurableObject {
         existingPlayer.name = payload.name;
         existingPlayer.gender = payload.gender;
         existingPlayer.cosmetics = payload.cosmetics;
+        existingPlayer.chatClaims = payload.chat;
         if (state.phase === "LOBBY") {
           existingPlayer.level = payload.level;
           existingPlayer.mmr = Math.max(
@@ -752,6 +832,12 @@ export class VersusRoom implements DurableObject {
         }
       }
 
+      if (state.mode === "versus_friendly") {
+        await this.voice.refreshCapStatusIfStale(
+          this.toVoiceContext(state),
+          this.toVoiceCallbacks(state),
+        );
+      }
       await this.saveState(state);
       this.broadcast(this.buildRoomStateMsg(state));
 
@@ -779,7 +865,7 @@ export class VersusRoom implements DurableObject {
       typeof rawMessage === "string"
         ? rawMessage
         : new TextDecoder().decode(rawMessage);
-    if (rawStr.length > MAX_CONFIG_PAYLOAD_BYTES) {
+    if (rawStr.length > MAX_VOICE_SDP_PAYLOAD_BYTES) {
       this.send(ws, { type: "ERROR", message: "Payload terlalu besar." });
       return;
     }
@@ -798,10 +884,14 @@ export class VersusRoom implements DurableObject {
       return;
     }
 
-    if (
-      rawStr.length > MAX_PAYLOAD_BYTES &&
-      msg.type !== "UPDATE_FRIENDLY_CONFIG"
-    ) {
+    const maxAllowedBytes =
+      msg.type === "UPDATE_FRIENDLY_CONFIG"
+        ? MAX_CONFIG_PAYLOAD_BYTES
+        : msg.type === "VOICE_PUBLISH_OFFER" ||
+            msg.type === "VOICE_RENEGOTIATE_ANSWER"
+          ? MAX_VOICE_SDP_PAYLOAD_BYTES
+          : MAX_PAYLOAD_BYTES;
+    if (rawStr.length > maxAllowedBytes) {
       this.send(ws, { type: "ERROR", message: "Payload terlalu besar." });
       return;
     }
@@ -813,6 +903,17 @@ export class VersusRoom implements DurableObject {
       player.disconnectDeadlineAt = null;
       await this.saveState(state);
       this.broadcast(this.buildRoomStateMsg(state));
+    }
+
+    if (isVoiceClientMessage(msg)) {
+      await this.voice.handleClientMessage(
+        this.toVoiceContext(state),
+        this.toVoiceCallbacks(state),
+        ws,
+        player.characterId,
+        msg,
+      );
+      return;
     }
 
     switch (msg.type) {
@@ -1254,6 +1355,12 @@ export class VersusRoom implements DurableObject {
           nowMs,
         );
         await this.saveState(state);
+        await this.voice.handleHostMuteChange(
+          this.toVoiceContext(state),
+          this.toVoiceCallbacks(state),
+          target.characterId,
+          target.chatMutedByHost,
+        );
         this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
         this.broadcast(this.buildRoomStateMsg(state));
         return;
@@ -1283,6 +1390,17 @@ export class VersusRoom implements DurableObject {
         }
         const reason = `${player.name} mengeluarkan ${target.name} dari lobby.`;
         const sysMsg = this.appendSystemChat(state, reason, nowMs);
+
+        await this.voice.teardownParticipant(
+          this.toVoiceContext(state),
+          this.toVoiceCallbacks(state),
+          target.characterId,
+          {
+            notifyReason: "kicked",
+            notifyMessage:
+              "Koneksi suara diputus karena kamu dikeluarkan dari room.",
+          },
+        );
 
         for (const otherWs of this.ctx.getWebSockets()) {
           const otherMeta =
@@ -1437,6 +1555,14 @@ export class VersusRoom implements DurableObject {
     player.connected = false;
     player.disconnectDeadlineAt = null;
 
+    if (state.mode === "versus_friendly") {
+      await this.voice.teardownParticipant(
+        this.toVoiceContext(state),
+        this.toVoiceCallbacks(state),
+        characterId,
+      );
+    }
+
     if (state.phase === "LOBBY") {
       delete state.players[characterId];
       const remaining = Object.values(state.players);
@@ -1583,11 +1709,23 @@ export class VersusRoom implements DurableObject {
       connectedReal === 0 &&
       nowMs - state.lastActivityAt >= IDLE_DESTROY_MS
     ) {
+      if (state.mode === "versus_friendly") {
+        await this.voice.teardownAll(
+          this.toVoiceContext(state),
+          this.toVoiceCallbacks(state),
+        );
+      }
       await this.ctx.storage.deleteAll();
       this.state = null;
       return;
     }
 
+    if (state.mode === "versus_friendly") {
+      await this.voice.handleAlarmTick(
+        this.toVoiceContext(state),
+        this.toVoiceCallbacks(state),
+      );
+    }
     await this.scheduleNextAlarm(state);
   }
 

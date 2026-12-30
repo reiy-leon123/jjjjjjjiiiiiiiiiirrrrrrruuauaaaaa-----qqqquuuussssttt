@@ -34,6 +34,14 @@ import {
   resolveCoopRound,
   sanitizeCustomLessonIds,
 } from "../lib/combat";
+import {
+  createEmptyVoiceRoomState,
+  isVoiceClientMessage,
+  MAX_VOICE_SDP_PAYLOAD_BYTES,
+  RoomVoiceController,
+  type VoiceRoomCallbacks,
+  type VoiceRoomContext,
+} from "../lib/room-voice-controller";
 import { postInternalApi } from "../lib/s2s";
 import { verifyTicketJwt } from "../lib/security";
 import type {
@@ -48,12 +56,14 @@ import type {
   JlptLevel,
   MatchSummaryPayload,
   MpDifficulty,
+  MultiplayerChatClaims,
   RaidBossView,
   RoomChatMessageItem,
   RoundRevealView,
   ServerToClientMessage,
   VerifiedMistakeItem,
   VerifiedTicketPayload,
+  VoiceRoomPersistedState,
   VoteKickStateView,
 } from "../types";
 
@@ -116,6 +126,7 @@ interface InternalPlayerRecord {
   spamFlagged?: boolean;
   recentChatMessages?: RecentChatMessage[];
   consecutiveMissedRounds?: number;
+  chatClaims?: MultiplayerChatClaims;
   mistakes: VerifiedMistakeItem[];
   cosmetics: VerifiedTicketPayload["cosmetics"];
 }
@@ -151,6 +162,7 @@ interface StoredRoomState {
   kickedCharacterIds?: string[];
   lastGlobalShareAt?: number | null;
   activeVoteKick?: VoteKickStateView | null;
+  voice?: VoiceRoomPersistedState;
   lastActivityAt: number;
 }
 
@@ -161,11 +173,49 @@ interface SocketMeta {
 export class CoopRaidRoom implements DurableObject {
   private readonly ctx: DurableObjectState;
   private readonly env: Env;
+  private readonly voice: RoomVoiceController;
   private state: StoredRoomState | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
     this.env = env;
+    this.voice = new RoomVoiceController(env, "CoopRaidRoom");
+  }
+
+  private ensureVoiceState(state: StoredRoomState): VoiceRoomPersistedState {
+    if (!state.voice) {
+      state.voice = createEmptyVoiceRoomState();
+    }
+    return state.voice;
+  }
+
+  private toVoiceContext(state: StoredRoomState): VoiceRoomContext {
+    return {
+      roomCode: state.code,
+      roomType: "coop",
+      isPublicCoop: state.isPublic,
+      phase: state.phase,
+      lastActivityAt: state.lastActivityAt,
+      players: state.players,
+      voice: this.ensureVoiceState(state),
+    };
+  }
+
+  private toVoiceCallbacks(state: StoredRoomState): VoiceRoomCallbacks {
+    return {
+      saveState: () => this.saveState(state),
+      scheduleNextAlarm: () => this.scheduleNextAlarm(state),
+      sendToSocket: (ws, msg) => this.send(ws, msg),
+      sendToCharacter: (characterId, msg) => {
+        for (const ws of this.ctx.getWebSockets()) {
+          const meta = ws.deserializeAttachment() as SocketMeta | null;
+          if (meta?.characterId === characterId) {
+            this.send(ws, msg);
+          }
+        }
+      },
+      broadcast: (msg) => this.broadcast(msg),
+    };
   }
 
   private async loadState(): Promise<StoredRoomState | null> {
@@ -279,6 +329,11 @@ export class CoopRaidRoom implements DurableObject {
       chatHistory: state.chatHistory ?? [],
       lastGlobalShareAt: state.lastGlobalShareAt ?? null,
       activeVoteKick: state.activeVoteKick ?? null,
+      voiceEnabled: this.voice.isEnabled("coop"),
+      voiceCapReached: Boolean(state.voice?.capReached),
+      voiceParticipants: this.voice.buildParticipantViews(
+        this.toVoiceContext(state),
+      ),
     };
   }
 
@@ -408,6 +463,13 @@ export class CoopRaidRoom implements DurableObject {
       deadlines.push(state.activeVoteKick.expiresAt);
     }
 
+    const voiceDeadline = this.voice.getNextAlarmDeadline(
+      this.toVoiceContext(state),
+    );
+    if (voiceDeadline) {
+      deadlines.push(voiceDeadline);
+    }
+
     if (deadlines.length > 0) {
       const next = Math.max(nowMs + 50, Math.min(...deadlines));
       await this.ctx.storage.setAlarm(next);
@@ -489,6 +551,7 @@ export class CoopRaidRoom implements DurableObject {
             critCount: 0,
             correctAnswerMsSum: 0,
             revivesGiven: 0,
+            chatClaims: body.host.chat,
             mistakes: [],
             cosmetics: body.host.cosmetics,
           },
@@ -510,6 +573,7 @@ export class CoopRaidRoom implements DurableObject {
         kickedCharacterIds: [],
         lastGlobalShareAt: null,
         activeVoteKick: null,
+        voice: createEmptyVoiceRoomState(),
         lastActivityAt: nowMs,
       };
 
@@ -521,6 +585,14 @@ export class CoopRaidRoom implements DurableObject {
 
     if (url.pathname === "/kick" && request.method === "POST") {
       const body = (await request.json()) as { characterId: string };
+      const kickState = await this.loadState();
+      if (kickState?.initialized) {
+        await this.voice.teardownParticipant(
+          this.toVoiceContext(kickState),
+          this.toVoiceCallbacks(kickState),
+          body.characterId,
+        );
+      }
       for (const ws of this.ctx.getWebSockets()) {
         const meta = ws.deserializeAttachment() as SocketMeta | null;
         if (meta?.characterId === body.characterId) {
@@ -581,6 +653,7 @@ export class CoopRaidRoom implements DurableObject {
         existingPlayer.name = payload.name;
         existingPlayer.gender = payload.gender;
         existingPlayer.cosmetics = payload.cosmetics;
+        existingPlayer.chatClaims = payload.chat;
         if (state.phase === "LOBBY") {
           existingPlayer.level = payload.level;
           existingPlayer.weaponBonus = payload.weaponBonus;
@@ -620,6 +693,7 @@ export class CoopRaidRoom implements DurableObject {
           critCount: 0,
           correctAnswerMsSum: 0,
           revivesGiven: 0,
+          chatClaims: payload.chat,
           mistakes: [],
           cosmetics: payload.cosmetics,
         };
@@ -646,6 +720,10 @@ export class CoopRaidRoom implements DurableObject {
         }
       }
 
+      await this.voice.refreshCapStatusIfStale(
+        this.toVoiceContext(state),
+        this.toVoiceCallbacks(state),
+      );
       await this.saveState(state);
       await this.syncPublicListing(state);
       await this.scheduleNextAlarm(state);
@@ -665,7 +743,7 @@ export class CoopRaidRoom implements DurableObject {
       typeof rawMessage === "string"
         ? rawMessage
         : new TextDecoder().decode(rawMessage);
-    if (rawStr.length > MAX_CONFIG_PAYLOAD_BYTES) {
+    if (rawStr.length > MAX_VOICE_SDP_PAYLOAD_BYTES) {
       this.send(ws, { type: "ERROR", message: "Payload terlalu besar." });
       return;
     }
@@ -685,7 +763,14 @@ export class CoopRaidRoom implements DurableObject {
       return;
     }
 
-    if (rawStr.length > MAX_PAYLOAD_BYTES && msg.type !== "UPDATE_CONFIG") {
+    const maxAllowedBytes =
+      msg.type === "UPDATE_CONFIG"
+        ? MAX_CONFIG_PAYLOAD_BYTES
+        : msg.type === "VOICE_PUBLISH_OFFER" ||
+            msg.type === "VOICE_RENEGOTIATE_ANSWER"
+          ? MAX_VOICE_SDP_PAYLOAD_BYTES
+          : MAX_PAYLOAD_BYTES;
+    if (rawStr.length > maxAllowedBytes) {
       this.send(ws, { type: "ERROR", message: "Payload terlalu besar." });
       return;
     }
@@ -697,6 +782,17 @@ export class CoopRaidRoom implements DurableObject {
       player.disconnectDeadlineAt = null;
       await this.saveState(state);
       this.broadcast(this.buildRoomStateMsg(state));
+    }
+
+    if (isVoiceClientMessage(msg)) {
+      await this.voice.handleClientMessage(
+        this.toVoiceContext(state),
+        this.toVoiceCallbacks(state),
+        ws,
+        player.characterId,
+        msg,
+      );
+      return;
     }
 
     switch (msg.type) {
@@ -741,6 +837,7 @@ export class CoopRaidRoom implements DurableObject {
         const profile = getCoopDifficultyProfile(diff);
         state.currentWave = 1;
         state.totalWaves = profile.totalWaves;
+        const wasPublic = state.isPublic;
         state.isPublic = Boolean(msg.isPublic);
         state.roundTimeLimitMs = getCoopTimeLimitMs(state.jlptLevel, diff);
         const count = Math.max(
@@ -750,6 +847,12 @@ export class CoopRaidRoom implements DurableObject {
         state.boss = this.buildBossForWave(state.jlptLevel, diff, count, 1);
         await this.saveState(state);
         await this.syncPublicListing(state);
+        if (!wasPublic && state.isPublic) {
+          await this.voice.enforcePermissionsForAll(
+            this.toVoiceContext(state),
+            this.toVoiceCallbacks(state),
+          );
+        }
         this.broadcast(this.buildRoomStateMsg(state));
         return;
       }
@@ -1221,6 +1324,12 @@ export class CoopRaidRoom implements DurableObject {
           nowMs,
         );
         await this.saveState(state);
+        await this.voice.handleHostMuteChange(
+          this.toVoiceContext(state),
+          this.toVoiceCallbacks(state),
+          target.characterId,
+          target.chatMutedByHost,
+        );
         this.broadcast({ type: "ROOM_CHAT_MESSAGE", message: sysMsg });
         this.broadcast(this.buildRoomStateMsg(state));
         return;
@@ -1469,11 +1578,19 @@ export class CoopRaidRoom implements DurableObject {
       nowMs - state.lastActivityAt >= IDLE_DESTROY_MS
     ) {
       await this.syncPublicListing({ ...state, isPublic: false });
+      await this.voice.teardownAll(
+        this.toVoiceContext(state),
+        this.toVoiceCallbacks(state),
+      );
       await this.ctx.storage.deleteAll();
       this.state = null;
       return;
     }
 
+    await this.voice.handleAlarmTick(
+      this.toVoiceContext(state),
+      this.toVoiceCallbacks(state),
+    );
     await this.scheduleNextAlarm(state);
   }
 
@@ -1511,6 +1628,17 @@ export class CoopRaidRoom implements DurableObject {
 
     const sysMsg = this.appendSystemChat(state, reason);
 
+    await this.voice.teardownParticipant(
+      this.toVoiceContext(state),
+      this.toVoiceCallbacks(state),
+      targetId,
+      {
+        notifyReason: "kicked",
+        notifyMessage:
+          "Koneksi suara diputus karena kamu dikeluarkan dari room.",
+      },
+    );
+
     for (const ws of this.ctx.getWebSockets()) {
       const meta = ws.deserializeAttachment() as SocketMeta | null;
       if (meta?.characterId !== targetId) continue;
@@ -1535,6 +1663,12 @@ export class CoopRaidRoom implements DurableObject {
 
     player.connected = false;
     player.disconnectDeadlineAt = null;
+
+    await this.voice.teardownParticipant(
+      this.toVoiceContext(state),
+      this.toVoiceCallbacks(state),
+      characterId,
+    );
 
     if (state.activeVoteKick) {
       if (state.activeVoteKick.targetCharacterId === characterId) {
