@@ -16,7 +16,12 @@ import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import type { KanjiReadingItem } from "@/db/lessons/kanji-readings-types";
 import type { LessonStatus } from "@/db/schema";
-import { audioEngine, type SpeechFeedback } from "@/lib/audio";
+import {
+  audioEngine,
+  JAPANESE_VOICE_PACKS,
+  type JapaneseVoicePack,
+  type SpeechFeedback,
+} from "@/lib/audio";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
 import { PronunciationPractice } from "./PronunciationPractice";
 import { WritingCanvas } from "./WritingCanvas";
@@ -180,9 +185,18 @@ export function LessonDetailModal({
   const [speechFeedback, setSpeechFeedback] = useState<SpeechFeedback>({
     state: "idle",
   });
+  const [speechVoice, setSpeechVoice] = useState<JapaneseVoicePack>("female");
 
   useEffect(() => {
-    return audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
+    const unsubFeedback =
+      audioEngine.subscribeSpeechFeedback(setSpeechFeedback);
+    const unsubPrefs = audioEngine.subscribe((prefs) => {
+      setSpeechVoice(prefs.speechVoice);
+    });
+    return () => {
+      unsubFeedback();
+      unsubPrefs();
+    };
   }, []);
 
   const statusInfo = lesson ? STATUS_BADGE[lesson.status] : null;
@@ -308,6 +322,40 @@ export function LessonDetailModal({
                       <span>Lambat (0.7×)</span>
                     </button>
                   </div>
+                  <fieldset
+                    aria-label="Pilih suara pelafalan Jepang"
+                    className="flex flex-wrap items-center gap-1 border-0 p-0 pt-0.5"
+                  >
+                    <span className="mr-1 text-[11px] font-medium text-slate-400">
+                      Suara:
+                    </span>
+                    {JAPANESE_VOICE_PACKS.map((pack) => {
+                      const active = speechVoice === pack.id;
+                      return (
+                        <button
+                          key={pack.id}
+                          type="button"
+                          title={pack.description}
+                          aria-pressed={active}
+                          onClick={() => {
+                            audioEngine.setSpeechVoice(pack.id);
+                            audioEngine.speakJapanese(
+                              lesson.speechText,
+                              lesson.audioUrl,
+                              { rate: 1 },
+                            );
+                          }}
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                            active
+                              ? "border-gold-400/70 bg-gold-500/20 text-gold-300"
+                              : "border-slate-700/80 bg-night-900 text-slate-400 hover:border-slate-500 hover:text-slate-200"
+                          }`}
+                        >
+                          {pack.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </fieldset>
                 </div>
               </div>
 

@@ -54,6 +54,7 @@ describe("credits-data", () => {
       "peritune",
       "soundeffect-lab",
       "maoudamashii",
+      "microsoft-azure-speech",
       "aivisspeech",
       "kanjivg",
     ];
@@ -81,6 +82,12 @@ describe("credits-data", () => {
       "https://creativecommons.org/licenses/by/4.0/",
     );
     expect(byId.get("maoudamashii")?.officialAttribution).toBe("音楽：魔王魂");
+    expect(byId.get("microsoft-azure-speech")?.nativeName).toContain(
+      "NanamiNeural",
+    );
+    expect(byId.get("microsoft-azure-speech")?.nativeName).toContain(
+      "DaichiNeural",
+    );
     expect(byId.get("aivisspeech")?.licenseUrl).toContain("ACML-1.0.md");
     expect(byId.get("kanjivg")?.licenseUrl).toBe(
       "https://creativecommons.org/licenses/by-sa/3.0/",

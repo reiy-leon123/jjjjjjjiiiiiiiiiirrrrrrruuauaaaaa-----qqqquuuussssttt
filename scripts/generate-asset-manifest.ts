@@ -10,6 +10,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CharacterGender, JlptLevel } from "../src/db/schema";
+import {
+  JAPANESE_VOICE_PACK_IDS,
+  type JapaneseVoicePack,
+} from "../src/lib/dojo-audio";
 import type {
   AdventureAssetManifest,
   CharacterSpriteManifest,
@@ -38,6 +42,7 @@ interface StaticAssetManifestFile {
   >;
   audioTracks: string[];
   jaAudioFiles: string[];
+  jaVoicePacks: Record<JapaneseVoicePack, number>;
   productionSummary: {
     fileCount: number;
     totalBytes: number;
@@ -167,15 +172,31 @@ export function buildStaticAssetManifest(
   audioTracks.sort(naturalCompare);
 
   const jaAudioDir = path.join(audioDir, "ja");
-  const jaAudioFiles: string[] = [];
-  if (fs.existsSync(jaAudioDir)) {
-    for (const entry of fs.readdirSync(jaAudioDir, { withFileTypes: true })) {
+  const jaAudioSet = new Set<string>();
+  const jaVoicePacks: Record<JapaneseVoicePack, number> = {
+    female: 0,
+    male: 0,
+    chibi: 0,
+  };
+
+  const scanJaDir = (dir: string): number => {
+    if (!fs.existsSync(dir)) return 0;
+    let count = 0;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
       if (path.extname(entry.name).toLowerCase() !== ".mp3") continue;
-      jaAudioFiles.push(entry.name);
+      jaAudioSet.add(entry.name);
+      count += 1;
     }
+    return count;
+  };
+
+  for (const pack of JAPANESE_VOICE_PACK_IDS) {
+    jaVoicePacks[pack] = scanJaDir(path.join(jaAudioDir, pack));
   }
-  jaAudioFiles.sort(naturalCompare);
+  scanJaDir(jaAudioDir);
+
+  const jaAudioFiles = [...jaAudioSet].sort(naturalCompare);
 
   const prodAssets = collectProductionAssets(publicRoot);
   const totalBytes = prodAssets.reduce((sum, item) => sum + item.sizeBytes, 0);
@@ -185,6 +206,7 @@ export function buildStaticAssetManifest(
     zones,
     audioTracks,
     jaAudioFiles,
+    jaVoicePacks,
     productionSummary: {
       fileCount: prodAssets.length,
       totalBytes,
@@ -207,6 +229,6 @@ if (import.meta.main) {
     2,
   );
   console.log(
-    `Manifest aset statis ditulis ke src/lib/asset-manifest.generated.json (${manifest.productionSummary.fileCount} berkas produksi, ${totalMb} MB, ${manifest.audioTracks.length} track audio game, ${manifest.jaAudioFiles.length} audio Jepang).`,
+    `Manifest aset statis ditulis ke src/lib/asset-manifest.generated.json (${manifest.productionSummary.fileCount} berkas produksi, ${totalMb} MB, ${manifest.audioTracks.length} track audio game, ${manifest.jaAudioFiles.length} audio Jepang [female:${manifest.jaVoicePacks.female}, male:${manifest.jaVoicePacks.male}, chibi:${manifest.jaVoicePacks.chibi}]).`,
   );
 }

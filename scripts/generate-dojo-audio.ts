@@ -4,19 +4,19 @@ import { SEED_LESSONS } from "../src/db/seed-data";
 import {
   buildLessonSpeechText,
   getLessonAudioPath,
+  type JapaneseVoicePack,
 } from "../src/lib/dojo-audio";
 
 type TtsProvider = "aivis" | "azure" | "voicevox";
 
 const FORCE = process.argv.includes("--force");
 const DRY_RUN = process.argv.includes("--dry-run");
-const CONCURRENCY = 4;
+const LOCAL_CONCURRENCY = 4;
 const MIN_VALID_BYTES = 500;
 const PUBLIC_ROOT = path.resolve(import.meta.dir, "..", "public");
-const OUTPUT_DIR = path.join(PUBLIC_ROOT, "assets", "audio", "ja");
+const JA_AUDIO_ROOT = path.join(PUBLIC_ROOT, "assets", "audio", "ja");
 
-const DEFAULT_AZURE_VOICE = "ja-JP-NanamiNeural";
-const DEFAULT_AZURE_REGION = "japaneast";
+const DEFAULT_AZURE_REGION = "eastasia";
 const DEFAULT_AZURE_RATE = "-6%";
 const DEFAULT_AIVIS_URL = "http://127.0.0.1:10101";
 const DEFAULT_AIVIS_SPEAKER = "888753760";
@@ -25,22 +25,83 @@ const DEFAULT_VOICEVOX_URL = "http://127.0.0.1:50021";
 const DEFAULT_VOICEVOX_SPEAKER = "2";
 const VOICEVOX_SPEED_SCALE = 0.94;
 
+const PACK_DEFAULTS: Record<
+  JapaneseVoicePack,
+  { provider: TtsProvider; azureVoice: string; label: string }
+> = {
+  female: {
+    provider: "azure",
+    azureVoice: "ja-JP-NanamiNeural",
+    label: "Wanita Dewasa (NanamiNeural)",
+  },
+  male: {
+    provider: "azure",
+    azureVoice: "ja-JP-DaichiNeural",
+    label: "Pria Dewasa (DaichiNeural)",
+  },
+  chibi: {
+    provider: "aivis",
+    azureVoice: "ja-JP-AoiNeural",
+    label: "Chibi Anime (AivisSpeech まお)",
+  },
+};
+
+// Azure Speech Free Tier F0: batas resmi 20 request / 60 detik.
+// Kita pakai buffer aman 18 request / 62 detik + batching SSML agar cepat dan tidak kena 429.
+const AZURE_MAX_REQ_PER_WINDOW = 18;
+const AZURE_WINDOW_MS = 62_000;
+const AZURE_BATCH_BREAK_MS = 1600;
+const PCM_SAMPLE_RATE = 24_000;
+const SILENCE_AMPLITUDE_THRESHOLD = 120;
+const MIN_SPLIT_SILENCE_MS = 1100;
+const SEGMENT_PAD_MS = 60;
+const MIN_SEGMENT_MS = 100;
+const MAX_SEGMENT_MS = 12_000;
+const MIN_SEGMENT_PEAK = 2500;
+
 interface AudioJob {
+  filename: string;
   audioPath: string;
   outFile: string;
   speechText: string;
   label: string;
 }
 
-function parseProvider(): TtsProvider {
-  const arg = process.argv.find((item) => item.startsWith("--provider="));
-  const raw = (arg?.split("=")[1] ?? "azure").trim().toLowerCase();
+function getArgValue(prefix: string): string | undefined {
+  const arg = process.argv.find((item) => item.startsWith(prefix));
+  return arg ? arg.slice(prefix.length).trim() : undefined;
+}
+
+function parseVoicePack(): JapaneseVoicePack {
+  const raw = (getArgValue("--pack=") ?? "female").toLowerCase();
+  if (raw === "female" || raw === "male" || raw === "chibi") {
+    return raw;
+  }
+  throw new Error(
+    `Paket suara tidak dikenal: "${raw}". Gunakan --pack=female, --pack=male, atau --pack=chibi.`,
+  );
+}
+
+function parseProvider(pack: JapaneseVoicePack): TtsProvider {
+  const raw = (
+    getArgValue("--provider=") ?? PACK_DEFAULTS[pack].provider
+  ).toLowerCase();
   if (raw === "aivis" || raw === "azure" || raw === "voicevox") {
     return raw;
   }
   throw new Error(
     `Provider TTS tidak dikenal: "${raw}". Gunakan --provider=aivis, --provider=azure, atau --provider=voicevox.`,
   );
+}
+
+function parsePositiveInt(flag: string, fallback: number): number {
+  const raw = getArgValue(flag);
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(`Nilai ${flag} harus bilangan bulat positif.`);
+  }
+  return parsed;
 }
 
 function escapeXml(text: string): string {
@@ -52,15 +113,16 @@ function escapeXml(text: string): string {
     .replaceAll("'", "&apos;");
 }
 
-function buildJobs(): AudioJob[] {
+function buildJobs(pack: JapaneseVoicePack): AudioJob[] {
   const seen = new Map<string, AudioJob>();
+  const packDir = path.join(JA_AUDIO_ROOT, pack);
 
   for (const lesson of SEED_LESSONS) {
-    const audioPath = getLessonAudioPath(lesson.id);
-    if (seen.has(audioPath)) continue;
+    const logicalPath = getLessonAudioPath(lesson.id);
+    const filename = path.basename(logicalPath);
+    if (seen.has(filename)) continue;
 
-    const rel = audioPath.replace(/^\/+/, "");
-    const outFile = path.join(PUBLIC_ROOT, rel);
+    const outFile = path.join(packDir, filename);
     const speechText = buildLessonSpeechText(lesson);
     if (!speechText) {
       throw new Error(
@@ -68,8 +130,9 @@ function buildJobs(): AudioJob[] {
       );
     }
 
-    seen.set(audioPath, {
-      audioPath,
+    seen.set(filename, {
+      filename,
+      audioPath: `/assets/audio/ja/${pack}/${filename}`,
       outFile,
       speechText,
       label: `${lesson.symbol} (${lesson.reading})`,
@@ -79,11 +142,15 @@ function buildJobs(): AudioJob[] {
   return [...seen.values()];
 }
 
-async function runProcess(cmd: string[]): Promise<{
+async function runProcess(
+  cmd: string[],
+  stdinBytes?: Uint8Array,
+): Promise<{
   exitCode: number;
   stderr: string;
 }> {
   const proc = Bun.spawn(cmd, {
+    stdin: stdinBytes ? new Blob([stdinBytes]) : undefined,
     stdout: "ignore",
     stderr: "pipe",
   });
@@ -101,54 +168,318 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function synthesizeWithAzure(job: AudioJob): Promise<void> {
+class SlidingWindowLimiter {
+  private timestamps: number[] = [];
+
+  constructor(
+    private readonly maxRequests: number,
+    private readonly windowMs: number,
+  ) {}
+
+  async acquire(): Promise<void> {
+    while (true) {
+      const now = Date.now();
+      this.timestamps = this.timestamps.filter((t) => now - t < this.windowMs);
+      if (this.timestamps.length < this.maxRequests) {
+        this.timestamps.push(now);
+        return;
+      }
+      const oldest = this.timestamps[0] ?? now;
+      const waitMs = Math.max(250, oldest + this.windowMs - now + 150);
+      await sleep(waitMs);
+    }
+  }
+}
+
+function extractWavPcmData(wavBytes: Uint8Array): Int16Array {
+  const view = new DataView(
+    wavBytes.buffer,
+    wavBytes.byteOffset,
+    wavBytes.byteLength,
+  );
+  if (
+    wavBytes.byteLength < 44 ||
+    String.fromCharCode(wavBytes[0], wavBytes[1], wavBytes[2], wavBytes[3]) !==
+      "RIFF"
+  ) {
+    throw new Error("Header WAV RIFF dari Azure tidak valid.");
+  }
+
+  let offset = 12;
+  while (offset + 8 <= wavBytes.byteLength) {
+    const chunkId = String.fromCharCode(
+      wavBytes[offset],
+      wavBytes[offset + 1],
+      wavBytes[offset + 2],
+      wavBytes[offset + 3],
+    );
+    const chunkSize = view.getUint32(offset + 4, true);
+    const dataStart = offset + 8;
+    if (chunkId === "data") {
+      const byteLen = Math.min(chunkSize, wavBytes.byteLength - dataStart);
+      const sampleCount = Math.floor(byteLen / 2);
+      const samples = new Int16Array(sampleCount);
+      for (let i = 0; i < sampleCount; i += 1) {
+        samples[i] = view.getInt16(dataStart + i * 2, true);
+      }
+      return samples;
+    }
+    offset = dataStart + chunkSize + (chunkSize % 2);
+  }
+
+  throw new Error("Chunk 'data' PCM tidak ditemukan dalam respons WAV Azure.");
+}
+
+function splitPcmByLongSilence(
+  samples: Int16Array,
+): Array<{ start: number; end: number }> {
+  const minSilenceSamples = Math.floor(
+    (MIN_SPLIT_SILENCE_MS / 1000) * PCM_SAMPLE_RATE,
+  );
+  const padSamples = Math.floor((SEGMENT_PAD_MS / 1000) * PCM_SAMPLE_RATE);
+
+  const silenceRuns: Array<{ start: number; end: number }> = [];
+  let runStart = -1;
+
+  for (let i = 0; i < samples.length; i += 1) {
+    const amp = Math.abs(samples[i] ?? 0);
+    if (amp <= SILENCE_AMPLITUDE_THRESHOLD) {
+      if (runStart === -1) runStart = i;
+    } else if (runStart !== -1) {
+      if (i - runStart >= minSilenceSamples) {
+        silenceRuns.push({ start: runStart, end: i });
+      }
+      runStart = -1;
+    }
+  }
+  if (runStart !== -1 && samples.length - runStart >= minSilenceSamples) {
+    silenceRuns.push({ start: runStart, end: samples.length });
+  }
+
+  const rawRanges: Array<{ start: number; end: number }> = [];
+  let cursor = 0;
+  for (const run of silenceRuns) {
+    if (run.start > cursor) {
+      rawRanges.push({ start: cursor, end: run.start });
+    }
+    cursor = run.end;
+  }
+  if (cursor < samples.length) {
+    rawRanges.push({ start: cursor, end: samples.length });
+  }
+
+  const trimmed: Array<{ start: number; end: number }> = [];
+  for (const range of rawRanges) {
+    let s = range.start;
+    let e = range.end;
+    while (s < e && Math.abs(samples[s] ?? 0) <= SILENCE_AMPLITUDE_THRESHOLD) {
+      s += 1;
+    }
+    while (
+      e > s &&
+      Math.abs(samples[e - 1] ?? 0) <= SILENCE_AMPLITUDE_THRESHOLD
+    ) {
+      e -= 1;
+    }
+    if (e - s <= 0) continue;
+    trimmed.push({
+      start: Math.max(0, s - padSamples),
+      end: Math.min(samples.length, e + padSamples),
+    });
+  }
+
+  return trimmed;
+}
+
+async function encodePcmToMp3(
+  samples: Int16Array,
+  startSample: number,
+  endSample: number,
+  outFile: string,
+): Promise<void> {
+  const slice = samples.subarray(startSample, endSample);
+  const pcmBytes = new Uint8Array(
+    slice.buffer,
+    slice.byteOffset,
+    slice.byteLength,
+  );
+  const ffRes = await runProcess(
+    [
+      "ffmpeg",
+      "-y",
+      "-loglevel",
+      "error",
+      "-f",
+      "s16le",
+      "-ar",
+      String(PCM_SAMPLE_RATE),
+      "-ac",
+      "1",
+      "-i",
+      "pipe:0",
+      "-ac",
+      "1",
+      "-ar",
+      String(PCM_SAMPLE_RATE),
+      "-b:a",
+      "48k",
+      outFile,
+    ],
+    pcmBytes,
+  );
+  if (ffRes.exitCode !== 0) {
+    throw new Error(
+      `ffmpeg gagal mengonversi PCM ke ${path.basename(outFile)}: ${ffRes.stderr.trim()}`,
+    );
+  }
+}
+
+async function fetchAzureTts(
+  ssml: string,
+  outputFormat: string,
+  limiter: SlidingWindowLimiter,
+  label: string,
+): Promise<Uint8Array> {
   const key = process.env.AZURE_SPEECH_KEY?.trim();
   const region =
     process.env.AZURE_SPEECH_REGION?.trim() || DEFAULT_AZURE_REGION;
-  const voice = process.env.AZURE_SPEECH_VOICE?.trim() || DEFAULT_AZURE_VOICE;
 
   if (!key) {
     throw new Error(
-      "AZURE_SPEECH_KEY belum diatur. Isi AZURE_SPEECH_KEY & AZURE_SPEECH_REGION (Azure AI Speech Free Tier F0) atau jalankan dengan --provider=voicevox.",
+      "AZURE_SPEECH_KEY belum diatur di .env.local. Isi AZURE_SPEECH_KEY & AZURE_SPEECH_REGION.",
     );
   }
 
   const endpoint = `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`;
-  const ssml = `<speak version="1.0" xml:lang="ja-JP"><voice name="${escapeXml(voice)}"><prosody rate="${DEFAULT_AZURE_RATE}">${escapeXml(job.speechText)}</prosody></voice></speak>`;
 
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    await limiter.acquire();
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Ocp-Apim-Subscription-Key": key,
         "Content-Type": "application/ssml+xml",
-        "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+        "X-Microsoft-OutputFormat": outputFormat,
         "User-Agent": "aruji-quest-audio-builder",
       },
       body: ssml,
     });
 
     if (res.ok) {
-      const audioBytes = new Uint8Array(await res.arrayBuffer());
-      if (audioBytes.byteLength <= MIN_VALID_BYTES) {
-        throw new Error(
-          `Audio Azure terlalu kecil (${audioBytes.byteLength}B): ${job.audioPath}`,
-        );
-      }
-      fs.writeFileSync(job.outFile, audioBytes);
-      return;
+      return new Uint8Array(await res.arrayBuffer());
     }
 
-    if ((res.status === 429 || res.status === 503) && attempt < 3) {
-      await sleep(attempt * 1500);
+    if ((res.status === 429 || res.status === 503) && attempt < 6) {
+      const retryAfterSec = Number.parseInt(
+        res.headers.get("retry-after") ?? "",
+        10,
+      );
+      const waitMs =
+        Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? retryAfterSec * 1000 + 500
+          : attempt * 5000;
+      console.log(
+        `[audio:azure] HTTP ${res.status} pada ${label}, menunggu ${(waitMs / 1000).toFixed(1)}s sebelum ulang (${attempt}/5)...`,
+      );
+      await sleep(waitMs);
       continue;
     }
 
     const detail = await res.text().catch(() => "");
     throw new Error(
-      `Azure Speech gagal (${res.status}) untuk ${job.audioPath}: ${detail.slice(0, 200)}`,
+      `Azure Speech gagal (HTTP ${res.status}) untuk ${label}: ${detail.slice(0, 220)}`,
     );
   }
+
+  throw new Error(`Azure Speech gagal setelah 6 percobaan untuk ${label}.`);
+}
+
+async function synthesizeSingleWithAzure(
+  job: AudioJob,
+  voice: string,
+  limiter: SlidingWindowLimiter,
+): Promise<void> {
+  const ssml = `<speak version="1.0" xml:lang="ja-JP"><voice name="${escapeXml(voice)}"><prosody rate="${DEFAULT_AZURE_RATE}">${escapeXml(job.speechText)}</prosody></voice></speak>`;
+  const audioBytes = await fetchAzureTts(
+    ssml,
+    "audio-24khz-48kbitrate-mono-mp3",
+    limiter,
+    job.audioPath,
+  );
+  if (audioBytes.byteLength <= MIN_VALID_BYTES) {
+    throw new Error(
+      `Audio Azure terlalu kecil (${audioBytes.byteLength}B): ${job.audioPath}`,
+    );
+  }
+  fs.writeFileSync(job.outFile, audioBytes);
+}
+
+async function synthesizeBatchWithAzure(
+  batch: AudioJob[],
+  voice: string,
+  limiter: SlidingWindowLimiter,
+): Promise<number> {
+  if (batch.length === 1) {
+    const single = batch[0];
+    if (single) await synthesizeSingleWithAzure(single, voice, limiter);
+    return batch.length;
+  }
+
+  const body = batch
+    .map(
+      (job) =>
+        `<p><s><prosody rate="${DEFAULT_AZURE_RATE}">${escapeXml(job.speechText)}</prosody></s></p>`,
+    )
+    .join(`<break time="${AZURE_BATCH_BREAK_MS}ms"/>`);
+
+  const ssml = `<speak version="1.0" xml:lang="ja-JP"><voice name="${escapeXml(voice)}">${body}</voice></speak>`;
+  const wavBytes = await fetchAzureTts(
+    ssml,
+    "riff-24khz-16bit-mono-pcm",
+    limiter,
+    `batch(${batch[0]?.filename}..${batch[batch.length - 1]?.filename})`,
+  );
+
+  const samples = extractWavPcmData(wavBytes);
+  const segments = splitPcmByLongSilence(samples);
+
+  const durationsValid =
+    segments.length === batch.length &&
+    segments.every((seg) => {
+      const ms = ((seg.end - seg.start) / PCM_SAMPLE_RATE) * 1000;
+      if (ms < MIN_SEGMENT_MS || ms > MAX_SEGMENT_MS) return false;
+      let peak = 0;
+      for (let i = seg.start; i < seg.end; i += 1) {
+        const amp = Math.abs(samples[i] ?? 0);
+        if (amp > peak) peak = amp;
+      }
+      return peak >= MIN_SEGMENT_PEAK;
+    });
+
+  if (!durationsValid) {
+    console.warn(
+      `[audio:azure] Split batch tidak tepat (${segments.length} segmen untuk ${batch.length} materi), fallback ke mode satuan untuk batch ini...`,
+    );
+    for (const job of batch) {
+      await synthesizeSingleWithAzure(job, voice, limiter);
+    }
+    return batch.length;
+  }
+
+  for (let i = 0; i < batch.length; i += 1) {
+    const job = batch[i];
+    const seg = segments[i];
+    if (!job || !seg) continue;
+    await encodePcmToMp3(samples, seg.start, seg.end, job.outFile);
+    const stat = fs.statSync(job.outFile);
+    if (stat.size <= MIN_VALID_BYTES) {
+      throw new Error(
+        `File audio hasil split terlalu kecil (${stat.size}B): ${job.audioPath}`,
+      );
+    }
+  }
+
+  return batch.length;
 }
 
 async function synthesizeWithVoicevoxCompatible(
@@ -204,7 +535,7 @@ async function synthesizeWithVoicevoxCompatible(
       "-ac",
       "1",
       "-ar",
-      "24000",
+      String(PCM_SAMPLE_RATE),
       "-b:a",
       "48k",
       job.outFile,
@@ -221,17 +552,11 @@ async function synthesizeWithVoicevoxCompatible(
   }
 }
 
-async function generateOne(
+async function generateOneLocal(
   job: AudioJob,
-  provider: TtsProvider,
-): Promise<"generated" | "skipped"> {
-  if (shouldSkip(job.outFile)) {
-    return "skipped";
-  }
-
-  if (provider === "azure") {
-    await synthesizeWithAzure(job);
-  } else if (provider === "aivis") {
+  provider: Exclude<TtsProvider, "azure">,
+): Promise<void> {
+  if (provider === "aivis") {
     await synthesizeWithVoicevoxCompatible(job, {
       engineLabel: "AivisSpeech",
       baseUrl: process.env.AIVIS_URL?.trim() || DEFAULT_AIVIS_URL,
@@ -253,28 +578,44 @@ async function generateOne(
       `File audio terlalu kecil (${stat.size}B): ${job.audioPath}`,
     );
   }
-
-  return "generated";
 }
 
 async function main() {
-  const provider = parseProvider();
-  const jobs = buildJobs();
-  const pendingJobs = jobs.filter((job) => !shouldSkip(job.outFile));
-  const totalChars = pendingJobs.reduce(
+  const pack = parseVoicePack();
+  const provider = parseProvider(pack);
+  const limit = getArgValue("--limit=")
+    ? parsePositiveInt("--limit=", 1)
+    : undefined;
+  const batchSize = parsePositiveInt("--batch-size=", 20);
+  const azureVoice =
+    getArgValue("--voice=") ||
+    process.env.AZURE_SPEECH_VOICE?.trim() ||
+    PACK_DEFAULTS[pack].azureVoice;
+
+  const jobs = buildJobs(pack);
+  const pendingAll = jobs.filter((job) => !shouldSkip(job.outFile));
+  const targetJobs =
+    limit !== undefined ? pendingAll.slice(0, limit) : pendingAll;
+
+  const totalChars = targetJobs.reduce(
     (sum, job) => sum + job.speechText.length,
     0,
   );
   const allChars = jobs.reduce((sum, job) => sum + job.speechText.length, 0);
 
   if (DRY_RUN) {
+    const estRequests =
+      provider === "azure"
+        ? Math.ceil(targetJobs.length / batchSize)
+        : targetJobs.length;
     console.log(
       [
-        `[dry-run] Provider: ${provider}`,
+        `[dry-run] Paket suara       : ${pack} — ${PACK_DEFAULTS[pack].label}`,
+        `[dry-run] Provider / Voice  : ${provider} (${provider === "azure" ? azureVoice : provider})`,
+        `[dry-run] Folder tujuan     : public/assets/audio/ja/${pack}/`,
         `[dry-run] Total materi unik : ${jobs.length} file (${allChars} karakter)`,
-        `[dry-run] Akan dibuat       : ${pendingJobs.length} file (${totalChars} karakter)`,
-        `[dry-run] Dilewati (ada)    : ${jobs.length - pendingJobs.length} file`,
-        `[dry-run] Untuk ganti semua : bun run assets:audio -- --provider=${provider} --force`,
+        `[dry-run] Akan dibuat       : ${targetJobs.length} file (${totalChars} karakter, ~${estRequests} request)`,
+        `[dry-run] Dilewati (ada)    : ${jobs.length - pendingAll.length} file`,
       ].join("\n"),
     );
     return;
@@ -282,42 +623,68 @@ async function main() {
 
   if (provider === "azure" && !process.env.AZURE_SPEECH_KEY?.trim()) {
     throw new Error(
-      "AZURE_SPEECH_KEY belum diatur. Isi AZURE_SPEECH_KEY & AZURE_SPEECH_REGION di environment (Azure AI Speech Free Tier F0) atau gunakan --provider=voicevox.",
+      "AZURE_SPEECH_KEY belum diatur di .env.local. Isi AZURE_SPEECH_KEY & AZURE_SPEECH_REGION (Azure AI Speech Free Tier F0).",
     );
   }
 
-  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+  const packDir = path.join(JA_AUDIO_ROOT, pack);
+  fs.mkdirSync(packDir, { recursive: true });
 
   let generated = 0;
-  let skipped = 0;
-  let nextIdx = 0;
+  const skipped = jobs.length - pendingAll.length;
 
-  async function worker() {
-    while (true) {
-      const idx = nextIdx;
-      nextIdx += 1;
-      const job = jobs[idx];
-      if (!job) break;
-
-      const status = await generateOne(job, provider);
-      if (status === "generated") {
-        generated += 1;
-        if (generated % 20 === 0 || generated === 1) {
-          console.log(
-            `[audio:${provider}] Generated ${generated}/${pendingJobs.length}: ${job.label} -> ${path.basename(job.outFile)}`,
-          );
-        }
-      } else {
-        skipped += 1;
+  if (provider === "azure") {
+    const limiter = new SlidingWindowLimiter(
+      AZURE_MAX_REQ_PER_WINDOW,
+      AZURE_WINDOW_MS,
+    );
+    const totalBatches = Math.ceil(targetJobs.length / batchSize);
+    for (let i = 0; i < targetJobs.length; i += batchSize) {
+      const batch = targetJobs.slice(i, i + batchSize);
+      const batchNo = Math.floor(i / batchSize) + 1;
+      const doneCount = await synthesizeBatchWithAzure(
+        batch,
+        azureVoice,
+        limiter,
+      );
+      generated += doneCount;
+      const last = batch[batch.length - 1];
+      if (batchNo === 1 || batchNo % 5 === 0 || batchNo === totalBatches) {
+        console.log(
+          `[audio:azure:${pack}] Batch ${batchNo}/${totalBatches} (${generated}/${targetJobs.length}): terakhir ${last?.label ?? ""} -> ${last?.filename ?? ""}`,
+        );
       }
     }
+  } else {
+    let nextIdx = 0;
+    async function worker() {
+      while (true) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        const job = targetJobs[idx];
+        if (!job) break;
+        await generateOneLocal(job, provider);
+        generated += 1;
+        if (
+          generated % 20 === 0 ||
+          generated === 1 ||
+          generated === targetJobs.length
+        ) {
+          console.log(
+            `[audio:${provider}:${pack}] Generated ${generated}/${targetJobs.length}: ${job.label} -> ${job.filename}`,
+          );
+        }
+      }
+    }
+    await Promise.all(
+      Array.from({ length: LOCAL_CONCURRENCY }, () => worker()),
+    );
   }
 
-  await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
-
+  const checkJobs = limit !== undefined ? targetJobs : jobs;
   let totalBytes = 0;
   let missing = 0;
-  for (const job of jobs) {
+  for (const job of checkJobs) {
     if (!fs.existsSync(job.outFile)) {
       missing += 1;
       continue;
@@ -335,17 +702,8 @@ async function main() {
 
   const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
   console.log(
-    `Selesai (${provider}): ${jobs.length} file audio lokal (${generated} baru, ${skipped} dilewati), total ${totalMb} MB di public/assets/audio/ja/.`,
+    `Selesai (${provider}/${pack}): ${generated} baru, ${skipped} dilewati (${checkJobs.length} diverifikasi, ${totalMb} MB) di public/assets/audio/ja/${pack}/.`,
   );
-  if (provider === "voicevox") {
-    console.log(
-      "Catatan lisensi VOICEVOX: wajib cantumkan kredit 'VOICEVOX:<Nama Karakter>' pada halaman kredit aplikasi.",
-    );
-  } else if (provider === "aivis") {
-    console.log(
-      "Catatan lisensi AivisSpeech (ACML 1.0): pastikan model suara berlisensi ACML 1.0 / CC0 (bukan ACML-NC) dan perbarui halaman /credits.",
-    );
-  }
 }
 
 main().catch((err: unknown) => {

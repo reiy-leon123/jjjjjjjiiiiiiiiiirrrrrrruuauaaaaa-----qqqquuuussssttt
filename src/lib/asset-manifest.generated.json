@@ -1274,8 +1274,13 @@
     "lesson-kanji-tsuki.mp3",
     "lesson-kanji-yama.mp3"
   ],
+  "jaVoicePacks": {
+    "female": 1071,
+    "male": 1071,
+    "chibi": 1071
+  },
   "productionSummary": {
-    "fileCount": 1225,
-    "totalBytes": 21646719
+    "fileCount": 3367,
+    "totalBytes": 35792775
   }
 }

@@ -138,13 +138,27 @@ export const CREATOR_CREDITS: readonly CreatorCredit[] = [
     officialAttribution: "音楽：魔王魂",
   },
   {
+    id: "microsoft-azure-speech",
+    category: "audio",
+    name: "Microsoft Azure AI Speech",
+    nativeName: "NanamiNeural & DaichiNeural",
+    role: "Audio Pelafalan Dewasa (Wanita & Pria)",
+    assetsUsed:
+      "Pelafalan statis 2 × 1.071 berkas Hiragana, Katakana, dan Kanji JLPT N5–N1 untuk paket suara Wanita Dewasa (ja-JP-NanamiNeural, default) dan Pria Dewasa (ja-JP-DaichiNeural).",
+    creatorUrl:
+      "https://azure.microsoft.com/products/ai-services/text-to-speech",
+    licenseLabel: "Microsoft Online Services Terms",
+    licenseUrl:
+      "https://www.microsoft.com/licensing/terms/product/ForOnlineServices/all",
+  },
+  {
     id: "aivisspeech",
     category: "audio",
     name: "AivisSpeech · Model まお (ex-Anneli)",
     nativeName: "Aivis Project",
-    role: "Audio Pelafalan Bahasa Jepang Dojo",
+    role: "Audio Pelafalan Chibi Anime Dojo",
     assetsUsed:
-      "Pelafalan statis 1.071 berkas Hiragana, Katakana, dan Kanji JLPT N5–N1 (suara bawaan まお / ex-Anneli — Normal, MP3 mono 24 kHz).",
+      "Pelafalan statis 1.071 berkas Hiragana, Katakana, dan Kanji JLPT N5–N1 untuk paket suara Chibi Anime (model まお / ex-Anneli — Normal, MP3 mono 24 kHz).",
     creatorUrl: "https://aivis-project.com/",
     extraLinks: [
       {

@@ -2,8 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { SEED_LESSONS } from "@/db/seed-data";
 import {
   buildLessonSpeechText,
+  DEFAULT_JAPANESE_VOICE_PACK,
   getLessonAudioPath,
+  isJapaneseVoicePack,
   isReadingQuestionPrompt,
+  JAPANESE_VOICE_PACKS,
+  resolveVoicePackAudioUrl,
   romajiToHiragana,
 } from "./dojo-audio";
 
@@ -48,6 +52,40 @@ describe("dojo-audio", () => {
     expect(getLessonAudioPath("lesson-kanji-hi")).toBe(
       "/assets/audio/ja/lesson-kanji-hi.mp3",
     );
+  });
+
+  test("resolveVoicePackAudioUrl memetakan URL lokal maupun R2 ke 3 paket suara secara konsisten", () => {
+    expect(DEFAULT_JAPANESE_VOICE_PACK).toBe("female");
+    expect(JAPANESE_VOICE_PACKS.map((p) => p.id)).toEqual([
+      "female",
+      "male",
+      "chibi",
+    ]);
+    expect(isJapaneseVoicePack("female")).toBe(true);
+    expect(isJapaneseVoicePack("male")).toBe(true);
+    expect(isJapaneseVoicePack("chibi")).toBe(true);
+    expect(isJapaneseVoicePack("robot")).toBe(false);
+
+    expect(
+      resolveVoicePackAudioUrl("/assets/audio/ja/kana-a.mp3", "female"),
+    ).toBe("/assets/audio/ja/female/kana-a.mp3");
+    expect(
+      resolveVoicePackAudioUrl("/assets/audio/ja/kana-a.mp3", "male"),
+    ).toBe("/assets/audio/ja/male/kana-a.mp3");
+    expect(
+      resolveVoicePackAudioUrl(
+        "https://assets.aruji-quest.web.id/assets/audio/ja/lesson-kanji-hi.mp3",
+        "chibi",
+      ),
+    ).toBe(
+      "https://assets.aruji-quest.web.id/assets/audio/ja/chibi/lesson-kanji-hi.mp3",
+    );
+    expect(
+      resolveVoicePackAudioUrl("/assets/audio/ja/chibi/kana-a.mp3", "female"),
+    ).toBe("/assets/audio/ja/female/kana-a.mp3");
+    expect(
+      resolveVoicePackAudioUrl("/assets/audio/sfx-attack1.mp3", "male"),
+    ).toBe("/assets/audio/sfx-attack1.mp3");
   });
 
   test("isReadingQuestionPrompt mendeteksi soal baca tanpa memblokir soal arti/tata bahasa", () => {

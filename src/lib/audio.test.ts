@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import staticManifest from "./asset-manifest.generated.json";
 import {
+  audioEngine,
   extractSpeakableJapanese,
   GAME_AUDIO_EXPECTED_TRACKS,
   normalizeAmbienceZone,
@@ -10,6 +11,7 @@ import {
   resolveSfxVariantBaseNames,
   resolveVoiceVariantBaseNames,
 } from "./audio";
+import { JAPANESE_VOICE_PACK_IDS } from "./dojo-audio";
 import { resolveAvailableJaAudioFiles } from "./dojo-service";
 import { resolveAvailableAudioTracks } from "./sprite-manifest";
 
@@ -58,7 +60,7 @@ describe("game-audio manifest & helpers", () => {
     expect(extractSpeakableJapanese("(___) です")).toBe("です");
   });
 
-  test("asset-manifest.generated.json memuat seluruh 1071 file jaAudioFiles terpisah dari audioTracks", () => {
+  test("asset-manifest.generated.json memuat seluruh 1071 file jaAudioFiles dan 3 paket suara", () => {
     expect(staticManifest.jaAudioFiles.length).toBeGreaterThanOrEqual(1071);
     expect(staticManifest.jaAudioFiles.includes("kana-a.mp3")).toBe(true);
     expect(staticManifest.jaAudioFiles.includes("lesson-kanji-hi.mp3")).toBe(
@@ -67,10 +69,29 @@ describe("game-audio manifest & helpers", () => {
     expect(
       staticManifest.jaAudioFiles.includes("lesson-kanji-n2-tou-unite.mp3"),
     ).toBe(true);
+    for (const pack of JAPANESE_VOICE_PACK_IDS) {
+      expect(staticManifest.jaVoicePacks[pack]).toBeGreaterThanOrEqual(1071);
+      expect(
+        fs.existsSync(path.join(AUDIO_DIR, "ja", pack, "kana-a.mp3")),
+      ).toBe(true);
+      expect(
+        fs.existsSync(path.join(AUDIO_DIR, "ja", pack, "lesson-kanji-hi.mp3")),
+      ).toBe(true);
+    }
     const available = resolveAvailableJaAudioFiles();
     expect(available.size).toBeGreaterThanOrEqual(1071);
     expect(available.has("kana-a.mp3")).toBe(true);
     expect(available.has("lesson-kanji-hi.mp3")).toBe(true);
     expect(available.has("lesson-kanji-n2-tou-unite.mp3")).toBe(true);
+  });
+
+  test("preferensi speechVoice default ke female dan dapat diubah antar 3 paket", () => {
+    expect(audioEngine.getPreferences().speechVoice).toBe("female");
+    audioEngine.setSpeechVoice("male");
+    expect(audioEngine.getPreferences().speechVoice).toBe("male");
+    audioEngine.setSpeechVoice("chibi");
+    expect(audioEngine.getPreferences().speechVoice).toBe("chibi");
+    audioEngine.setSpeechVoice("female");
+    expect(audioEngine.getPreferences().speechVoice).toBe("female");
   });
 });

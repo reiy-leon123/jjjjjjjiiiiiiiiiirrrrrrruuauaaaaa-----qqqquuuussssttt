@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import { and, asc, eq, type SQL } from "drizzle-orm";
 import { db, lessonProgress, lessons } from "@/db";
@@ -21,34 +20,15 @@ import type {
   LessonStatus,
 } from "@/db/schema";
 import staticManifest from "./asset-manifest.generated.json";
-import { getAssetBaseUrl } from "./asset-url";
 import { buildLessonSpeechText, getLessonAudioPath } from "./dojo-audio";
 import { type LessonStrokeData, parseStrokeDataJson } from "./srs";
 
-const JA_AUDIO_DIR = path.join(
-  process.cwd(),
-  "public",
-  "assets",
-  "audio",
-  "ja",
+const AVAILABLE_JA_AUDIO_FILES: ReadonlySet<string> = new Set(
+  staticManifest.jaAudioFiles,
 );
 
 export function resolveAvailableJaAudioFiles(): Set<string> {
-  // Saat memakai Cloudflare R2 atau folder lokal dikecualikan (Vercel prod),
-  // gunakan manifest statis hasil `bun run assets:manifest`.
-  if (getAssetBaseUrl() || !fs.existsSync(JA_AUDIO_DIR)) {
-    return new Set(staticManifest.jaAudioFiles);
-  }
-  const files = new Set<string>();
-  for (const entry of fs.readdirSync(JA_AUDIO_DIR, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    if (!entry.name.toLowerCase().endsWith(".mp3")) continue;
-    files.add(entry.name);
-  }
-  if (files.size === 0) {
-    return new Set(staticManifest.jaAudioFiles);
-  }
-  return files;
+  return new Set(AVAILABLE_JA_AUDIO_FILES);
 }
 
 export interface DojoLessonDTO {

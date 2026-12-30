@@ -2,7 +2,12 @@
 
 import { Music, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type AudioPreferences, audioEngine } from "@/lib/audio";
+import {
+  type AudioPreferences,
+  audioEngine,
+  JAPANESE_VOICE_PACKS,
+  type JapaneseVoicePack,
+} from "@/lib/audio";
 
 interface AudioToggleProps {
   compact?: boolean;
@@ -13,6 +18,7 @@ export function AudioToggle({ compact = false }: AudioToggleProps) {
     muted: false,
     bgmMuted: false,
     volume: 0.6,
+    speechVoice: "female",
   });
 
   useEffect(() => {
@@ -67,21 +73,48 @@ export function AudioToggle({ compact = false }: AudioToggleProps) {
       </button>
 
       {!compact ? (
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={isMuted ? 0 : volumePercent}
-          aria-label="Volume audio game"
-          onChange={(e) => {
-            const nextVol = Number(e.target.value) / 100;
-            audioEngine.setVolume(nextVol);
-            if (nextVol > 0 && prefs.muted) {
-              audioEngine.setMuted(false);
-            }
-          }}
-          className="h-1.5 w-16 cursor-pointer accent-gold-400"
-        />
+        <>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={isMuted ? 0 : volumePercent}
+            aria-label="Volume audio game"
+            onChange={(e) => {
+              const nextVol = Number(e.target.value) / 100;
+              audioEngine.setVolume(nextVol);
+              if (nextVol > 0 && prefs.muted) {
+                audioEngine.setMuted(false);
+              }
+            }}
+            className="h-1.5 w-16 cursor-pointer accent-gold-400"
+          />
+
+          <div className="h-4 w-px bg-slate-700/80" aria-hidden="true" />
+
+          <select
+            aria-label="Pilih suara pelafalan Jepang"
+            title="Pilih paket suara pelafalan bahasa Jepang"
+            value={prefs.speechVoice}
+            onChange={(e) => {
+              audioEngine.setSpeechVoice(e.target.value as JapaneseVoicePack);
+              if (!isMuted) {
+                audioEngine.playSfx("click");
+              }
+            }}
+            className="h-7 cursor-pointer rounded-lg border border-slate-700/80 bg-night-950 px-2 text-xs font-semibold text-gold-300 transition hover:border-gold-400/60 focus:border-gold-400 focus:outline-none"
+          >
+            {JAPANESE_VOICE_PACKS.map((pack) => (
+              <option
+                key={pack.id}
+                value={pack.id}
+                className="bg-night-950 text-slate-100"
+              >
+                {pack.shortLabel}
+              </option>
+            ))}
+          </select>
+        </>
       ) : null}
     </div>
   );

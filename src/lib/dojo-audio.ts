@@ -4,6 +4,61 @@ import { resolveAssetUrl } from "./asset-url";
 const KANA_ID_RE = /^lesson-(?:hira|kata)-(.+)$/;
 const READING_PROMPT_RE = /cara\s+baca|membaca|bacalah/i;
 const JAPANESE_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff]/;
+const JA_AUDIO_URL_RE =
+  /^(.*\/assets\/audio\/ja\/)(?:(?:female|male|chibi)\/)?([^/?#]+\.mp3)([?#].*)?$/i;
+
+export type JapaneseVoicePack = "female" | "male" | "chibi";
+
+export const DEFAULT_JAPANESE_VOICE_PACK: JapaneseVoicePack = "female";
+
+export const JAPANESE_VOICE_PACK_IDS: readonly JapaneseVoicePack[] = [
+  "female",
+  "male",
+  "chibi",
+];
+
+export interface JapaneseVoicePackMeta {
+  id: JapaneseVoicePack;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const JAPANESE_VOICE_PACKS: readonly JapaneseVoicePackMeta[] = [
+  {
+    id: "female",
+    label: "Wanita Dewasa",
+    shortLabel: "Wanita",
+    description: "Pelafalan wanita dewasa jernih (Nanami · Default)",
+  },
+  {
+    id: "male",
+    label: "Pria Dewasa",
+    shortLabel: "Pria",
+    description: "Pelafalan pria dewasa tegas (Daichi)",
+  },
+  {
+    id: "chibi",
+    label: "Chibi Anime",
+    shortLabel: "Chibi",
+    description: "Pelafalan anime ceria (AivisSpeech まお)",
+  },
+];
+
+export function isJapaneseVoicePack(
+  value: unknown,
+): value is JapaneseVoicePack {
+  return value === "female" || value === "male" || value === "chibi";
+}
+
+export function resolveVoicePackAudioUrl(
+  url: string,
+  pack: JapaneseVoicePack = DEFAULT_JAPANESE_VOICE_PACK,
+): string {
+  const match = url.match(JA_AUDIO_URL_RE);
+  if (!match) return url;
+  return `${match[1]}${pack}/${match[2]}${match[3] ?? ""}`;
+}
 
 const ROMAJI_TRIPLE: Record<string, string> = {
   sha: "しゃ",

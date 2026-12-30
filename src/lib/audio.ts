@@ -1,5 +1,15 @@
 import { Howl, Howler } from "howler";
 import { isAllowedAssetAudioUrl, resolveAssetUrl } from "./asset-url";
+import {
+  DEFAULT_JAPANESE_VOICE_PACK,
+  isJapaneseVoicePack,
+  JAPANESE_VOICE_PACK_IDS,
+  JAPANESE_VOICE_PACKS,
+  type JapaneseVoicePack,
+  resolveVoicePackAudioUrl,
+} from "./dojo-audio";
+
+export { JAPANESE_VOICE_PACKS, type JapaneseVoicePack };
 
 export type BgmTrack = "hub" | "dojo" | "explore" | "combat" | "boss";
 export type AmbienceZone = "n5" | "n4" | "n3" | "n2" | "n1";
@@ -55,6 +65,7 @@ export interface AudioPreferences {
   muted: boolean;
   bgmMuted: boolean;
   volume: number;
+  speechVoice: JapaneseVoicePack;
 }
 
 export interface SpeakOptions {
@@ -158,6 +169,7 @@ const DEFAULT_PREFS: AudioPreferences = {
   muted: false,
   bgmMuted: false,
   volume: 0.6,
+  speechVoice: DEFAULT_JAPANESE_VOICE_PACK,
 };
 
 const BGM_VOLUME_SCALE = 0.42;
@@ -299,19 +311,32 @@ const PLAY_ERROR_MESSAGE =
 
 function pickPreferredJapaneseVoice(
   voices: SpeechSynthesisVoice[],
+  speechVoice: JapaneseVoicePack = DEFAULT_JAPANESE_VOICE_PACK,
 ): SpeechSynthesisVoice | null {
   const jaVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("ja"));
   if (jaVoices.length === 0) return null;
 
-  const preferredPatterns = [
-    /google\s*日本語/i,
-    /nanami/i,
-    /haruka/i,
-    /kyoko/i,
-    /o-ren/i,
-    /ichiro/i,
-    /natural/i,
-  ];
+  const preferredPatterns =
+    speechVoice === "male"
+      ? [
+          /daichi/i,
+          /keita/i,
+          /ichiro/i,
+          /otoya/i,
+          /hattori/i,
+          /google\s*日本語/i,
+          /nanami/i,
+          /natural/i,
+        ]
+      : [
+          /nanami/i,
+          /google\s*日本語/i,
+          /haruka/i,
+          /kyoko/i,
+          /o-ren/i,
+          /ichiro/i,
+          /natural/i,
+        ];
   for (const pattern of preferredPatterns) {
     const match = jaVoices.find((v) => pattern.test(v.name));
     if (match) return match;
@@ -373,6 +398,9 @@ class ArujiAudioEngine {
           typeof parsed.volume === "number" && Number.isFinite(parsed.volume)
             ? Math.max(0, Math.min(1, parsed.volume))
             : DEFAULT_PREFS.volume,
+        speechVoice: isJapaneseVoicePack(parsed.speechVoice)
+          ? parsed.speechVoice
+          : DEFAULT_PREFS.speechVoice,
       };
       Howler.mute(this.prefs.muted);
       Howler.volume(this.prefs.volume);
@@ -580,6 +608,15 @@ class ArujiAudioEngine {
       Howler.mute(this.prefs.muted);
     }
     this.syncBackgroundVolumes();
+    this.persistPrefs();
+    this.emit();
+  }
+
+  public setSpeechVoice(speechVoice: JapaneseVoicePack): void {
+    this.ensurePrefsLoaded();
+    if (!isJapaneseVoicePack(speechVoice)) return;
+    if (this.prefs.speechVoice === speechVoice) return;
+    this.prefs = { ...this.prefs, speechVoice };
     this.persistPrefs();
     this.emit();
   }
@@ -1064,7 +1101,10 @@ class ArujiAudioEngine {
     const runSpeak = () => {
       if (requestId !== this.speechRequestId) return;
       const voices = synth.getVoices();
-      const jaVoice = pickPreferredJapaneseVoice(voices);
+      const jaVoice = pickPreferredJapaneseVoice(
+        voices,
+        this.prefs.speechVoice,
+      );
       const hasMissingJaVoice = voices.length > 0 && !jaVoice;
 
       const dispatchUtterance = () => {
@@ -1169,60 +1209,100 @@ class ArujiAudioEngine {
 
     const resolvedAudioUrl = audioUrl ? resolveAssetUrl(audioUrl) : null;
 
-    if (
-      resolvedAudioUrl &&
-      isAllowedAssetAudioUrl(resolvedAudioUrl) &&
-      !this.failedUrls.has(resolvedAudioUrl)
-    ) {
-      const audio = new Audio(resolvedAudioUrl);
-      audio.preload = "auto";
-      audio.playbackRate = rate;
-      audio.volume = this.getSpeechVolume();
-      this.activeSpeechAudio = audio;
-      this.applyDuck(true, 4500);
-      this.emitSpeechFeedback({ state: "playing" });
-
-      const cleanup = () => {
-        if (this.activeSpeechAudio === audio) {
-          this.activeSpeechAudio = null;
-          this.applyDuck(false);
+    if (resolvedAudioUrl && isAllowedAssetAudioUrl(resolvedAudioUrl)) {
+      const candidateUrls: string[] = [];
+      const addCandidate = (candidate: string) => {
+        if (
+          isAllowedAssetAudioUrl(candidate) &&
+          !this.failedUrls.has(candidate) &&
+          !candidateUrls.includes(candidate)
+        ) {
+          candidateUrls.push(candidate);
         }
       };
 
-      const handleFailure = (isAutoplayBlocked: boolean) => {
-        if (requestId !== this.speechRequestId) return;
-        cleanup();
-        if (!isAutoplayBlocked) {
-          this.failedUrls.add(resolvedAudioUrl);
+      const primaryPackUrl = resolveVoicePackAudioUrl(
+        resolvedAudioUrl,
+        this.prefs.speechVoice,
+      );
+      addCandidate(primaryPackUrl);
+
+      if (primaryPackUrl !== resolvedAudioUrl) {
+        for (const fallbackPack of JAPANESE_VOICE_PACK_IDS) {
+          if (fallbackPack === this.prefs.speechVoice) continue;
+          addCandidate(
+            resolveVoicePackAudioUrl(resolvedAudioUrl, fallbackPack),
+          );
         }
-        if (!isAutoplayBlocked && cleanText) {
-          this.speakViaWebSpeech(cleanText, rate, requestId);
+      }
+
+      const tryPlayCandidate = (candidateIndex: number) => {
+        if (requestId !== this.speechRequestId) return;
+        const targetUrl = candidateUrls[candidateIndex];
+        if (!targetUrl) {
+          if (cleanText) {
+            this.speakViaWebSpeech(cleanText, rate, requestId);
+            return;
+          }
+          this.emitSpeechFeedback({
+            state: "error",
+            message: PLAY_ERROR_MESSAGE,
+          });
           return;
         }
-        this.emitSpeechFeedback({
-          state: "error",
-          message: PLAY_ERROR_MESSAGE,
-        });
+
+        const audio = new Audio(targetUrl);
+        audio.preload = "auto";
+        audio.playbackRate = rate;
+        audio.volume = this.getSpeechVolume();
+        this.activeSpeechAudio = audio;
+        this.applyDuck(true, 4500);
+        this.emitSpeechFeedback({ state: "playing" });
+
+        const cleanup = () => {
+          if (this.activeSpeechAudio === audio) {
+            this.activeSpeechAudio = null;
+            this.applyDuck(false);
+          }
+        };
+
+        const handleFailure = (isAutoplayBlocked: boolean) => {
+          if (requestId !== this.speechRequestId) return;
+          cleanup();
+          if (isAutoplayBlocked) {
+            this.emitSpeechFeedback({
+              state: "error",
+              message: PLAY_ERROR_MESSAGE,
+            });
+            return;
+          }
+          this.failedUrls.add(targetUrl);
+          tryPlayCandidate(candidateIndex + 1);
+        };
+
+        audio.onended = () => {
+          if (requestId !== this.speechRequestId) return;
+          cleanup();
+          this.emitSpeechFeedback({ state: "idle" });
+        };
+        audio.onerror = () => {
+          handleFailure(false);
+        };
+
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch((err: unknown) => {
+            const isBlocked =
+              err instanceof Error && err.name === "NotAllowedError";
+            handleFailure(isBlocked);
+          });
+        }
       };
 
-      audio.onended = () => {
-        if (requestId !== this.speechRequestId) return;
-        cleanup();
-        this.emitSpeechFeedback({ state: "idle" });
-      };
-      audio.onerror = () => {
-        handleFailure(false);
-      };
-
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === "function") {
-        playPromise.catch((err: unknown) => {
-          const isBlocked =
-            err instanceof Error && err.name === "NotAllowedError";
-          handleFailure(isBlocked);
-        });
+      if (candidateUrls.length > 0) {
+        tryPlayCandidate(0);
+        return;
       }
-      return;
     }
 
     if (cleanText) {
