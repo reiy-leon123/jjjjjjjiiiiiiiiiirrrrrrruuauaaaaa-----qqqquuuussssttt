@@ -1,13 +1,22 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { Model3DEntry } from "./models-3d-url";
 
-export interface Model3DEntry {
-  id: string;
-  label: string;
-  category: string;
-  /** Jalur mentah `/3D/...` — wajib dilewatkan `resolveAssetUrl()` di client. */
-  path: string;
-  sizeBytes?: number;
+export type { Model3DEntry } from "./models-3d-url";
+
+const versionHashCache = new Map<string, { sig: string; hash: string }>();
+
+function getShortFileVersion(abs: string, stat: fs.Stats): string {
+  const sig = `${stat.size}:${stat.mtimeMs}`;
+  const cached = versionHashCache.get(abs);
+  if (cached && cached.sig === sig) return cached.hash;
+  const hash = createHash("sha256")
+    .update(fs.readFileSync(abs))
+    .digest("hex")
+    .slice(0, 8);
+  versionHashCache.set(abs, { sig, hash });
+  return hash;
 }
 
 /**
@@ -20,6 +29,7 @@ export const DEFAULT_3D_MODELS: readonly Model3DEntry[] = [
     label: "Fist (Petarung)",
     category: "chara",
     path: "/3D/chara/fist.glb",
+    version: "v1",
   },
 ];
 
@@ -67,6 +77,7 @@ export function listAvailable3DModels(
           category,
           path: `/3D/${category}/${entry.name}`,
           sizeBytes: stat.size,
+          version: getShortFileVersion(abs, stat),
         });
       }
     }

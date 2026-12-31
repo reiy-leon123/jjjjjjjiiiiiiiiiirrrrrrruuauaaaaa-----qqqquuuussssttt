@@ -14,8 +14,7 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
-import { resolveAssetUrl } from "@/lib/asset-url";
-import type { Model3DEntry } from "@/lib/models-3d";
+import { buildModel3DUrl, type Model3DEntry } from "@/lib/models-3d-url";
 import type { LoadedModelInfo } from "./Model3DCanvas";
 
 const Model3DCanvas = dynamic(
@@ -101,6 +100,7 @@ function formatBytes(bytes?: number): string {
 
 export function Preview3DClient({ models }: Preview3DClientProps) {
   const [selectedId, setSelectedId] = useState(models[0]?.id ?? "");
+  const [useLocalFallback, setUseLocalFallback] = useState(false);
   const [modelInfo, setModelInfo] = useState<LoadedModelInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeClip, setActiveClip] = useState<string | null>(null);
@@ -122,7 +122,11 @@ export function Preview3DClient({ models }: Preview3DClientProps) {
     () => models.find((m) => m.id === selectedId) ?? models[0],
     [models, selectedId],
   );
-  const modelUrl = selectedModel ? resolveAssetUrl(selectedModel.path) : "";
+  const primaryUrl = selectedModel ? buildModel3DUrl(selectedModel) : "";
+  const localFallbackUrl = selectedModel
+    ? buildModel3DUrl(selectedModel, { forceLocal: true })
+    : "";
+  const modelUrl = useLocalFallback ? localFallbackUrl : primaryUrl;
 
   const availableClipSet = useMemo(
     () => new Set((modelInfo?.clips ?? []).map((c) => c.name)),
@@ -140,9 +144,21 @@ export function Preview3DClient({ models }: Preview3DClientProps) {
     setSequence(null);
   }, []);
 
-  const handleError = useCallback((message: string) => {
-    setLoadError(message);
-  }, []);
+  const handleError = useCallback(
+    (message: string) => {
+      if (
+        !useLocalFallback &&
+        localFallbackUrl &&
+        primaryUrl !== localFallbackUrl
+      ) {
+        setUseLocalFallback(true);
+        setLoadError(null);
+        return;
+      }
+      setLoadError(message);
+    },
+    [useLocalFallback, primaryUrl, localFallbackUrl],
+  );
 
   const handleTimeUpdate = useCallback(
     (time: number, duration: number, clipName: string) => {
@@ -155,6 +171,7 @@ export function Preview3DClient({ models }: Preview3DClientProps) {
 
   function handleSelectModel(nextId: string) {
     setSelectedId(nextId);
+    setUseLocalFallback(false);
     setModelInfo(null);
     setLoadError(null);
     setActiveClip(null);
@@ -271,6 +288,11 @@ export function Preview3DClient({ models }: Preview3DClientProps) {
               <span className="rounded-lg border border-slate-700/80 bg-night-950/80 px-2.5 py-1 text-[11px] text-slate-300 backdrop-blur">
                 {formatBytes(selectedModel?.sizeBytes)}
               </span>
+              {useLocalFallback ? (
+                <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 backdrop-blur">
+                  Fallback lokal
+                </span>
+              ) : null}
             </div>
 
             <button
