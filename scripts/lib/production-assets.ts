@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const RAW_PUBLIC_PREFIXES = [
+  "3D/raw/",
   "audio/raw/",
   "monsters/aekashics/",
   "monsters/aekashics-animated/",
@@ -59,6 +60,8 @@ const CONTENT_TYPES: Record<string, string> = {
   ".wav": "audio/wav",
   ".woff2": "font/woff2",
   ".json": "application/json",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
 };
 
 export interface ProductionAssetFile {

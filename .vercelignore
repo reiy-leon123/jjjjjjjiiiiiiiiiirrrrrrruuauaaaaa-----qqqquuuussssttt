@@ -25,6 +25,7 @@ test-results/
 .antislop-pixel/
 
 # Aset mentah di public/ (dilarang redistribusi oleh lisensi CraftPix/Aekashics/Pipoya/PeriTune/MaouDamashii/Sound Effect Lab)
+public/3D/raw/
 public/audio/raw/
 public/monsters/*.zip
 public/monsters/*.crdownload

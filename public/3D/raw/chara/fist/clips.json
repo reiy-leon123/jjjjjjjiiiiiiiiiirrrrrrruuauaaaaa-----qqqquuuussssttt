@@ -1,0 +1,52 @@
+{
+  "baseFile": "fist_fight_stance.glb",
+  "textures": {
+    "baseColorMaxSize": 1024,
+    "normalMaxSize": 1024,
+    "metallicRoughnessMaxSize": 512,
+    "defaultMaxSize": 1024,
+    "quality": 85,
+    "normalQuality": 92
+  },
+  "clips": [
+    { "name": "fight_stance", "file": "fist_fight_stance.glb" },
+    { "name": "walking", "file": "fist_walking.glb" },
+    { "name": "running", "file": "fist_running.glb" },
+    { "name": "att_normal", "file": "fist_att_normal.glb" },
+    { "name": "att_crit", "file": "fist_att_crit.glb" },
+    { "name": "att_ultimate", "file": "fist_att_ultimate.glb" },
+    { "name": "skill", "file": "fist_skill.glb" },
+    {
+      "name": "dodge",
+      "file": "fist_dodge_samping.glb",
+      "startFrame": 96,
+      "endFrame": 130,
+      "speed": 1.75,
+      "centerHipsXZ": true
+    },
+    {
+      "name": "step_back",
+      "file": "fist_step_back.glb",
+      "speed": 1.6,
+      "centerHipsXZ": true
+    },
+    {
+      "name": "hit",
+      "file": "fist_hit_by_enemies.glb",
+      "startFrame": 12,
+      "endFrame": 66,
+      "speed": 1.5,
+      "centerHipsXZ": true
+    },
+    { "name": "kneel", "file": "fist_kneel.glb" },
+    { "name": "dead", "file": "fist_dead.glb" },
+    {
+      "name": "victory",
+      "file": "fist_victory.glb",
+      "startFrame": 128,
+      "endFrame": 200,
+      "speed": 1.0,
+      "centerHipsXZ": true
+    }
+  ]
+}

@@ -42,6 +42,7 @@ const STATIC_ASSET_CACHE_HEADERS = [
 ];
 
 const RAW_ASSET_TRACING_EXCLUDES = [
+  "./public/3D/raw/**",
   "./public/audio/raw/**",
   "./public/monsters/aekashics/**",
   "./public/monsters/aekashics-animated/**",
@@ -86,6 +87,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/3D/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
       { source: "/assets/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
       { source: "/audio/:path*", headers: STATIC_ASSET_CACHE_HEADERS },
       { source: "/backgrounds/:path*", headers: STATIC_ASSET_CACHE_HEADERS },

@@ -96,6 +96,21 @@ public/items/generated/
 # Raw downloaded game audio packs (keep only optimized public/assets/audio/*.mp3)
 public/audio/raw/
 
+# Raw 3D source assets (keep only optimized public/3D/<category>/*.glb and clips.json configs)
+public/3D/raw/**/*.glb
+public/3D/raw/**/*.gltf
+public/3D/raw/**/*.bin
+public/3D/raw/**/*.fbx
+public/3D/raw/**/*.blend
+public/3D/raw/**/*.obj
+public/3D/raw/**/*.mtl
+public/3D/raw/**/*.png
+public/3D/raw/**/*.jpg
+public/3D/raw/**/*.jpeg
+public/3D/raw/**/*.tga
+public/3D/raw/**/*.psd
+public/3D/raw/**/*.zip
+
 # Audio contoh kata & kalimat Kanji (disinkronkan ke Cloudflare R2 via `bun run r2:sync`)
 public/assets/audio/ja/*/rg/
 

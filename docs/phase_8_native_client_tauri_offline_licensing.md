@@ -1,6 +1,7 @@
 # FASE 8: Native Client Lintas Platform (Tauri v2 Rust), Mode Offline Sandbox, Lisensi Paid App & Distribusi Store
 
 > **Status:** PRD Final Disepakati (Siap Eksekusi Bertahap). Belum mengubah [src/db/schema.ts](../src/db/schema.ts) maupun kode produksi.
+> **Penyelarasan Migrasi 3D RPG:** Lihat [docs/3d-rpg/README.md](./3d-rpg/README.md) dan [03-integrasi-backend-dan-fase-8-tauri.md](./3d-rpg/03-integrasi-backend-dan-fase-8-tauri.md). **Urutan anti-bentrok:** selesaikan Core 3D Web lebih dulu sebelum Tahap 8B–8D agar `src-offline/` dan *Offline Resource Pack* langsung membawa aset `.glb` 3D tanpa kerja dua kali; **Tahap 8A** (backend lisensi, OAuth handoff, webhook HMAC) independen dari renderer dan boleh berjalan paralel kapan saja.
 > **Ketergantungan:** Fase 1–7 selesai, aset produksi tersinkron di Cloudflare R2 (`assets.aruji-quest.web.id` — lihat [panduan_migrasi_r2.md](./panduan_migrasi_r2.md)), database Turso libSQL, Cloudflare Worker `mp-server/`, serta repositori client terpisah (`aruji-quest-client`).
 > **Catatan Sinkronisasi Skema:** Saat Tahap 8A mulai menambahkan tabel baru di [src/db/schema.ts](../src/db/schema.ts), wajib memperbarui [prd_master_nihongo_quest.md](./prd_master_nihongo_quest.md) pada perubahan yang sama sesuai aturan repositori.
 
@@ -21,8 +22,8 @@ Fase 8 membawa **Aruji Quest** dari aplikasi web penuh menjadi **aplikasi native
 | **Distribusi Windows** | **Microsoft Store (format `MSIX`)** | Microsoft Store menandatangani paket MSIX otomatis (**Rp 0** biaya sertifikat, **0 Windows SmartScreen**) & menangani auto-update. `tauri-plugin-updater` **wajib dimatikan** pada build ini. |
 | **Distribusi Android** | **Google Play Store (format `.aab`)** | Upload Key lokal + **Google Play App Signing** (HSM Google) + **Play Integrity API**. `tauri-plugin-updater` **wajib dimatikan** pada build ini. |
 | **Distribusi Linux** | **Situs studio `kofcs.my.id` (bayar di depan) → `.deb` + `.AppImage`** *(opsional Flathub terverifikasi)* | Bebas biaya daftar toko, mendukung QRIS/VA lokal maupun pembayaran global; kepemilikan disinkronkan via webhook HMAC ke server game. `tauri-plugin-updater` aktif khusus profil build Linux. |
-| **Mode Offline Sandbox** | **Adventure Latihan (PixiJS) + Dojo + Flashcard**, masa berlaku **30 hari** | Memakai ulang [combat.ts](../src/lib/combat.ts), [fsrs.ts](../src/lib/fsrs.ts), dan engine `src/game/`; dilindungi tiket lisensi **Ed25519** + *clock rollback guard*. |
-| **Data & Aset Offline** | **Download Resource Pack pasca-login (~22–25 MB)** ala Mobile Legends | File installer awal **kosong** dari bank soal/kurikulum (anti-crack jauh lebih kuat); pembaruan soal/Dojo baru tidak memerlukan rilis ulang binary ke Store. |
+| **Mode Offline Sandbox** | **Adventure Latihan (PixiJS 2D / Three.js 3D) + Dojo + Flashcard**, masa berlaku **30 hari** | Memakai ulang [combat.ts](../src/lib/combat.ts), [fsrs.ts](../src/lib/fsrs.ts), dan engine `src/game/` (serta `src/game3d/` setelah migrasi 3D — lihat [docs/3d-rpg/README.md](./3d-rpg/README.md)); dilindungi tiket lisensi **Ed25519** + *clock rollback guard*. |
+| **Data & Aset Offline** | **Download Resource Pack pasca-login (~22–25 MB 2D / ~45–60 MB dengan paket 3D `.glb`)** ala Mobile Legends | File installer awal **kosong** dari bank soal/kurikulum (anti-crack jauh lebih kuat); pembaruan soal/Dojo/model 3D baru tidak memerlukan rilis ulang binary ke Store. |
 | **Google OAuth di WebView** | **Browser Sistem / Chrome Custom Tabs + App Links / Deep Link + PKCE + One-Time Code** | Menghindari blokir resmi Google `403 disallowed_useragent` di embedded WebView tanpa pernah menaruh cookie/token sesi mentah di URL. |
 | **Hosting Produksi Komersial** | Migrasi dari Vercel Hobby ke **VPS + Docker Standalone** ([deploy/README.md](../deploy/README.md)) atau **Vercel Pro** saat mulai berbayar | **Vercel Hobby melarang penggunaan komersial** dan punya *hard cap* 4 jam Active CPU/bln yang dapat auto-pause; VPS Docker (~Rp 70–120rb/bln) berbiaya flat & sah komersial. |
 | **Akses Browser Web Publik** | Server `aruji-quest.web.id` **tetap hidup**; penutupan akses publik dikendalikan lewat sakelar env **`ARUJI_REQUIRE_LICENSE=1`** | Karena klien Tauri memuat *Remote WebView*, domain/server tidak boleh dimatikan. Sakelar lisensi memblokir browser tanpa akun berlisensi saat peluncuran komersial tiba. |
@@ -218,9 +219,9 @@ sequenceDiagram
   4. Verifikasi `now_utc < expiresAt` (batas **30 hari** sejak login online terakhir).
   5. Setiap kali aplikasi berhasil terhubung online, aplikasi diam-diam menyegarkan tiket (`POST /api/client/offline-ticket`) sehingga pemain aktif tidak pernah kehabisan masa 30 hari.
 
-### 4.3 Pipeline *Offline Resource Pack* (~22–25 MB)
+### 4.3 Pipeline *Offline Resource Pack* (~22–25 MB 2D / ~45–60 MB dengan paket 3D)
 - **Isi Pack:**
-  - Aset produksi (`public/assets/audio/`, `public/backgrounds/`, `public/character/`, `public/items/`, `public/monsters/` — ~20,7 MB) yang sudah dikurasi oleh [scripts/lib/production-assets.ts](../scripts/lib/production-assets.ts).
+  - Aset produksi (`public/assets/audio/`, `public/backgrounds/`, `public/character/`, `public/items/`, `public/monsters/` — ~20,7 MB) serta aset 3D terkompresi (`public/3D/**/*.glb` hasil `bun run assets:3d`, **tanpa** `public/3D/raw/`) yang sudah dikurasi oleh [scripts/lib/production-assets.ts](../scripts/lib/production-assets.ts).
   - Snapshot statis terkompresi katalog Dojo (lessons + strokes) & bank soal latihan N5–N1 (untuk keperluan latihan lokal; **tidak** memuat akun, rahasia, atau data user lain).
 - **Mekanisme Unduh & Pembaruan:**
   1. Installer awal hanya berisi shell Tauri + UI minimal Offline Sandbox (~10–15 MB); **tidak** berisi bank soal/materi.
@@ -290,7 +291,7 @@ aruji-quest-client/
    - Penanganan tombol **Back Android**: navigasi riwayat halaman terlebih dahulu, lalu konfirmasi sebelum keluar dari aplikasi.
    - Dukungan *safe-area* notch/navigation bar & orientasi layar nyaman untuk PixiJS dan Dojo kanvas tulis.
 6. **Kompatibilitas Linux (WebKitGTK):**
-   - Menangani isu umum WebGL PixiJS pada driver NVIDIA/Wayland lewat fallback env `WEBKIT_DISABLE_DMABUF_RENDERER=1` (dapat dikonfigurasi melalui launch wrapper / pengaturan).
+   - Menangani isu umum WebGL/WebGL2 pada PixiJS & Three.js 3D di driver NVIDIA/Wayland lewat fallback env `WEBKIT_DISABLE_DMABUF_RENDERER=1` (dapat dikonfigurasi melalui launch wrapper / pengaturan).
    - Graceful fallback bila distro pengguna belum memasang plugin GStreamer WebRTC untuk Live Voice.
 7. **Auto-Updater Bersyarat (Compile-Time Feature Flag):**
    - Build **Microsoft Store (MSIX)** dan **Google Play (`.aab`)**: `tauri-plugin-updater` **tidak dikompilasi masuk** agar 100% patuh kebijakan Store.
