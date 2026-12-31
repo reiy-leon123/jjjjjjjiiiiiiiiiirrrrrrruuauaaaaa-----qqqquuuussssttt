@@ -3,7 +3,6 @@
 import {
   ArrowRight,
   BookOpen,
-  Box,
   Coins,
   Compass,
   Flag,
@@ -303,13 +302,6 @@ export function HubClient({
 
         <div className="flex flex-wrap items-center gap-2.5">
           <AudioToggle />
-          <Link
-            href="/3d-preview"
-            className="inline-flex items-center gap-2 rounded-xl border border-gold-400/40 bg-gold-500/10 px-3.5 py-2 text-sm font-medium text-gold-300 transition hover:border-gold-400/70 hover:bg-gold-500/20"
-          >
-            <Box className="h-4 w-4" />
-            Preview 3D
-          </Link>
           <button
             type="button"
             onClick={() => setAccountModalOpen(true)}
