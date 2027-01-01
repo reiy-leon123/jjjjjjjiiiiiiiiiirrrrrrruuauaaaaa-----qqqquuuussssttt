@@ -15,10 +15,29 @@ type AudioJobKind = "lesson" | "word" | "sentence";
 
 const FORCE = process.argv.includes("--force");
 const DRY_RUN = process.argv.includes("--dry-run");
+const NORMALIZE_MODE = process.argv.includes("--normalize");
 const LOCAL_CONCURRENCY = 4;
+const DEFAULT_NORMALIZE_CONCURRENCY = 6;
 const MIN_VALID_BYTES = 500;
 const PUBLIC_ROOT = path.resolve(import.meta.dir, "..", "public");
 const JA_AUDIO_ROOT = path.join(PUBLIC_ROOT, "assets", "audio", "ja");
+const NULL_DEVICE = process.platform === "win32" ? "NUL" : "/dev/null";
+
+const SILENCE_TRIM_FILTER =
+  "silenceremove=start_periods=1:start_duration=0:start_threshold=-45dB:stop_periods=-1:stop_duration=0.05:stop_threshold=-45dB";
+const NORMALIZE_LIMITER_FILTER =
+  "alimiter=limit=-1.0dB:level=false:attack=2:release=40";
+const NORMALIZE_MAX_GAIN_DB = 14;
+const NORMALIZE_TARGET_DB: Record<JapaneseVoicePack, number> = {
+  male: -14.0,
+  female: -15.5,
+  chibi: -15.5,
+};
+const NORMALIZE_SKIP_THRESHOLD_DB: Record<JapaneseVoicePack, number> = {
+  male: -15.8,
+  female: -16.8,
+  chibi: -16.8,
+};
 
 const DEFAULT_AZURE_REGION = "eastasia";
 const DEFAULT_AZURE_RATE = "-6%";
@@ -254,6 +273,110 @@ async function runProcess(
   return { exitCode, stderr };
 }
 
+function buildNormalizePreFilter(pack: JapaneseVoicePack): string {
+  const parts = ["highpass=f=85"];
+  if (pack === "male") {
+    parts.push("equalizer=f=2400:width_type=o:width=1.4:g=2.5");
+  }
+  parts.push(
+    "acompressor=threshold=-20dB:ratio=3:attack=5:release=60:makeup=1dB",
+  );
+  return parts.join(",");
+}
+
+async function measureActiveMeanDb(
+  filePath: string,
+  preFilter?: string,
+): Promise<number> {
+  const af = preFilter
+    ? `${preFilter},${SILENCE_TRIM_FILTER},volumedetect`
+    : `${SILENCE_TRIM_FILTER},volumedetect`;
+  const res = await runProcess([
+    "ffmpeg",
+    "-i",
+    filePath,
+    "-af",
+    af,
+    "-f",
+    "null",
+    NULL_DEVICE,
+  ]);
+  if (res.exitCode !== 0) {
+    throw new Error(
+      `ffmpeg gagal mengukur volume ${path.basename(filePath)}: ${res.stderr.trim()}`,
+    );
+  }
+  const match = res.stderr.match(/mean_volume:\s*([-\d.]+)\s*dB/);
+  const parsed = match?.[1] ? Number.parseFloat(match[1]) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+async function normalizeAudioFileInPlace(
+  outFile: string,
+  pack: JapaneseVoicePack,
+  bitrateKbps: number,
+  force: boolean,
+): Promise<"normalized" | "skipped"> {
+  if (!force) {
+    const rawActiveMean = await measureActiveMeanDb(outFile);
+    if (
+      Number.isFinite(rawActiveMean) &&
+      rawActiveMean >= NORMALIZE_SKIP_THRESHOLD_DB[pack]
+    ) {
+      return "skipped";
+    }
+  }
+
+  const preFilter = buildNormalizePreFilter(pack);
+  const preActiveMean = await measureActiveMeanDb(outFile, preFilter);
+  const targetDb = NORMALIZE_TARGET_DB[pack];
+  const gainDb = Number.isFinite(preActiveMean)
+    ? Math.max(0, Math.min(NORMALIZE_MAX_GAIN_DB, targetDb - preActiveMean))
+    : 0;
+
+  const tmpFile = `${outFile}.norm.mp3`;
+  const fullFilter = `${preFilter},volume=${gainDb.toFixed(2)}dB,${NORMALIZE_LIMITER_FILTER}`;
+
+  try {
+    const ffRes = await runProcess([
+      "ffmpeg",
+      "-y",
+      "-loglevel",
+      "error",
+      "-i",
+      outFile,
+      "-af",
+      fullFilter,
+      "-ac",
+      "1",
+      "-ar",
+      String(PCM_SAMPLE_RATE),
+      "-b:a",
+      `${bitrateKbps}k`,
+      tmpFile,
+    ]);
+    if (ffRes.exitCode !== 0) {
+      throw new Error(
+        `ffmpeg gagal menormalisasi ${path.basename(outFile)}: ${ffRes.stderr.trim()}`,
+      );
+    }
+
+    const stat = fs.statSync(tmpFile);
+    if (stat.size <= MIN_VALID_BYTES) {
+      throw new Error(
+        `File hasil normalisasi terlalu kecil (${stat.size}B): ${path.basename(outFile)}`,
+      );
+    }
+
+    fs.renameSync(tmpFile, outFile);
+    return "normalized";
+  } finally {
+    if (fs.existsSync(tmpFile)) {
+      fs.unlinkSync(tmpFile);
+    }
+  }
+}
+
 function shouldSkip(outFile: string): boolean {
   if (FORCE || !fs.existsSync(outFile)) return false;
   return fs.statSync(outFile).size > MIN_VALID_BYTES;
@@ -391,6 +514,7 @@ async function encodePcmToMp3(
   startSample: number,
   endSample: number,
   outFile: string,
+  pack: JapaneseVoicePack,
   bitrateKbps = DEFAULT_LESSON_BITRATE_KBPS,
 ): Promise<void> {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
@@ -429,6 +553,7 @@ async function encodePcmToMp3(
       `ffmpeg gagal mengonversi PCM ke ${path.basename(outFile)}: ${ffRes.stderr.trim()}`,
     );
   }
+  await normalizeAudioFileInPlace(outFile, pack, bitrateKbps, true);
 }
 
 async function fetchAzureTts(
@@ -494,6 +619,7 @@ async function fetchAzureTts(
 async function synthesizeSingleWithAzure(
   job: AudioJob,
   voice: string,
+  pack: JapaneseVoicePack,
   limiter: SlidingWindowLimiter,
 ): Promise<void> {
   fs.mkdirSync(path.dirname(job.outFile), { recursive: true });
@@ -510,16 +636,18 @@ async function synthesizeSingleWithAzure(
     );
   }
   fs.writeFileSync(job.outFile, audioBytes);
+  await normalizeAudioFileInPlace(job.outFile, pack, job.bitrateKbps, true);
 }
 
 async function synthesizeBatchWithAzure(
   batch: AudioJob[],
   voice: string,
+  pack: JapaneseVoicePack,
   limiter: SlidingWindowLimiter,
 ): Promise<number> {
   if (batch.length === 1) {
     const single = batch[0];
-    if (single) await synthesizeSingleWithAzure(single, voice, limiter);
+    if (single) await synthesizeSingleWithAzure(single, voice, pack, limiter);
     return batch.length;
   }
 
@@ -559,7 +687,7 @@ async function synthesizeBatchWithAzure(
       `[audio:azure] Split batch tidak tepat (${segments.length} segmen untuk ${batch.length} materi), fallback ke mode satuan untuk batch ini...`,
     );
     for (const job of batch) {
-      await synthesizeSingleWithAzure(job, voice, limiter);
+      await synthesizeSingleWithAzure(job, voice, pack, limiter);
     }
     return batch.length;
   }
@@ -573,6 +701,7 @@ async function synthesizeBatchWithAzure(
       seg.start,
       seg.end,
       job.outFile,
+      pack,
       job.bitrateKbps,
     );
     const stat = fs.statSync(job.outFile);
@@ -588,6 +717,7 @@ async function synthesizeBatchWithAzure(
 
 async function synthesizeWithVoicevoxCompatible(
   job: AudioJob,
+  pack: JapaneseVoicePack,
   config: {
     engineLabel: string;
     baseUrl: string;
@@ -650,6 +780,7 @@ async function synthesizeWithVoicevoxCompatible(
         `ffmpeg gagal untuk ${job.audioPath}: ${ffRes.stderr.trim()}`,
       );
     }
+    await normalizeAudioFileInPlace(job.outFile, pack, job.bitrateKbps, true);
   } finally {
     if (fs.existsSync(tmpWav)) {
       fs.unlinkSync(tmpWav);
@@ -659,17 +790,18 @@ async function synthesizeWithVoicevoxCompatible(
 
 async function generateOneLocal(
   job: AudioJob,
+  pack: JapaneseVoicePack,
   provider: Exclude<TtsProvider, "azure">,
 ): Promise<void> {
   if (provider === "aivis") {
-    await synthesizeWithVoicevoxCompatible(job, {
+    await synthesizeWithVoicevoxCompatible(job, pack, {
       engineLabel: "AivisSpeech",
       baseUrl: process.env.AIVIS_URL?.trim() || DEFAULT_AIVIS_URL,
       speaker: process.env.AIVIS_SPEAKER?.trim() || DEFAULT_AIVIS_SPEAKER,
       speedScale: AIVIS_SPEED_SCALE,
     });
   } else {
-    await synthesizeWithVoicevoxCompatible(job, {
+    await synthesizeWithVoicevoxCompatible(job, pack, {
       engineLabel: "VOICEVOX",
       baseUrl: process.env.VOICEVOX_URL?.trim() || DEFAULT_VOICEVOX_URL,
       speaker: process.env.VOICEVOX_SPEAKER?.trim() || DEFAULT_VOICEVOX_SPEAKER,
@@ -705,6 +837,71 @@ async function main() {
     ...(scope === "lessons" || scope === "all" ? buildJobs(pack) : []),
     ...(scope === "readings" || scope === "all" ? buildReadingJobs(pack) : []),
   ];
+
+  if (NORMALIZE_MODE) {
+    const normConcurrency = parsePositiveInt(
+      "--concurrency=",
+      DEFAULT_NORMALIZE_CONCURRENCY,
+    );
+    const existingJobs = jobs.filter((job) => fs.existsSync(job.outFile));
+    const targetNormJobs =
+      limit !== undefined ? existingJobs.slice(0, limit) : existingJobs;
+
+    if (DRY_RUN) {
+      console.log(
+        [
+          `[dry-run] Mode              : --normalize`,
+          `[dry-run] Paket suara       : ${pack} — ${PACK_DEFAULTS[pack].label}`,
+          `[dry-run] Scope             : ${scope}`,
+          `[dry-run] Target active dB  : ${NORMALIZE_TARGET_DB[pack]} dB (skip >= ${NORMALIZE_SKIP_THRESHOLD_DB[pack]} dB)`,
+          `[dry-run] File tersedia     : ${existingJobs.length}/${jobs.length} file`,
+          `[dry-run] Akan diproses     : ${targetNormJobs.length} file (concurrency=${normConcurrency}, force=${FORCE})`,
+        ].join("\n"),
+      );
+      return;
+    }
+
+    let nextIdx = 0;
+    let processed = 0;
+    let normalizedCount = 0;
+    let skippedNormCount = 0;
+
+    async function normalizeWorker() {
+      while (true) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        const job = targetNormJobs[idx];
+        if (!job) break;
+        const status = await normalizeAudioFileInPlace(
+          job.outFile,
+          pack,
+          job.bitrateKbps,
+          FORCE,
+        );
+        if (status === "normalized") normalizedCount += 1;
+        else skippedNormCount += 1;
+        processed += 1;
+        if (
+          processed === 1 ||
+          processed % 200 === 0 ||
+          processed === targetNormJobs.length
+        ) {
+          console.log(
+            `[audio:normalize:${pack}:${scope}] ${processed}/${targetNormJobs.length} (dinormalisasi: ${normalizedCount}, dilewati: ${skippedNormCount})`,
+          );
+        }
+      }
+    }
+
+    await Promise.all(
+      Array.from({ length: normConcurrency }, () => normalizeWorker()),
+    );
+    console.log(
+      `Selesai normalisasi (${pack}/${scope}): ${normalizedCount} dinormalisasi, ${skippedNormCount} dilewati dari ${targetNormJobs.length} file.`,
+    );
+    return;
+  }
+
   const pendingAll = jobs.filter((job) => !shouldSkip(job.outFile));
   const targetJobs =
     limit !== undefined ? pendingAll.slice(0, limit) : pendingAll;
@@ -763,6 +960,7 @@ async function main() {
       const doneCount = await synthesizeBatchWithAzure(
         batch,
         azureVoice,
+        pack,
         limiter,
       );
       generated += doneCount;
@@ -781,7 +979,7 @@ async function main() {
         nextIdx += 1;
         const job = targetJobs[idx];
         if (!job) break;
-        await generateOneLocal(job, provider);
+        await generateOneLocal(job, pack, provider);
         generated += 1;
         if (
           generated % 50 === 0 ||
