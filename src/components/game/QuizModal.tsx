@@ -82,6 +82,10 @@ interface QuizModalProps {
   overridingSrs?: boolean;
   onUseConsumable?: (itemId: string) => void;
   onSrsOverride?: (cardKey: string, rating: 1 | 2) => Promise<void>;
+  spiritGauge?: number;
+  heroSkillName?: string;
+  timerPaused?: boolean;
+  onOpenSkillCast?: () => void;
   onSubmitAnswer: (payload: {
     selectedIndex: number | null;
     selectedTokens?: string[];
@@ -258,6 +262,10 @@ export function QuizModal({
   overridingSrs = false,
   onUseConsumable,
   onSrsOverride,
+  spiritGauge = 0,
+  heroSkillName,
+  timerPaused = false,
+  onOpenSkillCast,
   onSubmitAnswer,
   onContinue,
 }: QuizModalProps) {
@@ -505,7 +513,7 @@ export function QuizModal({
         isBossRage={isBossRage}
         totalMs={totalMs}
         startedAtRef={startedAtRef}
-        active={!feedback && !submitting}
+        active={!feedback && !submitting && !timerPaused}
         onTimeout={handleTimerTimeout}
       />
 
@@ -604,6 +612,26 @@ export function QuizModal({
         >
           <Eye className="mt-0.5 h-4 w-4 shrink-0 text-gold-400" />
           <span>{furiganaHint}</span>
+        </div>
+      ) : null}
+
+      {!feedback &&
+      spiritGauge >= 100 &&
+      !isBossRage &&
+      question.difficulty !== "shortcut" &&
+      onOpenSkillCast ? (
+        <div className="mt-2.5 flex justify-center">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onOpenSkillCast}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-amber-500 via-gold-400 to-amber-500 px-4 py-1.5 text-xs font-black text-night-950 shadow-[0_0_16px_rgba(251,191,36,0.45)] transition hover:brightness-110 disabled:opacity-50"
+          >
+            <Zap className="h-4 w-4" />
+            <span>
+              Aktifkan Jurus{heroSkillName ? `: ${heroSkillName}` : "!"}
+            </span>
+          </button>
         </div>
       ) : null}
 

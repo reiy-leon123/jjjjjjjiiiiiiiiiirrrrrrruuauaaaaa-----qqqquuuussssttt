@@ -205,6 +205,7 @@ export function LeaderboardClient({
                   {self.rankPosition ? `#${self.rankPosition}` : "—"}
                 </div>
                 <CharacterAvatar
+                  heroId={self.heroId}
                   gender={self.gender}
                   size="xs"
                   frameMeta={self.frameMeta}
@@ -298,6 +299,7 @@ export function LeaderboardClient({
                         {podiumIcon ?? `#${entry.rankPosition ?? "-"}`}
                       </div>
                       <CharacterAvatar
+                        heroId={entry.heroId}
                         gender={entry.gender}
                         size="xs"
                         frameMeta={entry.frameMeta}

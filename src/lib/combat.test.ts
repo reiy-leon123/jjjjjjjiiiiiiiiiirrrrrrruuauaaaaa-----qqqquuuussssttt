@@ -11,14 +11,18 @@ import {
   YUKI_SPRITE_FRAMES,
 } from "./assets";
 import {
+  applyGuardBreakToMonsterDamage,
+  applySpiritGaugeGain,
   calculateBossRageFailure,
   calculateBossRagePlayerDamage,
   calculateBossRagePlayerHeal,
   calculateCheckpointHeal,
   calculateCoinReward,
   calculateExpAndLevelUp,
+  calculateHeroSkillOutcome,
   calculateMonsterDamage,
   calculatePlayerDamage,
+  calculateSpiritGaugeGain,
   calculateSrsNextReview,
   getBossForStage,
   getBossRageTimeLimitSec,
@@ -536,5 +540,130 @@ describe("Animated Monster Sheet (3x4 & 9x6) & Manifest", () => {
         expect(fs.existsSync(path.join(publicDir, rel))).toBe(true);
       }
     }
+  });
+});
+
+describe("Spirit Gauge (Ki) & 4 Jurus Khas Hero (Fase 8B)", () => {
+  test("calculateSpiritGaugeGain dan applySpiritGaugeGain mematuhi rentang 15-20 / 25-45 / cap 100", () => {
+    expect(calculateSpiritGaugeGain(false, 1)).toBe(0);
+    expect(calculateSpiritGaugeGain(true, 0)).toBe(15);
+    expect(calculateSpiritGaugeGain(true, 0.69)).toBe(20);
+    expect(calculateSpiritGaugeGain(true, 0.7)).toBe(25);
+    expect(calculateSpiritGaugeGain(true, 1.0)).toBe(45);
+    expect(applySpiritGaugeGain(85, 30)).toBe(100);
+    expect(applySpiritGaugeGain(10, 18)).toBe(28);
+  });
+
+  test("applyGuardBreakToMonsterDamage memotong 50% damage masuk minimal 1", () => {
+    expect(applyGuardBreakToMonsterDamage(18, false)).toBe(18);
+    expect(applyGuardBreakToMonsterDamage(18, true)).toBe(9);
+    expect(applyGuardBreakToMonsterDamage(1, true)).toBe(1);
+  });
+
+  test("calculateHeroSkillOutcome menghitung ke-4 Hero, Tulis Huruf, Siluet Panduan, dan MCQ", () => {
+    const kenjiPerfect = calculateHeroSkillOutcome({
+      heroId: "kenji",
+      triggerMode: "writing",
+      writingGrade: "perfect",
+      usedGuide: false,
+      atk: 20,
+      def: 5,
+      playerCurrentHp: 80,
+      playerMaxHp: 100,
+      monsterAtk: 14,
+    });
+    expect(kenjiPerfect.damage).toBe(51); // 20 * 2.2 * 1.15 = 50.6 -> 51
+    expect(kenjiPerfect.isCritical).toBe(true);
+    expect(kenjiPerfect.bonusCoins).toBe(5);
+    expect(kenjiPerfect.counterattackDamage).toBe(0);
+
+    const kenjiGuided = calculateHeroSkillOutcome({
+      heroId: "kenji",
+      triggerMode: "writing",
+      writingGrade: "perfect",
+      usedGuide: true,
+      atk: 20,
+      def: 5,
+      playerCurrentHp: 80,
+      playerMaxHp: 100,
+      monsterAtk: 14,
+    });
+    expect(kenjiGuided.damage).toBe(35); // 20 * 2.2 * 0.8 = 35.2 -> 35
+    expect(kenjiGuided.isCritical).toBe(false);
+    expect(kenjiGuided.bonusCoins).toBe(0);
+
+    const yukiGood = calculateHeroSkillOutcome({
+      heroId: "yuki",
+      triggerMode: "writing",
+      writingGrade: "good",
+      usedGuide: false,
+      atk: 20,
+      def: 5,
+      playerCurrentHp: 80,
+      playerMaxHp: 100,
+      monsterAtk: 14,
+    });
+    expect(yukiGood.damage).toBe(27); // 20 * 1.8 * 0.75 = 27
+    expect(yukiGood.buffToApply?.type).toBe("yuki_extra_time");
+    if (yukiGood.buffToApply?.type === "yuki_extra_time") {
+      expect(yukiGood.buffToApply.extraTimeSec).toBe(4);
+    }
+
+    const fistGuidedGood = calculateHeroSkillOutcome({
+      heroId: "fist",
+      triggerMode: "writing",
+      writingGrade: "good",
+      usedGuide: true,
+      atk: 20,
+      def: 5,
+      playerCurrentHp: 80,
+      playerMaxHp: 100,
+      monsterAtk: 14,
+    });
+    expect(fistGuidedGood.damage).toBe(23); // 20 * 1.9 * 0.6 = 22.8 -> 23
+    expect(fistGuidedGood.buffToApply?.type).toBe("fist_guard_break");
+
+    const hanaMcq = calculateHeroSkillOutcome({
+      heroId: "onmyouji",
+      triggerMode: "mcq",
+      isMcqCorrect: true,
+      atk: 20,
+      def: 5,
+      playerCurrentHp: 60,
+      playerMaxHp: 100,
+      monsterAtk: 14,
+    });
+    expect(hanaMcq.damage).toBe(35); // 20 * 1.75
+    expect(hanaMcq.healAmount).toBe(20);
+    expect(hanaMcq.nextPlayerHp).toBe(80);
+
+    const missWrite = calculateHeroSkillOutcome({
+      heroId: "onmyouji",
+      triggerMode: "writing",
+      writingGrade: "miss",
+      atk: 20,
+      def: 5,
+      playerCurrentHp: 80,
+      playerMaxHp: 100,
+      monsterAtk: 14,
+    });
+    expect(missWrite.damage).toBe(11); // 20 * 1.75 * 0.3 = 10.5 -> 11
+    expect(missWrite.healAmount).toBe(0);
+    expect(missWrite.isCounterattack).toBe(true);
+    expect(missWrite.counterattackDamage).toBe(4); // floor(14 * 0.7) - 5 = 4
+
+    const wrongMcq = calculateHeroSkillOutcome({
+      heroId: "kenji",
+      triggerMode: "mcq",
+      isMcqCorrect: false,
+      atk: 20,
+      def: 5,
+      playerCurrentHp: 80,
+      playerMaxHp: 100,
+      monsterAtk: 14,
+    });
+    expect(wrongMcq.damage).toBe(0);
+    expect(wrongMcq.isCounterattack).toBe(true);
+    expect(wrongMcq.counterattackDamage).toBe(9);
   });
 });

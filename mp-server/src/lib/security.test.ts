@@ -219,4 +219,70 @@ describe("mp-server security & cross-runtime compatibility", () => {
     );
     expect(tampered).toEqual({ ok: false, reason: "bad_sig" });
   });
+
+  test("verifyTicketJwt menerima heroId valid (fist/onmyouji), legacy tanpa heroId, dan menolak invalid", async () => {
+    const nowSec = 1_700_000_000;
+    const base = {
+      userId: "u-hero",
+      characterId: "c-hero",
+      name: "Hero",
+      gender: "male" as const,
+      level: 3,
+      weaponBonus: 0,
+      cosmetics: {
+        titleId: null,
+        titleLabel: null,
+        titleBadgeClass: null,
+        frameId: null,
+        frameMeta: null,
+        auraId: null,
+        auraColorHex: null,
+        unlockedEmotePacks: [],
+      },
+      consumables: { onigiri: 0, timeScroll: 0 },
+    };
+
+    const fist = signMultiplayerTicket(
+      { ...base, heroId: "fist" },
+      nowSec,
+      SECRET,
+    );
+    expect(fist).not.toBeNull();
+    if (fist) {
+      const res = await verifyTicketJwt(fist.ticket, SECRET, nowSec + 5);
+      expect(res.valid).toBe(true);
+      if (res.valid) expect(res.payload.heroId).toBe("fist");
+    }
+
+    const onmyouji = signMultiplayerTicket(
+      { ...base, gender: "female", heroId: "onmyouji" },
+      nowSec,
+      SECRET,
+    );
+    expect(onmyouji).not.toBeNull();
+    if (onmyouji) {
+      const res = await verifyTicketJwt(onmyouji.ticket, SECRET, nowSec + 5);
+      expect(res.valid).toBe(true);
+      if (res.valid) expect(res.payload.heroId).toBe("onmyouji");
+    }
+
+    const legacy = signMultiplayerTicket(base, nowSec, SECRET);
+    expect(legacy).not.toBeNull();
+    if (legacy) {
+      const res = await verifyTicketJwt(legacy.ticket, SECRET, nowSec + 5);
+      expect(res.valid).toBe(true);
+      if (res.valid) expect(res.payload.heroId).toBeUndefined();
+    }
+
+    const invalid = signMultiplayerTicket(
+      { ...base, heroId: "ninja" as "kenji" },
+      nowSec,
+      SECRET,
+    );
+    expect(invalid).not.toBeNull();
+    if (invalid) {
+      const res = await verifyTicketJwt(invalid.ticket, SECRET, nowSec + 5);
+      expect(res).toEqual({ valid: false, reason: "malformed" });
+    }
+  });
 });

@@ -2,10 +2,13 @@ import { and, desc, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import {
   type CharacterGender,
   db,
+  HERO_IDS,
+  type HeroId,
   honorShopItems,
   type JlptLevel,
   shadowRecordings,
 } from "@/db";
+import { getHeroGender, resolveHeroId } from "./assets";
 import {
   EMPTY_EQUIPPED_COSMETICS,
   type EquippedCosmeticsSnapshot,
@@ -21,6 +24,7 @@ export interface GhostRoundTiming {
 export interface GhostOpponentProfile {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   jlptLevel: JlptLevel;
   mmr: number;
@@ -65,7 +69,8 @@ export function buildSyntheticGhostProfile(
   const rng = createSeededRng(
     safeSeed * 97 + safeMmr + jlptLevel.charCodeAt(1),
   );
-  const gender: CharacterGender = safeSeed % 2 === 0 ? "female" : "male";
+  const heroId: HeroId = HERO_IDS[safeSeed % HERO_IDS.length] ?? "kenji";
+  const gender: CharacterGender = getHeroGender(heroId);
 
   const roundTimings: GhostRoundTiming[] = [];
   for (let i = 0; i < 11; i += 1) {
@@ -78,6 +83,7 @@ export function buildSyntheticGhostProfile(
   return {
     characterId: `shadow-npc-${tier.id}-${safeSeed}`,
     name: cal.name,
+    heroId,
     gender,
     jlptLevel,
     mmr: safeMmr,
@@ -189,6 +195,7 @@ export async function selectGhostOpponent(params: {
       .select({
         characterId: shadowRecordings.characterId,
         characterName: shadowRecordings.characterName,
+        heroId: shadowRecordings.heroId,
         gender: shadowRecordings.gender,
         jlptLevel: shadowRecordings.jlptLevel,
         mmrSnapshot: shadowRecordings.mmrSnapshot,
@@ -254,6 +261,7 @@ export async function selectGhostOpponent(params: {
     ghost: {
       characterId: `shadow-${picked.row.characterId}`,
       name: `Kage ${picked.row.characterName}`,
+      heroId: resolveHeroId(picked.row.heroId, picked.row.gender),
       gender: picked.row.gender,
       jlptLevel: picked.row.jlptLevel,
       mmr: picked.row.mmrSnapshot,

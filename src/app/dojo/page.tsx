@@ -5,12 +5,22 @@ import { AudioToggle } from "@/components/ui/AudioToggle";
 import { SiteFooter } from "@/components/ui/SiteFooter";
 import { requireCharacterPage } from "@/lib/character-service";
 import { getDojoLessonsForCharacter } from "@/lib/dojo-service";
+import { getTodayQueueLessonIds } from "@/lib/goal-service";
 
 export const dynamic = "force-dynamic";
 
-export default async function DojoPage() {
+interface DojoPageProps {
+  searchParams: Promise<{ focus?: string }>;
+}
+
+export default async function DojoPage({ searchParams }: DojoPageProps) {
   const { character } = await requireCharacterPage();
-  const data = await getDojoLessonsForCharacter(character.id);
+  const [params, data, todayQueueLessonIds] = await Promise.all([
+    searchParams,
+    getDojoLessonsForCharacter(character.id),
+    getTodayQueueLessonIds(character.id),
+  ]);
+  const initialFocusToday = params.focus === "today";
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl px-4 py-8 sm:px-6">
@@ -29,6 +39,8 @@ export default async function DojoPage() {
         characterName={character.name}
         initialLessons={data.lessons}
         initialSummary={data.summary}
+        todayQueueLessonIds={todayQueueLessonIds}
+        initialFocusToday={initialFocusToday}
       />
 
       <SiteFooter />

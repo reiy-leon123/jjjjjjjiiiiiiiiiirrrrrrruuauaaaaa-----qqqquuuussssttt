@@ -3,6 +3,7 @@ import type {
   ChatSenderView,
   CoopRoomPhase,
   EquippedCosmeticsSnapshot,
+  HeroId,
   VerifiedTicketPayload,
 } from "../types";
 
@@ -48,6 +49,7 @@ export interface CommunityReportEntry {
 export function buildSenderFromCosmetics(input: {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   cosmetics: EquippedCosmeticsSnapshot;
@@ -56,6 +58,7 @@ export function buildSenderFromCosmetics(input: {
   return {
     characterId: input.characterId,
     name: input.name,
+    ...(input.heroId ? { heroId: input.heroId } : {}),
     gender: input.gender,
     level: input.level,
     titleLabel: input.cosmetics.titleLabel ?? null,
@@ -72,6 +75,7 @@ export function buildSenderFromTicket(
   return buildSenderFromCosmetics({
     characterId: ticket.characterId,
     name: ticket.name,
+    heroId: ticket.heroId,
     gender: ticket.gender,
     level: ticket.level,
     cosmetics: ticket.cosmetics,

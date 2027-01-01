@@ -6,16 +6,19 @@ import {
   audioEngine,
   buildSpeechCandidateUrls,
   computeEffectiveBackgroundVolume,
+  computeSpeechNormalizationGain,
   extractSpeakableJapanese,
   GAME_AUDIO_EXPECTED_TRACKS,
   normalizeAmbienceZone,
   pickPreferredJapaneseVoice,
   resolveAnnouncerBaseName,
+  resolveHeroVoiceGroups,
   resolveSfxVariantBaseNames,
   resolveVoiceVariantBaseNames,
   resolveWebSpeechPitch,
   SFX_CACHE_LIMIT,
   SPEECH_BUFFER_CACHE_LIMIT,
+  SPEECH_MAX_AUTO_GAIN,
   VOICE_BGM_DUCK_FACTOR,
   VOICE_CACHE_LIMIT,
 } from "./audio";
@@ -58,10 +61,46 @@ describe("game-audio manifest & helpers", () => {
       3,
     );
     expect(resolveSfxVariantBaseNames("hurt").length).toBeGreaterThanOrEqual(2);
+    expect(resolveSfxVariantBaseNames("mission_complete")).toEqual([
+      "sfx-mission-complete",
+    ]);
+    expect(resolveSfxVariantBaseNames("mission_claim")).toEqual([
+      "sfx-mission-claim",
+    ]);
     expect(resolveVoiceVariantBaseNames("male", "attack").length).toBe(3);
     expect(resolveVoiceVariantBaseNames("female", "attack").length).toBe(4);
     expect(resolveVoiceVariantBaseNames("female", "victory").length).toBe(2);
     expect(resolveVoiceVariantBaseNames("male", "danger").length).toBe(0);
+    expect(resolveHeroVoiceGroups("kenji", "skill")).toEqual({
+      primary: ["voice-kenji-skill1", "voice-kenji-skill2"],
+      fallback: ["voice-male-crit1", "voice-male-crit2"],
+    });
+    expect(resolveHeroVoiceGroups("yuki", "skill")).toEqual({
+      primary: ["voice-yuki-skill1", "voice-yuki-skill2"],
+      fallback: ["voice-female-crit1", "voice-female-crit2"],
+    });
+    expect(resolveHeroVoiceGroups("fist", "attack")).toEqual({
+      primary: [
+        "voice-fist-attack1",
+        "voice-fist-attack2",
+        "voice-fist-attack3",
+      ],
+      fallback: [
+        "voice-male-attack1",
+        "voice-male-attack2",
+        "voice-male-attack3",
+      ],
+    });
+    expect(resolveHeroVoiceGroups("onmyouji", "danger")).toEqual({
+      primary: ["voice-onmyouji-danger"],
+      fallback: ["voice-female-danger"],
+    });
+    expect(resolveHeroVoiceGroups("fist", "skill").fallback).toEqual([
+      "voice-fist-crit1",
+      "voice-fist-crit2",
+      "voice-male-crit1",
+      "voice-male-crit2",
+    ]);
     expect(resolveAnnouncerBaseName("save_done")).toBe("announcer-save-done");
     expect(normalizeAmbienceZone("N5")).toBe("n5");
     expect(normalizeAmbienceZone("invalid")).toBeNull();
@@ -408,6 +447,170 @@ describe("game-audio manifest & helpers", () => {
       (
         globalThis as unknown as { SpeechSynthesisUtterance: unknown }
       ).SpeechSynthesisUtterance = origUtterance;
+      (globalThis as unknown as { window: unknown }).window = origWindow;
+    }
+  });
+
+  test("computeSpeechNormalizationGain menaikkan audio male/rg pelan tanpa double-boost audio normal", () => {
+    const mkBuffer = (amplitude: number, len = 256): AudioBuffer => {
+      const samples = new Float32Array(len);
+      samples.fill(amplitude);
+      return {
+        duration: len / 24000,
+        numberOfChannels: 1,
+        getChannelData: () => samples,
+      } as unknown as AudioBuffer;
+    };
+
+    // male pelan (RMS 0.07 ~= -23 dBFS) -> target 0.2 => ~2.86x
+    const maleQuietGain = computeSpeechNormalizationGain(
+      mkBuffer(0.07),
+      "male",
+    );
+    expect(maleQuietGain).toBeCloseTo(0.2 / 0.07, 2);
+    expect(maleQuietGain).toBeLessThanOrEqual(SPEECH_MAX_AUTO_GAIN);
+
+    // male sangat pelan dibatasi SPEECH_MAX_AUTO_GAIN
+    expect(computeSpeechNormalizationGain(mkBuffer(0.02), "male")).toBe(
+      SPEECH_MAX_AUTO_GAIN,
+    );
+
+    // male yang sudah ternormalisasi (RMS 0.185 ~= -14.7 dBFS) -> deadband => 1
+    expect(computeSpeechNormalizationGain(mkBuffer(0.185), "male")).toBe(1);
+
+    // female / chibi normal -> 1
+    expect(computeSpeechNormalizationGain(mkBuffer(0.16), "female")).toBe(1);
+    expect(computeSpeechNormalizationGain(mkBuffer(0.18), "chibi")).toBe(1);
+
+    // chibi pelan (seperti chibi/rg RMS ~0.085) -> ~1.88x
+    expect(
+      computeSpeechNormalizationGain(mkBuffer(0.085), "chibi"),
+    ).toBeCloseTo(0.16 / 0.085, 2);
+
+    // hening atau buffer mock tanpa getChannelData -> 1
+    expect(computeSpeechNormalizationGain(mkBuffer(0), "male")).toBe(1);
+    expect(
+      computeSpeechNormalizationGain({ duration: 0.3 } as AudioBuffer, "male"),
+    ).toBe(1);
+  });
+
+  test("speakJapanese merutekan audio male pelan lewat DynamicsCompressorNode limiter", async () => {
+    const origWindow = globalThis.window;
+    const origFetch = globalThis.fetch;
+    const setGains: number[] = [];
+    const graph: string[] = [];
+
+    const samples = new Float32Array(256).fill(0.07);
+    const quietBuffer = {
+      duration: 0.3,
+      numberOfChannels: 1,
+      getChannelData: () => samples,
+    } as unknown as AudioBuffer;
+    const fakeDestination = { label: "ctx.destination" };
+
+    class FakeLimiterAudioContext {
+      state: AudioContextState = "running";
+      currentTime = 0;
+      destination = fakeDestination;
+      resume() {
+        return Promise.resolve();
+      }
+      decodeAudioData() {
+        return Promise.resolve(quietBuffer);
+      }
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime(val: number) {
+              setGains.push(val);
+            },
+          },
+          connect(target: unknown) {
+            if (
+              target &&
+              typeof target === "object" &&
+              "label" in target &&
+              typeof (target as { label: unknown }).label === "string"
+            ) {
+              graph.push(
+                `gain->${String((target as { label: string }).label)}`,
+              );
+            }
+          },
+          disconnect() {},
+        };
+      }
+      createDynamicsCompressor() {
+        const param = { setValueAtTime() {} };
+        return {
+          label: "limiter",
+          threshold: param,
+          knee: param,
+          ratio: param,
+          attack: param,
+          release: param,
+          connect(target: unknown) {
+            if (target === fakeDestination) {
+              graph.push("limiter->destination");
+            }
+          },
+          disconnect() {},
+        };
+      }
+      createBufferSource() {
+        return {
+          buffer: null as AudioBuffer | null,
+          playbackRate: { value: 1 },
+          onended: null as (() => void) | null,
+          connect() {},
+          disconnect() {},
+          start() {},
+          stop() {},
+        };
+      }
+    }
+
+    (globalThis as unknown as { window: unknown }).window = {
+      AudioContext: FakeLimiterAudioContext,
+      setTimeout,
+      clearTimeout,
+      localStorage: {
+        getItem: () => null,
+        setItem: () => {},
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    const engineInternal = audioEngine as unknown as {
+      synthCtx: AudioContext | null;
+    };
+    const origSynthCtx = engineInternal.synthCtx;
+    engineInternal.synthCtx =
+      new FakeLimiterAudioContext() as unknown as AudioContext;
+
+    globalThis.fetch = (async () =>
+      ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(16),
+      }) as unknown as Response) as unknown as typeof fetch;
+
+    try {
+      audioEngine.setSpeechVoice("male");
+      audioEngine.speakJapanese("", "/assets/audio/ja/kana-u.mp3", {
+        rate: 1,
+      });
+      await new Promise((r) => setTimeout(r, 30));
+
+      expect(setGains.length).toBe(1);
+      // getSpeechVolume() pada volume default 0.6 adalah 0.75; dengan normGain ~2.86x harus jauh di atas 0.75
+      expect(setGains[0] ?? 0).toBeGreaterThan(0.75 * 2);
+      expect(graph).toEqual(["gain->limiter", "limiter->destination"]);
+    } finally {
+      audioEngine.setSpeechVoice("female");
+      engineInternal.synthCtx = origSynthCtx;
+      globalThis.fetch = origFetch;
       (globalThis as unknown as { window: unknown }).window = origWindow;
     }
   });

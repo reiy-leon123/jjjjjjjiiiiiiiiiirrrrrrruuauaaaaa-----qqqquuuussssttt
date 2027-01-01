@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MissionToastBanner } from "@/components/goals/MissionToastBanner";
 import { KANJI_THEMES, type KanjiThemeId } from "@/db/lessons/kanji-themes";
 import {
   JLPT_LEVELS,
@@ -18,6 +19,8 @@ import {
 } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import type { DojoLessonDTO, DojoProgressCounts } from "@/lib/dojo-service";
+import type { NewlyCompletedMissionDTO } from "@/lib/goal-service";
+import type { UserStrokeInput } from "@/lib/stroke-evaluator";
 import { DojoQuizPanel, type UpdatedLessonProgressItem } from "./DojoQuizPanel";
 import { LessonDetailModal } from "./LessonDetailModal";
 
@@ -25,6 +28,8 @@ interface DojoClientProps {
   characterName: string;
   initialLessons: DojoLessonDTO[];
   initialSummary: DojoProgressCounts;
+  todayQueueLessonIds?: string[];
+  initialFocusToday?: boolean;
 }
 
 const CATEGORY_TABS: Array<{ key: LessonCategory; label: string }> = [
@@ -61,6 +66,8 @@ export function DojoClient({
   characterName,
   initialLessons,
   initialSummary,
+  todayQueueLessonIds = [],
+  initialFocusToday = false,
 }: DojoClientProps) {
   const isSubmittingRef = useRef(false);
 
@@ -79,6 +86,12 @@ export function DojoClient({
     "ALL" | KanjiThemeId
   >("ALL");
   const [statusFilter, setStatusFilter] = useState<"all" | LessonStatus>("all");
+  const [todayOnly, setTodayOnly] = useState(
+    initialFocusToday && todayQueueLessonIds.length > 0,
+  );
+  const [missionToast, setMissionToast] = useState<NewlyCompletedMissionDTO[]>(
+    [],
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(DOJO_PAGE_SIZE);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
@@ -143,23 +156,32 @@ export function DojoClient({
     return counts;
   }, [kanjiFilter, lessons]);
 
+  const todayOrderMap = useMemo(
+    () => new Map(todayQueueLessonIds.map((id, idx) => [id, idx])),
+    [todayQueueLessonIds],
+  );
+
   const visibleLessons = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return lessons.filter((item) => {
-      if (item.category !== activeCategory) return false;
-      if (
-        activeCategory === "kanji" &&
-        kanjiFilter !== "ALL" &&
-        item.jlptLevel !== kanjiFilter
-      ) {
-        return false;
-      }
-      if (
-        activeCategory === "kanji" &&
-        kanjiThemeFilter !== "ALL" &&
-        item.theme !== kanjiThemeFilter
-      ) {
-        return false;
+    const filtered = lessons.filter((item) => {
+      if (todayOnly) {
+        if (!todayOrderMap.has(item.id)) return false;
+      } else {
+        if (item.category !== activeCategory) return false;
+        if (
+          activeCategory === "kanji" &&
+          kanjiFilter !== "ALL" &&
+          item.jlptLevel !== kanjiFilter
+        ) {
+          return false;
+        }
+        if (
+          activeCategory === "kanji" &&
+          kanjiThemeFilter !== "ALL" &&
+          item.theme !== kanjiThemeFilter
+        ) {
+          return false;
+        }
       }
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
       if (q.length > 0) {
@@ -171,6 +193,13 @@ export function DojoClient({
       }
       return true;
     });
+    if (todayOnly) {
+      return [...filtered].sort(
+        (a, b) =>
+          (todayOrderMap.get(a.id) ?? 999) - (todayOrderMap.get(b.id) ?? 999),
+      );
+    }
+    return filtered;
   }, [
     activeCategory,
     kanjiFilter,
@@ -178,6 +207,8 @@ export function DojoClient({
     lessons,
     searchQuery,
     statusFilter,
+    todayOnly,
+    todayOrderMap,
   ]);
 
   // Reset batas pagination setiap kali tab/filter/pencarian berubah agar DOM tetap ringan
@@ -220,6 +251,7 @@ export function DojoClient({
     lessonId: string;
     status?: LessonStatus;
     incrementPractice?: boolean;
+    strokes?: UserStrokeInput[];
   }) {
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
@@ -237,8 +269,11 @@ export function DojoClient({
           lessonId: string;
           status: LessonStatus;
           practiceCount: number;
+          bestStrokeScore?: number;
           updatedAt: number;
         };
+        strokeEvaluation?: { score: number; grade: string } | null;
+        newlyCompletedMissions?: NewlyCompletedMissionDTO[];
         error?: { message?: string };
       };
 
@@ -258,6 +293,8 @@ export function DojoClient({
                 ...item,
                 status: updated.status,
                 practiceCount: updated.practiceCount,
+                bestStrokeScore:
+                  updated.bestStrokeScore ?? item.bestStrokeScore,
                 updatedAt: updated.updatedAt,
               }
             : item,
@@ -266,10 +303,22 @@ export function DojoClient({
         return next;
       });
 
+      if (
+        json.newlyCompletedMissions &&
+        json.newlyCompletedMissions.length > 0
+      ) {
+        audioEngine.playSfx("mission_complete");
+        setMissionToast(json.newlyCompletedMissions);
+      }
+
+      const scoreSuffix =
+        json.strokeEvaluation && json.strokeEvaluation.score > 0
+          ? ` Nilai tulisan: ${json.strokeEvaluation.score}%.`
+          : "";
       setModalFeedback({
         type: "success",
         message: payload.incrementPractice
-          ? `Latihan tercatat! Total latihan sekarang ${updated.practiceCount}×.`
+          ? `Latihan tercatat! Total latihan sekarang ${updated.practiceCount}×.${scoreSuffix}`
           : `Status diperbarui menjadi "${CARD_STATUS_STYLES[updated.status].label}".`,
       });
     } catch {
@@ -394,11 +443,36 @@ export function DojoClient({
         <DojoQuizPanel
           lessons={lessons}
           onProgressUpdated={handleBulkProgressUpdated}
+          onMissionsCompleted={(completed) => {
+            if (completed.length > 0) {
+              audioEngine.playSfx("mission_complete");
+              setMissionToast(completed);
+            }
+          }}
           onExitToCards={() => setDojoMode("cards")}
         />
       ) : (
         <>
           {/* Tab Kategori */}
+          {todayQueueLessonIds.length > 0 ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs">
+              <span className="font-semibold text-emerald-200">
+                {todayOnly
+                  ? `Menampilkan Antrean Huruf Hari Ini (${todayQueueLessonIds.length} huruf).`
+                  : `Punya ${todayQueueLessonIds.length} huruf di Target Hari Ini.`}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setTodayOnly((prev) => !prev);
+                  setSelectedLessonId(null);
+                }}
+                className="rounded-lg border border-emerald-400/50 bg-night-950/80 px-3 py-1 font-bold text-emerald-200 transition hover:bg-emerald-500/20"
+              >
+                {todayOnly ? "Tampilkan Semua" : "Fokus Hari Ini"}
+              </button>
+            </div>
+          ) : null}
           <div
             role="tablist"
             aria-label="Kategori pembelajaran Dojo"
@@ -414,11 +488,12 @@ export function DojoClient({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => {
+                    setTodayOnly(false);
                     setActiveCategory(tab.key);
                     setSelectedLessonId(null);
                   }}
                   className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold transition ${
-                    isActive
+                    isActive && !todayOnly
                       ? "border-gold-400/60 bg-gold-500/15 text-gold-400"
                       : "border-slate-800 bg-night-950/70 text-slate-300 hover:border-slate-600 hover:text-white"
                   }`}
@@ -605,12 +680,21 @@ export function DojoClient({
             onUpdateStatus={(lessonId, status) =>
               void mutateProgress({ lessonId, status })
             }
-            onCompletePractice={(lessonId) =>
-              void mutateProgress({ lessonId, incrementPractice: true })
+            onCompletePractice={(lessonId, strokes) =>
+              void mutateProgress({
+                lessonId,
+                incrementPractice: true,
+                strokes,
+              })
             }
           />
         </>
       )}
+
+      <MissionToastBanner
+        missions={missionToast}
+        onDismiss={() => setMissionToast([])}
+      />
     </section>
   );
 }

@@ -12,6 +12,7 @@ import {
   Shield,
   Sparkles,
   Sword,
+  Zap,
 } from "lucide-react";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
@@ -97,6 +98,7 @@ export function AdventureHUD({
   onTogglePause,
 }: AdventureHUDProps) {
   const jlptLevel = useGameStore((s) => s.jlptLevel);
+  const heroId = useGameStore((s) => s.heroId);
   const gender = useGameStore((s) => s.gender);
   const characterName = useGameStore((s) => s.characterName);
   const currentStage = useGameStore((s) => s.currentStage);
@@ -104,6 +106,8 @@ export function AdventureHUD({
   const phase = useGameStore((s) => s.phase);
   const isPaused = useGameStore((s) => s.isPaused);
   const playerStats = useGameStore((s) => s.playerStats);
+  const spiritGauge = useGameStore((s) => s.spiritGauge);
+  const activeSkillBuff = useGameStore((s) => s.activeSkillBuff);
 
   const zoneMeta = JLPT_ZONE_META[jlptLevel];
   const stageDiff = getStageDifficultyProfile(currentStage);
@@ -142,7 +146,12 @@ export function AdventureHUD({
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         {/* Identitas & Bar HP/EXP */}
         <div className="flex items-center gap-3">
-          <CharacterAvatar gender={gender} size="xs" className="shrink-0" />
+          <CharacterAvatar
+            heroId={heroId}
+            gender={gender}
+            size="xs"
+            className="shrink-0"
+          />
           <div className="min-w-0 flex-1 space-y-1 sm:w-72">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-sm font-bold text-slate-50">
@@ -209,6 +218,46 @@ export function AdventureHUD({
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <div className="min-w-[140px] flex-1">
+                <div className="mb-0.5 flex items-center justify-between text-[10px]">
+                  <span
+                    className={`inline-flex items-center gap-1 font-bold ${
+                      spiritGauge >= 100
+                        ? "animate-pulse text-amber-300"
+                        : "text-sky-300"
+                    }`}
+                  >
+                    <Zap className="h-2.5 w-2.5" />
+                    Ki (Jurus)
+                  </span>
+                  <span className="font-mono text-slate-200">
+                    {spiritGauge}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-night-950">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      spiritGauge >= 100
+                        ? "bg-gradient-to-r from-amber-400 via-gold-300 to-amber-500 shadow-[0_0_8px_rgba(251,191,36,0.8)]"
+                        : "bg-gradient-to-r from-sky-600 to-cyan-400"
+                    }`}
+                    style={{ width: `${Math.min(100, spiritGauge)}%` }}
+                  />
+                </div>
+              </div>
+              {activeSkillBuff?.type === "yuki_extra_time" ? (
+                <span className="rounded-full border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                  +{activeSkillBuff.extraTimeSec ?? 4}d Waktu
+                </span>
+              ) : null}
+              {activeSkillBuff?.type === "fist_guard_break" ? (
+                <span className="rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                  Guard Break -50%
+                </span>
+              ) : null}
             </div>
           </div>
         </div>

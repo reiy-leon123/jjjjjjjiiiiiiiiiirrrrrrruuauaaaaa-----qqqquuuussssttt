@@ -9,7 +9,7 @@
 ---
 
 ## 1. Visi & Ringkasan Produk
-**Aruji Quest** adalah game web app bergenre *2D Side-Scrolling Runner RPG* untuk belajar bahasa Jepang dari tingkat dasar (Hiragana/Katakana) hingga JLPT N5–N1. Pemain dapat belajar huruf dan trik hafal cepat di **Menu Pembelajaran (Dojo)**, lalu menguji pemahamannya di **Mode Petualangan (Adventure)** bersama karakter **Kenji** (laki-laki) atau **Yuki** (perempuan) dengan mengalahkan monster dan melewati jalan pintas melalui kuis pilihan ganda berbatas waktu.
+**Aruji Quest** adalah game web app bergenre *2D Side-Scrolling Runner RPG* untuk belajar bahasa Jepang dari tingkat dasar (Hiragana/Katakana) hingga JLPT N5–N1. Pemain dapat belajar huruf dan trik hafal cepat di **Menu Pembelajaran (Dojo)**, lalu menguji pemahamannya di **Mode Petualangan (Adventure)** bersama 4 karakter Hero (**Kenji** · Pendekar Pedang, **Yuki** · Penjelajah/Kunoichi, **Ryuji** · Petarung Tangan Kosong, dan **Hana** · Onmyouji Chibi) dengan mengalahkan monster dan melewati jalan pintas melalui kuis pilihan ganda berbatas waktu.
 
 ### Prinsip Desain Utama
 - **Tidak Langsung Masuk Pertarungan:** Setelah login & membuat karakter, pemain selalu masuk ke **Hub Utama (Base Camp)** dengan pilihan jelas: *Pembelajaran (Dojo)*, *Petualangan (Adventure)*, dan *Riwayat / Save-Load*.
@@ -46,6 +46,8 @@
 │   ├── phase_4_rpg_polish_audio_content_scaling.md  # Boss Battle, Shop/Item, Audio, Bulk Question Importer
 │   ├── phase_6_multiplayer_specification.md         # Final PRD Multiplayer (Co-op Raid, 1v1 Versus, Ranked, Honor Shop)
 │   ├── phase_7_practice_fsrs_modes_boss_rage.md     # Practice Arena, SRS 4 Level FSRS, Multi-Arah & Boss Rage
+│   ├── phase_8_heroes_skills_goals_onboarding.md    # 4 Hero & Sprite Jurus, Skill Tulis Huruf KanjiVG, Target/Misi Duolingo, Bubble Chat & Onboarding
+│   ├── phase_9_native_client_tauri_offline_licensing.md # Native Client Tauri v2, Mode Offline Sandbox & Lisensi Paid App
 │   └── project_progress_tracker.md                  # Checklist progres antar fase
 ├── mp-server/               # Cloudflare Workers + Durable Objects (Fase 6, deploy terpisah)
 ├── public/assets/
@@ -66,7 +68,7 @@
 
 ## 4. Alur Pengguna Utama (Core User Flow)
 1. **Auth:** Register / Login -> Cek apakah user sudah punya karakter.
-2. **Character Creation (First-time):** Pilih karakter/gender (**Kenji / `male`** atau **Yuki / `female`**) -> Input nama karakter -> Generate stats awal -> Masuk ke **Hub Utama**.
+2. **Character Creation (First-time):** Pilih karakter Hero (**Kenji / `kenji`**, **Yuki / `yuki`**, **Ryuji / `fist`**, atau **Hana / `onmyouji`**; gender diturunkan otomatis) -> Input nama karakter -> Generate stats awal -> Masuk ke **Hub Utama**.
 3. **Hub Utama (Base Camp):**
    - **Banner "Lanjutkan Terakhir":** Shortcut 1-klik untuk langsung melanjutkan dari *checkpoint* dan tingkatan JLPT terakhir dimainkan.
    - **Menu Pembelajaran (Dojo):** Pilih kategori (Hiragana / Katakana / Kanji N5–N1) -> Baca kartu mnemonik (trik hafal cepat) -> Latihan coretan (*stroke order*) -> Tandai "Sudah Dipelajari".
@@ -125,17 +127,18 @@ Semua kalkulasi wajib memiliki fungsi deterministik di `src/lib/combat.ts`:
 ---
 
 ## 7. Skema Database (Drizzle ORM + SQLite/Turso)
-Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel domain aktif (Fase 1–4 & Fase 7)** + **6 tabel domain Multiplayer (Fase 6)** + **2 tabel keamanan & state combat server-authoritative** (total 20 tabel domain).
+Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel domain aktif (Fase 1–4 & Fase 7)** + **6 tabel domain Multiplayer (Fase 6)** + **2 tabel keamanan & state combat server-authoritative** + **2 tabel moderasi chat** + **3 tabel target belajar, log harian & klaim misi (Fase 8C)** (total 25 tabel domain).
 
 0. **Tabel Better Auth (`user`, `session`, `account`, `verification`)**
    - Mengikuti skema resmi Drizzle Adapter (`provider: "sqlite"`): `user` (`id` PK, `name`, `email` UNIQUE, `emailVerified`, `image`, `createdAt`, `updatedAt`), `session` (`id`, `expiresAt` terindeks, `token` UNIQUE, `userId` FK -> `user.id`), `account` (`id`, `accountId`, `providerId`, `userId` FK -> `user.id`, `password`, token OAuth), dan `verification`.
 1. **`characters`** (1 user = 1 karakter aktif pada MVP — Unique: `userId`)
    - `id` (TEXT PK), `userId` (TEXT UNIQUE FK -> `user.id` cascade)
-   - `name` (TEXT), `gender` (TEXT: `'male' | 'female'`)
+   - `name` (TEXT), `heroId` (TEXT default `'kenji'`: `'kenji' | 'yuki' | 'fist' | 'onmyouji'`), `gender` (TEXT: `'male' | 'female'`)
    - `level` (INTEGER default 1), `exp` (INTEGER default 0)
    - `maxHp` (INTEGER default 100), `atk` (INTEGER default 15), `def` (INTEGER default 5)
    - `coins` (INTEGER default 0), `lastPlayedJlpt` (TEXT default `'N5'`)
    - `preferredStudyMode` (TEXT default `'mixed'`: `'mixed' | 'jp_to_romaji' | 'jp_to_meaning' | 'romaji_to_jp' | 'meaning_to_jp' | 'listening'`)
+   - `onboardingGoalDone` (INTEGER boolean default 0), `onboardingHubTourDone` (INTEGER boolean default 0), `onboardingCombatTipDone` (INTEGER boolean default 0)
    - `createdAt` (INTEGER), `updatedAt` (INTEGER)
 3. **`stage_progress`** (Progres & Checkpoint terpisah per level JLPT — Unique: `characterId + jlptLevel`)
    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id)
@@ -159,7 +162,7 @@ Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel d
    - `visualHint` (TEXT), `strokeDataJson` (TEXT nullable), `orderIndex` (INTEGER)
 6. **`lesson_progress`** (Pelacakan huruf yang sudah dipelajari di Dojo)
    - `id` (TEXT PK), `characterId` (TEXT FK), `lessonId` (TEXT FK)
-   - `status` (TEXT: `'new' | 'learning' | 'mastered'`), `practiceCount` (INTEGER), `updatedAt` (INTEGER)
+   - `status` (TEXT: `'new' | 'learning' | 'mastered'`), `practiceCount` (INTEGER), `bestStrokeScore` (INTEGER default 0), `firstMasteredDateWib` (TEXT nullable — `YYYY-MM-DD` WIB), `updatedAt` (INTEGER)
 7. **`questions`** (Bank Soal Pilihan Ganda 4 Opsi & Boss Rage Susun Kalimat)
    - `id` (TEXT PK), `jlptLevel` (TEXT: `'N5'..'N1'`)
    - `category` (TEXT: `'hiragana' | 'katakana' | 'kanji' | 'vocab' | 'grammar'`)
@@ -202,7 +205,7 @@ Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel d
 15. **`multiplayer_matches`** *(Fase 6 — Idempotency `/finalize`, Riwayat & Validasi `save-mistakes`)*
     - `id` (TEXT PK — `matchId`), `mode` (TEXT: `'coop_raid' | 'versus_ranked' | 'versus_friendly'`), `jlptLevel` (TEXT), `resultSummaryJson` (TEXT), `createdAt` (INTEGER)
 16. **`shadow_recordings`** *(Fase 6 — Rekaman Ghost Opponent Ranked; retensi maks 200/JLPT)*
-    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `characterName` (TEXT), `gender` (TEXT)
+    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `characterName` (TEXT), `heroId` (TEXT nullable: `'kenji' | 'yuki' | 'fist' | 'onmyouji'`), `gender` (TEXT)
     - `jlptLevel` (TEXT), `mmrSnapshot` (INTEGER), `equippedCosmeticsJson` (TEXT), `roundTimingsJson` (TEXT), `createdAt` (INTEGER)
 17. **`honor_shop_items` & `character_cosmetics`** *(Fase 6 — Kosmetik Non-Pay-to-Win: Title, Frame, Slash Aura, Emote Pack)*
     - `honor_shop_items`: `id`, `name`, `type` (`'title' | 'frame' | 'aura' | 'emote_pack'`), `priceTokens`, `assetMetaJson`
@@ -213,11 +216,17 @@ Skema ini terdiri dari **4 tabel autentikasi bawaan Better Auth** + **12 tabel d
     - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `jlptLevel` (TEXT: `'N5'..'N1'`), `checkpointNumber` (INTEGER)
     - `activeChallengeId` (TEXT nullable — nonce single-use anti-replay `challengeToken`), `activeEncounterKey` (TEXT nullable), `monsterHp` (INTEGER nullable), `monsterMaxHp` (INTEGER nullable)
     - `defeatedSlotsMask` (INTEGER), `shortcutAttempted` (INTEGER boolean), `shortcutCleared` (INTEGER boolean), `ambushPending` (INTEGER boolean), `bossDefeated` (INTEGER boolean)
-    - `bossRageCountUsed` (INTEGER), `turnsSinceLastRage` (INTEGER), `monstersDefeatedInSegment` (INTEGER), `questionsCorrectInSegment` (INTEGER), `questionsWrongInSegment` (INTEGER), `updatedAt` (INTEGER)
+    - `bossRageCountUsed` (INTEGER), `turnsSinceLastRage` (INTEGER), `monstersDefeatedInSegment` (INTEGER), `questionsCorrectInSegment` (INTEGER), `questionsWrongInSegment` (INTEGER), `spiritGauge` (INTEGER default 0), `activeSkillBuffJson` (TEXT nullable), `updatedAt` (INTEGER)
 20. **`chat_user_blocks`** *(Chat — Daftar Blokir Pribadi Antar Pemain; Unique: `blockerCharacterId + blockedCharacterId`)*
     - `id` (TEXT PK), `blockerCharacterId` (TEXT FK -> characters.id cascade), `blockedCharacterId` (TEXT FK -> characters.id cascade), `createdAt` (INTEGER)
 21. **`chat_sanctions`** *(Chat — Sanksi Auto-Mute Eskalatif, Report Komunitas & Moderasi Global Chat; 1-to-1 `characters`)*
     - `characterId` (TEXT PK FK -> characters.id cascade), `strikeCount` (INTEGER), `mutedUntil` (INTEGER nullable), `isPermanentBan` (INTEGER boolean), `lastReason` (TEXT nullable), `updatedByEmail` (TEXT nullable), `updatedAt` (INTEGER)
+22. **`study_goals`** *(Fase 8C — Target Belajar 2 Mode ala Duolingo & Streak WIB; 1-to-1 `characters`)*
+    - `characterId` (TEXT PK FK -> characters.id cascade), `goalMode` (TEXT default `'daily_quota'`: `'deadline' | 'daily_quota'`), `targetJlpt` (TEXT default `'N5'`: `'KANA' | 'N5' | 'N4' | 'N3' | 'N2'`), `targetDays` (INTEGER nullable), `targetDeadlineDate` (TEXT nullable), `dailyTargetCount` (INTEGER default 5), `currentStreak` (INTEGER default 0), `longestStreak` (INTEGER default 0), `lastStreakDate` (TEXT nullable), `updatedAt` (INTEGER)
+23. **`daily_study_logs`** *(Fase 8C — Agregat Harian Grafik 7/30 Hari & Evaluasi Misi; Unique: `characterId + dateWib`)*
+    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `dateWib` (TEXT — `YYYY-MM-DD`), `newMasteredCount` (INTEGER default 0), `dojoPracticesCount` (INTEGER default 0), `dojoQuizzesCount` (INTEGER default 0), `questionsCorrectCount` (INTEGER default 0), `skillsCastCount` (INTEGER default 0), `targetSnapshotCount` (INTEGER default 5), `targetMet` (INTEGER boolean default 0), `updatedAt` (INTEGER)
+24. **`daily_mission_claims`** *(Fase 8C — Anti-Double-Claim & Riwayat Bonus Koin; Unique: `characterId + dateWib + missionKey`)*
+    - `id` (TEXT PK), `characterId` (TEXT FK -> characters.id cascade), `dateWib` (TEXT — `YYYY-MM-DD`), `missionKey` (TEXT: `'daily_target' | 'dojo_practice' | 'combat_skill' | 'all_clear' | 'streak_7'`), `rewardCoins` (INTEGER), `claimedAt` (INTEGER)
 
 ---
 
@@ -239,6 +248,8 @@ Seluruh implementasi backend dan frontend wajib mematuhi aturan keamanan berikut
 - **Fase 4 (`docs/phase_4_rpg_polish_audio_content_scaling.md`):** Boss Battle di akhir zona (efek visual PixiJS v8), Koin & Shop (Weapon/Armor/Consumables), Audio SFX/BGM (Howler.js) + pelafalan Jepang, dan skrip *Bulk Importer* JSON/CSV untuk ribuan soal N5–N1.
 - **Fase 6 (`docs/phase_6_multiplayer_specification.md`):** Final PRD Multiplayer Hybrid Rp0 (Vercel + Cloudflare Workers & Durable Objects di `mp-server/`): Co-op Boss Raid 2–4 pemain, Versus 1v1 (*Speed Clash*, Ranked MMR & Shadow Opponent + NPC cold-start), Leaderboard Lazy Reset WIB, Honor Shop kosmetik lintas aplikasi, serta sinkronisasi soal salah ke FSRS (`srs_cards`). *(Siap eksekusi 6A → 6B → 6C.)*
 - **Fase 7 (`docs/phase_7_practice_fsrs_modes_boss_rage.md`):** Halaman `/practice` (Custom Deck, Drill 4 Level Anki & Sparring Arena Boneka Kayu), SRS 4 level berbasis `ts-fsrs` per-arah & anti-pengulangan, Pilihan Mode Pengerjaan Multi-Arah (Hub & HUD Adventure), serta **Boss Rage Mode** (40 soal Baca Panjang & Susun Kalimat N5–N1 dengan mekanik High-Risk High-Reward).
+- **Fase 8 (`docs/phase_8_heroes_skills_goals_onboarding.md`):** Penyempurnaan 2D RPG & retensi belajar (Tahap 8A–8D): Speech Bubble Room Chat Multiplayer, 4 Hero unik (`Kenji`, `Yuki`, `Ryuji` Fist Fighter, `Hana` Onmyouji Chibi) + pipeline sprite `skill`/`fx` & VFX PixiJS, Spirit Gauge (Ki `0–100%`) + Jurus Khas via Menulis Huruf KanjiVG (toleran berjenjang server-authoritative) atau Soal Jurus, Target Belajar & Grafik Progres ala Duolingo + Antrean Huruf Hari Ini + Misi Harian & SFX, serta Tutorial Onboarding 3 Bagian.
+- **Fase 9 (`docs/phase_9_native_client_tauri_offline_licensing.md`):** Native Client lintas platform (Tauri v2 Rust untuk Windows MSIX, Android `.aab`, Linux `.deb`/`.AppImage`), Mode Offline Sandbox 30 hari bertanda tangan Ed25519, *Offline Resource Pack*, dan lisensi *Paid App* (`user_licenses`). *(Sebelumnya bernomor Fase 8; migrasi 3D RPG ditunda sementara hingga fokus 2D selesai.)*
 
 ---
 

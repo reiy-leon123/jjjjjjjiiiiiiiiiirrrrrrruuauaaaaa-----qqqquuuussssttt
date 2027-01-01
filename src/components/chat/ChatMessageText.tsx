@@ -5,13 +5,20 @@ import { getChatEmoteUrl, parseChatMessageTokens } from "@/lib/chat-emotes";
 interface ChatMessageTextProps {
   text: string;
   className?: string;
+  iconSize?: "sm" | "md";
 }
 
 export function ChatMessageText({
   text,
   className = "",
+  iconSize = "md",
 }: ChatMessageTextProps) {
   const tokens = parseChatMessageTokens(text);
+  const imgPx = iconSize === "sm" ? 16 : 22;
+  const imgClass =
+    iconSize === "sm"
+      ? "mx-0.5 inline-block h-4 w-4 align-text-bottom object-contain"
+      : "mx-0.5 inline-block h-[22px] w-[22px] align-text-bottom object-contain";
   let cursor = 0;
 
   return (
@@ -33,11 +40,11 @@ export function ChatMessageText({
             src={url}
             alt={token.emote.label}
             title={`${token.emote.label} (${token.emote.shortcode})`}
-            width={22}
-            height={22}
+            width={imgPx}
+            height={imgPx}
             loading="lazy"
             decoding="async"
-            className="mx-0.5 inline-block h-[22px] w-[22px] align-text-bottom object-contain"
+            className={imgClass}
           />
         );
       })}

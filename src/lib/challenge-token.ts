@@ -222,3 +222,110 @@ export function verifyChallengeToken(
     return { valid: false };
   }
 }
+
+export type SkillChallengeTokenKind = "skill_writing" | "skill_mcq";
+
+export interface SkillChallengeTokenPayload {
+  kind: SkillChallengeTokenKind;
+  challengeId: string;
+  characterId: string;
+  jlptLevel: JlptLevel;
+  lessonId: string;
+  strokeCount?: number;
+  issuedAt: number;
+  timeLimitMs: number;
+  sealedAnswer?: string;
+}
+
+const SKILL_TOKEN_GRACE_MS = 30_000;
+
+export function createSkillChallengeToken(
+  payload: SkillChallengeTokenPayload,
+  secretOverride?: string,
+): string {
+  const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString(
+    "base64url",
+  );
+  const signature = sign(encodedPayload, resolveSecret(secretOverride));
+  return `${encodedPayload}.${signature}`;
+}
+
+export type VerifySkillChallengeTokenResult =
+  | {
+      valid: true;
+      payload: SkillChallengeTokenPayload;
+      elapsedMs: number;
+    }
+  | {
+      valid: false;
+    };
+
+export function verifySkillChallengeToken(
+  token: string,
+  expected: {
+    characterId: string;
+    jlptLevel: JlptLevel;
+    kind: SkillChallengeTokenKind;
+  },
+  nowMs = Date.now(),
+  secretOverride?: string,
+): VerifySkillChallengeTokenResult {
+  const parts = token.split(".");
+  if (parts.length !== 2) return { valid: false };
+
+  const [encodedPayload, providedSig] = parts;
+  if (!encodedPayload || !providedSig) return { valid: false };
+
+  const expectedSig = sign(encodedPayload, resolveSecret(secretOverride));
+  const providedBuf = Buffer.from(providedSig, "utf8");
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !timingSafeEqual(providedBuf, expectedBuf)
+  ) {
+    return { valid: false };
+  }
+
+  try {
+    const raw = Buffer.from(encodedPayload, "base64url").toString("utf8");
+    const payload = JSON.parse(raw) as Partial<SkillChallengeTokenPayload>;
+
+    if (
+      (payload.kind !== "skill_writing" && payload.kind !== "skill_mcq") ||
+      payload.kind !== expected.kind ||
+      typeof payload.challengeId !== "string" ||
+      !payload.challengeId.startsWith("skill:") ||
+      payload.challengeId.length < 12 ||
+      payload.challengeId.length > 80 ||
+      payload.characterId !== expected.characterId ||
+      payload.jlptLevel !== expected.jlptLevel ||
+      typeof payload.lessonId !== "string" ||
+      payload.lessonId.length < 1 ||
+      payload.lessonId.length > 64 ||
+      typeof payload.issuedAt !== "number" ||
+      !Number.isFinite(payload.issuedAt) ||
+      typeof payload.timeLimitMs !== "number" ||
+      !Number.isFinite(payload.timeLimitMs) ||
+      payload.timeLimitMs <= 0
+    ) {
+      return { valid: false };
+    }
+
+    const elapsedMs = nowMs - payload.issuedAt;
+    if (
+      elapsedMs < -5_000 ||
+      elapsedMs > payload.timeLimitMs + SKILL_TOKEN_GRACE_MS
+    ) {
+      return { valid: false };
+    }
+
+    return {
+      valid: true,
+      payload: payload as SkillChallengeTokenPayload,
+      elapsedMs: Math.max(0, elapsedMs),
+    };
+  } catch {
+    return { valid: false };
+  }
+}

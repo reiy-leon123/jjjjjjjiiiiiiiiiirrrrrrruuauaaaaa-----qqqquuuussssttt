@@ -7,6 +7,7 @@ import {
   Compass,
   Flag,
   Heart,
+  HelpCircle,
   History,
   KeyRound,
   LogOut,
@@ -28,21 +29,31 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { AccountSecurityModal } from "@/components/auth/AccountSecurityModal";
+import { StudyGoalDashboardCard } from "@/components/goals/StudyGoalDashboardCard";
+import { GoalSetupWizardModal } from "@/components/onboarding/GoalSetupWizardModal";
+import { HubSpotlightTour } from "@/components/onboarding/HubSpotlightTour";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { Modal } from "@/components/ui/Modal";
 import { SiteFooter } from "@/components/ui/SiteFooter";
 import type {
   Character,
-  CharacterGender,
+  HeroId,
   JlptLevel,
   StageProgress,
   StudyMode,
 } from "@/db/schema";
-import { CHARACTER_ASSETS, JLPT_ZONE_META } from "@/lib/assets";
+import {
+  getHeroGender,
+  HERO_LIST,
+  HERO_PROFILES,
+  JLPT_ZONE_META,
+  resolveHeroId,
+} from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
 import { signOut } from "@/lib/auth-client";
 import type { DojoSummary } from "@/lib/character-service";
+import type { StudyGoalDashboardDTO } from "@/lib/goal-service";
 import type { EquippedCosmeticsSnapshot } from "@/lib/mp-cosmetics";
 import {
   clearLocalManualLogout,
@@ -72,6 +83,8 @@ interface HubClientProps {
   saveSlotCount: number;
   adventureLogCount: number;
   bonuses: EquippedBonuses;
+  goalDashboard: StudyGoalDashboardDTO;
+  isLegacyAccount: boolean;
   mpSummary?: HubMpSummary;
 }
 
@@ -84,6 +97,8 @@ export function HubClient({
   saveSlotCount,
   adventureLogCount,
   bonuses,
+  goalDashboard: initialGoalDashboard,
+  isLegacyAccount,
   mpSummary,
 }: HubClientProps) {
   const router = useRouter();
@@ -92,6 +107,25 @@ export function HubClient({
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [visibleAccountBanner, setVisibleAccountBanner] =
     useState<HubAccountBanner | null>(accountBanner);
+  const [currentCoins, setCurrentCoins] = useState<number>(character.coins);
+  const [goalDashboard, setGoalDashboard] =
+    useState<StudyGoalDashboardDTO>(initialGoalDashboard);
+  const [goalWizardOpen, setGoalWizardOpen] = useState<boolean>(
+    !isLegacyAccount && !character.onboardingGoalDone,
+  );
+  const [goalWizardMode, setGoalWizardMode] = useState<"onboarding" | "edit">(
+    !character.onboardingGoalDone ? "onboarding" : "edit",
+  );
+  const [hubTourOpen, setHubTourOpen] = useState<boolean>(
+    !isLegacyAccount &&
+      character.onboardingGoalDone &&
+      !character.onboardingHubTourDone,
+  );
+  const [guideMenuOpen, setGuideMenuOpen] = useState(false);
+  const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(
+    !isLegacyAccount ||
+      (character.onboardingGoalDone && character.onboardingHubTourDone),
+  );
 
   useEffect(() => {
     audioEngine.stopAmbience();
@@ -120,19 +154,16 @@ export function HubClient({
   );
   const [savingStudyMode, setSavingStudyMode] = useState(false);
 
-  const [currentGender, setCurrentGender] = useState<CharacterGender>(
-    character.gender,
-  );
+  const initialHeroId = resolveHeroId(character.heroId, character.gender);
+  const [currentHeroId, setCurrentHeroId] = useState<HeroId>(initialHeroId);
   const [currentName, setCurrentName] = useState<string>(character.name);
   const [editCharModalOpen, setEditCharModalOpen] = useState(false);
-  const [draftGender, setDraftGender] = useState<CharacterGender>(
-    character.gender,
-  );
+  const [draftHeroId, setDraftHeroId] = useState<HeroId>(initialHeroId);
   const [draftName, setDraftName] = useState<string>(character.name);
   const [isSavingChar, setIsSavingChar] = useState(false);
   const [editCharError, setEditCharError] = useState<string | null>(null);
 
-  const profile = CHARACTER_ASSETS[currentGender];
+  const profile = HERO_PROFILES[currentHeroId];
   const expTarget = expToNextLevel(character.level);
   const expPercent = Math.min(
     100,
@@ -149,6 +180,26 @@ export function HubClient({
     dojoSummary.totalLessons > 0
       ? Math.round((dojoSummary.masteredCount / dojoSummary.totalLessons) * 100)
       : 0;
+
+  async function handleDismissLegacyBanner() {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    try {
+      await fetch("/api/character", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          onboardingGoalDone: true,
+          onboardingHubTourDone: true,
+        }),
+      });
+    } catch {
+      // Tetap sembunyikan banner opsional pada klien bila jaringan terputus
+    } finally {
+      isSubmittingRef.current = false;
+      setLegacyBannerDismissed(true);
+    }
+  }
 
   async function handleConfirmLogout() {
     if (isSubmittingRef.current) return;
@@ -204,7 +255,7 @@ export function HubClient({
       return;
     }
 
-    if (draftGender === currentGender && trimmed === currentName) {
+    if (draftHeroId === currentHeroId && trimmed === currentName) {
       setEditCharModalOpen(false);
       return;
     }
@@ -217,7 +268,11 @@ export function HubClient({
       const res = await fetch("/api/character", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gender: draftGender, name: trimmed }),
+        body: JSON.stringify({
+          heroId: draftHeroId,
+          gender: getHeroGender(draftHeroId),
+          name: trimmed,
+        }),
       });
       const json = (await res.json().catch(() => null)) as {
         error?: { message?: string };
@@ -230,7 +285,7 @@ export function HubClient({
         return;
       }
 
-      setCurrentGender(draftGender);
+      setCurrentHeroId(draftHeroId);
       setCurrentName(trimmed);
       setEditCharModalOpen(false);
       audioEngine.playSfx("buff");
@@ -304,6 +359,15 @@ export function HubClient({
           <AudioToggle />
           <button
             type="button"
+            onClick={() => setGuideMenuOpen(true)}
+            aria-label="Panduan dan tur Hub"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-night-900 px-3 py-2 text-sm font-medium text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
+          >
+            <HelpCircle className="h-4 w-4 text-gold-400" />
+            <span>Panduan</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setAccountModalOpen(true)}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700/80 bg-night-900 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:border-gold-400/60 hover:text-gold-300"
           >
@@ -345,8 +409,44 @@ export function HubClient({
             </button>
           </div>
         ) : null}
+        {!legacyBannerDismissed ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold-400/40 bg-gold-500/10 px-4 py-3 text-xs text-amber-100">
+            <span>
+              <strong>Baru!</strong> Atur Target Belajar Harian, Misi Koin &amp;
+              Kenali 4 Hero sekarang.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setGoalWizardMode("edit");
+                  setGoalWizardOpen(true);
+                }}
+                className="rounded-lg bg-gold-500 px-3 py-1 font-bold text-night-950 transition hover:bg-gold-400"
+              >
+                Atur Target
+              </button>
+              <button
+                type="button"
+                onClick={() => setHubTourOpen(true)}
+                className="rounded-lg border border-gold-400/50 bg-night-950/80 px-3 py-1 font-semibold text-gold-200 transition hover:bg-night-900"
+              >
+                Mulai Tur Singkat
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDismissLegacyBanner()}
+                aria-label="Tutup banner fitur baru"
+                className="rounded-lg p-1 text-amber-200/80 transition hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        ) : null}
         {/* Character Status Card + Banner Lanjutkan Terakhir */}
         <motion.section
+          data-tour-id="tour-hero"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
@@ -356,7 +456,7 @@ export function HubClient({
           <div className="rounded-3xl border border-slate-800 bg-night-900/95 p-6 shadow-xl shadow-black/40 lg:col-span-7">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
               <CharacterAvatar
-                gender={currentGender}
+                heroId={currentHeroId}
                 size="md"
                 frameMeta={mpSummary?.cosmetics?.frameMeta}
                 className="h-28 w-28 shrink-0"
@@ -393,7 +493,7 @@ export function HubClient({
                     <button
                       type="button"
                       onClick={() => {
-                        setDraftGender(currentGender);
+                        setDraftHeroId(currentHeroId);
                         setDraftName(currentName);
                         setEditCharError(null);
                         setEditCharModalOpen(true);
@@ -469,7 +569,7 @@ export function HubClient({
                       Koin
                     </div>
                     <p className="mt-0.5 text-sm font-bold text-slate-50">
-                      {character.coins}
+                      {currentCoins}
                     </p>
                   </div>
                 </div>
@@ -511,10 +611,24 @@ export function HubClient({
           </div>
         </motion.section>
 
+        {/* Target Belajar, Antrean Huruf Hari Ini, Grafik SVG & Misi Harian */}
+        <StudyGoalDashboardCard
+          dashboard={goalDashboard}
+          onDashboardChange={setGoalDashboard}
+          onCoinsUpdated={setCurrentCoins}
+          onOpenGoalEditor={() => {
+            setGoalWizardMode("edit");
+            setGoalWizardOpen(true);
+          }}
+        />
+
         {/* Menu Dojo, Practice Arena, Riwayat & Toko */}
         <section className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
           {/* Menu Dojo */}
-          <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5">
+          <div
+            data-tour-id="tour-dojo"
+            className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5"
+          >
             <div>
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-emerald-500/35 bg-emerald-500/15">
@@ -558,7 +672,10 @@ export function HubClient({
           </div>
 
           {/* Menu Practice Arena */}
-          <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-sky-500/30 bg-night-900/95 p-5">
+          <div
+            data-tour-id="tour-practice"
+            className="flex min-w-0 flex-col justify-between rounded-3xl border border-sky-500/30 bg-night-900/95 p-5"
+          >
             <div>
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-sky-500/35 bg-sky-500/15">
@@ -588,93 +705,102 @@ export function HubClient({
             </Link>
           </div>
 
-          {/* Menu Riwayat & Save/Load */}
-          <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5">
-            <div>
-              <div className="flex items-start gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gold-500/35 bg-gold-500/15">
-                  <History className="h-5 w-5 text-gold-400" />
+          {/* Grup Riwayat & Toko untuk Spotlight Tour */}
+          <div
+            data-tour-id="tour-shop-history"
+            className="grid grid-cols-1 gap-5 md:col-span-2 md:grid-cols-2"
+          >
+            {/* Menu Riwayat & Save/Load */}
+            <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5">
+              <div>
+                <div className="flex items-start gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gold-500/35 bg-gold-500/15">
+                    <History className="h-5 w-5 text-gold-400" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base font-bold leading-snug text-slate-50">
+                      Riwayat &amp; Save/Load
+                    </h2>
+                    <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+                      Slot simpan, catatan perjalanan &amp; Grimoire soal
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-base font-bold leading-snug text-slate-50">
-                    Riwayat &amp; Save/Load
-                  </h2>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
-                    Slot simpan, catatan perjalanan &amp; Grimoire soal
-                  </p>
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
+                    <p className="text-xs text-slate-400">Slot Simpan</p>
+                    <p className="mt-0.5 text-base font-bold text-slate-100">
+                      {saveSlotCount} Slot
+                    </p>
+                  </div>
+                  <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
+                    <p className="text-xs text-slate-400">Sesi Tercatat</p>
+                    <p className="mt-0.5 text-base font-bold text-slate-100">
+                      {adventureLogCount} Sesi
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
-                  <p className="text-xs text-slate-400">Slot Simpan</p>
-                  <p className="mt-0.5 text-base font-bold text-slate-100">
-                    {saveSlotCount} Slot
-                  </p>
-                </div>
-                <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
-                  <p className="text-xs text-slate-400">Sesi Tercatat</p>
-                  <p className="mt-0.5 text-base font-bold text-slate-100">
-                    {adventureLogCount} Sesi
-                  </p>
-                </div>
-              </div>
+              <Link
+                href="/history"
+                className="mt-5 inline-flex items-center justify-between gap-2 rounded-xl border border-gold-500/35 bg-gold-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-gold-500/20"
+              >
+                <span>Buka Riwayat &amp; Slot Simpan</span>
+                <ArrowRight className="h-4 w-4 shrink-0" />
+              </Link>
             </div>
 
-            <Link
-              href="/history"
-              className="mt-5 inline-flex items-center justify-between gap-2 rounded-xl border border-gold-500/35 bg-gold-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-gold-500/20"
-            >
-              <span>Buka Riwayat &amp; Slot Simpan</span>
-              <ArrowRight className="h-4 w-4 shrink-0" />
-            </Link>
-          </div>
-
-          {/* Menu Toko & Equipment */}
-          <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5">
-            <div>
-              <div className="flex items-start gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-500/35 bg-amber-500/15">
-                  <ShoppingBag className="h-5 w-5 text-gold-400" />
+            {/* Menu Toko & Equipment */}
+            <div className="flex min-w-0 flex-col justify-between rounded-3xl border border-slate-800 bg-night-900/95 p-5">
+              <div>
+                <div className="flex items-start gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-500/35 bg-amber-500/15">
+                    <ShoppingBag className="h-5 w-5 text-gold-400" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base font-bold leading-snug text-slate-50">
+                      Toko &amp; Perlengkapan
+                    </h2>
+                    <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+                      Senjata, zirah &amp; item pakai untuk Boss Battle
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-base font-bold leading-snug text-slate-50">
-                    Toko &amp; Perlengkapan
-                  </h2>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
-                    Senjata, zirah &amp; item pakai untuk Boss Battle
-                  </p>
+
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
+                    <p className="text-xs text-slate-400">Koin</p>
+                    <p className="mt-0.5 text-base font-bold text-gold-400">
+                      {currentCoins}
+                    </p>
+                  </div>
+                  <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
+                    <p className="text-xs text-slate-400">Bonus Equip</p>
+                    <p className="mt-0.5 text-xs font-bold text-slate-100">
+                      +{bonuses.weaponBonus} ATK / +{bonuses.armorBonus} DEF
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
-                  <p className="text-xs text-slate-400">Koin</p>
-                  <p className="mt-0.5 text-base font-bold text-gold-400">
-                    {character.coins}
-                  </p>
-                </div>
-                <div className="min-w-0 rounded-xl border border-slate-800 bg-night-950/80 px-3 py-2.5">
-                  <p className="text-xs text-slate-400">Bonus Equip</p>
-                  <p className="mt-0.5 text-xs font-bold text-slate-100">
-                    +{bonuses.weaponBonus} ATK / +{bonuses.armorBonus} DEF
-                  </p>
-                </div>
-              </div>
+              <Link
+                href="/shop"
+                className="mt-5 inline-flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
+              >
+                <span>Kunjungi Toko</span>
+                <ArrowRight className="h-4 w-4 shrink-0" />
+              </Link>
             </div>
-
-            <Link
-              href="/shop"
-              className="mt-5 inline-flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/20"
-            >
-              <span>Kunjungi Toko</span>
-              <ArrowRight className="h-4 w-4 shrink-0" />
-            </Link>
           </div>
         </section>
 
         {/* Banner Arena Multiplayer (Fase 6) */}
-        <section className="rounded-3xl border border-rose-500/35 bg-gradient-to-r from-rose-950/50 via-night-900 to-indigo-950/50 p-5 shadow-xl shadow-black/35 sm:p-6">
+        <section
+          data-tour-id="tour-multiplayer"
+          className="rounded-3xl border border-rose-500/35 bg-gradient-to-r from-rose-950/50 via-night-900 to-indigo-950/50 p-5 shadow-xl shadow-black/35 sm:p-6"
+        >
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="flex items-start gap-4">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-500/15">
@@ -743,7 +869,10 @@ export function HubClient({
         </section>
 
         {/* Menu 2: Petualangan — Selector 5 Tingkatan JLPT N5–N1 */}
-        <section className="rounded-3xl border border-slate-800 bg-night-900/95 p-6">
+        <section
+          data-tour-id="tour-adventure"
+          className="rounded-3xl border border-slate-800 bg-night-900/95 p-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-crimson-500/35 bg-crimson-500/15">
@@ -909,12 +1038,78 @@ export function HubClient({
       />
 
       <Modal
+        open={guideMenuOpen}
+        onClose={() => setGuideMenuOpen(false)}
+        title="Panduan Aruji Quest"
+        description="Ulangi tur singkat Hub atau ubah rencana target belajarmu kapan saja."
+        maxWidthClass="max-w-sm"
+      >
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setGuideMenuOpen(false);
+              setHubTourOpen(true);
+            }}
+            className="flex w-full items-center justify-between rounded-xl border border-gold-400/40 bg-gold-500/10 px-4 py-3 text-left text-sm font-bold text-gold-200 transition hover:bg-gold-500/20"
+          >
+            <span>Ulangi Tur Spotlight Hub (7 Langkah)</span>
+            <ArrowRight className="h-4 w-4 shrink-0" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setGuideMenuOpen(false);
+              setGoalWizardMode("edit");
+              setGoalWizardOpen(true);
+            }}
+            className="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-night-950 px-4 py-3 text-left text-sm font-bold text-slate-200 transition hover:border-sky-400/60 hover:text-sky-200"
+          >
+            <span>Atur / Ubah Target Belajar</span>
+            <ArrowRight className="h-4 w-4 shrink-0" />
+          </button>
+        </div>
+      </Modal>
+
+      <GoalSetupWizardModal
+        open={goalWizardOpen}
+        mode={goalWizardMode}
+        dashboard={goalDashboard}
+        onSaved={(nextDashboard) => {
+          setGoalDashboard(nextDashboard);
+          setGoalWizardOpen(false);
+          if (
+            goalWizardMode === "onboarding" &&
+            !isLegacyAccount &&
+            !character.onboardingHubTourDone
+          ) {
+            setHubTourOpen(true);
+          }
+        }}
+        onSkipOrClose={() => {
+          setGoalWizardOpen(false);
+          if (
+            goalWizardMode === "onboarding" &&
+            !isLegacyAccount &&
+            !character.onboardingHubTourDone
+          ) {
+            setHubTourOpen(true);
+          }
+        }}
+      />
+
+      <HubSpotlightTour
+        open={hubTourOpen}
+        onFinish={() => setHubTourOpen(false)}
+      />
+
+      <Modal
         open={editCharModalOpen}
         onClose={() => {
           if (!isSavingChar) setEditCharModalOpen(false);
         }}
-        title="Ubah Karakter & Gender"
-        description="Ganti karakter antara Kenji dan Yuki kapan saja. Level, EXP, HP, koin, perlengkapan, Dojo, dan seluruh checkpoint tetap aman."
+        title="Ubah Karakter (4 Hero)"
+        description="Ganti bebas antara Kenji, Yuki, Ryuji, dan Hana kapan saja. Level, EXP, HP, koin, perlengkapan, Dojo, dan seluruh checkpoint tetap aman."
         dismissible={!isSavingChar}
       >
         <form onSubmit={handleSaveCharacter} className="space-y-4">
@@ -932,17 +1127,19 @@ export function HubClient({
               Pilih Karakter
             </legend>
             <div className="grid grid-cols-2 gap-3">
-              {(["male", "female"] as const).map((opt) => {
-                const optionProfile = CHARACTER_ASSETS[opt];
-                const active = draftGender === opt;
+              {HERO_LIST.map((optionProfile) => {
+                const active = draftHeroId === optionProfile.id;
                 return (
                   <button
-                    key={opt}
+                    key={optionProfile.id}
                     type="button"
                     aria-pressed={active}
                     onClick={() => {
-                      setDraftGender(opt);
-                      audioEngine.playCharacterVoice(opt, "greeting");
+                      setDraftHeroId(optionProfile.id);
+                      audioEngine.playCharacterVoice(
+                        optionProfile.id,
+                        "greeting",
+                      );
                     }}
                     className={`flex flex-col rounded-2xl border p-3 text-left transition ${
                       active
@@ -950,18 +1147,22 @@ export function HubClient({
                         : "border-slate-800 bg-night-950/70 hover:border-slate-700"
                     }`}
                   >
-                    <CharacterAvatar gender={opt} size="lg" className="h-40" />
+                    <CharacterAvatar
+                      heroId={optionProfile.id}
+                      size="lg"
+                      className="h-32"
+                    />
                     <div className="mt-2.5 flex items-center justify-between gap-1">
                       <div>
                         <p className="text-sm font-bold text-slate-50">
                           {optionProfile.codeName}
                         </p>
                         <p className="text-[11px] text-gold-400">
-                          {optionProfile.genderLabel}
+                          {optionProfile.title}
                         </p>
                       </div>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           active
                             ? "bg-gold-500 text-night-950"
                             : "bg-slate-800 text-slate-400"

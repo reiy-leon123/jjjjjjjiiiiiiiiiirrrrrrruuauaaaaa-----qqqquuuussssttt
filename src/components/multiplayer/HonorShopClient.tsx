@@ -14,7 +14,7 @@ import { useRef, useState } from "react";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
 import { Modal } from "@/components/ui/Modal";
-import type { CharacterGender, HonorItemType } from "@/db/schema";
+import type { CharacterGender, HeroId, HonorItemType } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import type {
   EquippedCosmeticsSnapshot,
@@ -29,6 +29,7 @@ interface HonorShopClientProps {
   character: {
     id: string;
     name: string;
+    heroId?: HeroId;
     gender: CharacterGender;
     level: number;
   };
@@ -254,6 +255,7 @@ export function HonorShopClient({
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
               <CharacterAvatar
+                heroId={character.heroId}
                 gender={character.gender}
                 size="md"
                 frameMeta={previewFrameMeta}

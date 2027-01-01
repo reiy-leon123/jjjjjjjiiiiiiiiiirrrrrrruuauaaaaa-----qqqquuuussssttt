@@ -5,8 +5,8 @@ import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { CharacterAvatar } from "@/components/ui/CharacterAvatar";
-import type { CharacterGender } from "@/db/schema";
-import { CHARACTER_ASSETS } from "@/lib/assets";
+import type { HeroId } from "@/db/schema";
+import { HERO_LIST, HERO_PROFILES } from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
 import { INITIAL_CHARACTER_STATS } from "@/lib/validators";
 
@@ -14,20 +14,18 @@ interface CreateCharacterFormProps {
   suggestedName: string;
 }
 
-const GENDER_OPTIONS: CharacterGender[] = ["male", "female"];
-
 export function CreateCharacterForm({
   suggestedName,
 }: CreateCharacterFormProps) {
   const router = useRouter();
   const isSubmittingRef = useRef(false);
 
-  const [gender, setGender] = useState<CharacterGender>("male");
+  const [heroId, setHeroId] = useState<HeroId>("kenji");
   const [name, setName] = useState(suggestedName);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const selectedProfile = CHARACTER_ASSETS[gender];
+  const selectedProfile = HERO_PROFILES[heroId];
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,7 +51,11 @@ export function CreateCharacterForm({
       const response = await fetch("/api/character", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: trimmed, gender }),
+        body: JSON.stringify({
+          name: trimmed,
+          heroId,
+          gender: selectedProfile.gender,
+        }),
       });
 
       const payload = (await response.json().catch(() => null)) as {
@@ -115,20 +117,19 @@ export function CreateCharacterForm({
       <form onSubmit={handleSubmit} className="space-y-6">
         <fieldset>
           <legend className="mb-3 text-sm font-semibold text-slate-200">
-            Pilih Karakter &amp; Gender
+            Pilih Hero (4 Karakter · Stat Dasar Setara)
           </legend>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {GENDER_OPTIONS.map((option) => {
-              const profile = CHARACTER_ASSETS[option];
-              const active = gender === option;
+            {HERO_LIST.map((profile) => {
+              const active = heroId === profile.id;
               return (
                 <button
-                  key={option}
+                  key={profile.id}
                   type="button"
                   aria-pressed={active}
                   onClick={() => {
-                    setGender(option);
-                    audioEngine.playCharacterVoice(option, "greeting");
+                    setHeroId(profile.id);
+                    audioEngine.playCharacterVoice(profile.id, "greeting");
                   }}
                   className={`group flex flex-col rounded-2xl border p-4 text-left transition ${
                     active
@@ -136,8 +137,12 @@ export function CreateCharacterForm({
                       : "border-slate-800 bg-night-950/70 hover:border-slate-700"
                   }`}
                 >
-                  <CharacterAvatar gender={option} size="lg" />
-                  <div className="mt-4 flex items-center justify-between gap-2">
+                  <CharacterAvatar
+                    heroId={profile.id}
+                    size="lg"
+                    className="h-44"
+                  />
+                  <div className="mt-3.5 flex items-center justify-between gap-2">
                     <div>
                       <p className="text-lg font-bold text-slate-50">
                         {profile.codeName}
@@ -147,7 +152,7 @@ export function CreateCharacterForm({
                       </p>
                     </div>
                     <span
-                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${
                         active
                           ? "bg-gold-500 text-night-950"
                           : "bg-slate-800 text-slate-400"
@@ -159,6 +164,19 @@ export function CreateCharacterForm({
                   <p className="mt-2 text-xs leading-relaxed text-slate-400">
                     {profile.description}
                   </p>
+                  <div
+                    className={`mt-2.5 rounded-xl border px-2.5 py-1.5 text-[11px] ${profile.badgeClass}`}
+                  >
+                    <p className="font-bold">
+                      Jurus: {profile.skillName}{" "}
+                      <span className="font-jp opacity-80">
+                        ({profile.skillJp})
+                      </span>
+                    </p>
+                    <p className="text-[10px] opacity-90">
+                      {profile.skillSummary}
+                    </p>
+                  </div>
                 </button>
               );
             })}

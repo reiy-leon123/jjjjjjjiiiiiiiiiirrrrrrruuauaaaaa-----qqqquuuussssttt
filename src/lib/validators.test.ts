@@ -8,10 +8,13 @@ import {
   equipShopItemSchema,
   expToNextLevel,
   parseJlptLevelParam,
+  skillChallengeRequestSchema,
+  skillResolveRequestSchema,
   submitAnswerSchema,
   updateCharacterPreferencesSchema,
   updateDojoProgressSchema,
   useConsumableSchema,
+  userStrokesSchema,
 } from "./validators";
 
 describe("createCharacterSchema", () => {
@@ -41,6 +44,24 @@ describe("createCharacterSchema", () => {
       createCharacterSchema.safeParse({ name: "Kenji<script>", gender: "male" })
         .success,
     ).toBe(false);
+  });
+
+  test("menerima heroId baru dari 4 Hero dan menolak nilai tidak valid", () => {
+    for (const heroId of ["kenji", "yuki", "fist", "onmyouji"] as const) {
+      expect(
+        createCharacterSchema.safeParse({ name: "Test Hero", heroId }).success,
+      ).toBe(true);
+      expect(
+        updateCharacterPreferencesSchema.safeParse({ heroId }).success,
+      ).toBe(true);
+    }
+    expect(
+      createCharacterSchema.safeParse({ name: "Test Hero", heroId: "ninja" })
+        .success,
+    ).toBe(false);
+    expect(createCharacterSchema.safeParse({ name: "Test Hero" }).success).toBe(
+      false,
+    );
   });
 
   test("menolak gender tidak valid dan field ekstra (.strict())", () => {
@@ -321,5 +342,86 @@ describe("phase 4 shop & boss strict schemas", () => {
         healAmount: 999,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("skill & stroke validators (Fase 8B)", () => {
+  test("userStrokesSchema membatasi jumlah guratan, titik, dan rentang 0..100", () => {
+    const valid = [
+      [
+        { x: 10, y: 20 },
+        { x: 80, y: 25 },
+      ],
+    ];
+    expect(userStrokesSchema.safeParse(valid).success).toBe(true);
+    expect(userStrokesSchema.safeParse([[{ x: 101, y: 20 }]]).success).toBe(
+      false,
+    );
+    expect(userStrokesSchema.safeParse([[{ x: -1, y: 20 }]]).success).toBe(
+      false,
+    );
+    expect(
+      userStrokesSchema.safeParse([[{ x: Number.NaN, y: 20 }]]).success,
+    ).toBe(false);
+    const tooManyStrokes = Array.from({ length: 33 }, () => [{ x: 1, y: 1 }]);
+    expect(userStrokesSchema.safeParse(tooManyStrokes).success).toBe(false);
+    const tooManyPoints = [
+      Array.from({ length: 65 }, (_, i) => ({ x: i, y: i })),
+    ];
+    expect(userStrokesSchema.safeParse(tooManyPoints).success).toBe(false);
+  });
+
+  test("skillChallengeRequestSchema & skillResolveRequestSchema menolak field ekstra", () => {
+    expect(
+      skillChallengeRequestSchema.safeParse({
+        jlptLevel: "N5",
+        triggerMode: "writing",
+      }).success,
+    ).toBe(true);
+    expect(
+      skillChallengeRequestSchema.safeParse({
+        jlptLevel: "N5",
+        triggerMode: "writing",
+        spiritGauge: 100,
+      }).success,
+    ).toBe(false);
+    expect(
+      skillResolveRequestSchema.safeParse({
+        jlptLevel: "N5",
+        challengeToken: "abcdefghijklm.nopqrstuvwxyz",
+        triggerMode: "writing",
+        strokes: [
+          [
+            { x: 20, y: 30 },
+            { x: 70, y: 30 },
+          ],
+        ],
+        usedGuide: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      skillResolveRequestSchema.safeParse({
+        jlptLevel: "N5",
+        challengeToken: "abcdefghijklm.nopqrstuvwxyz",
+        triggerMode: "mcq",
+        selectedIndex: 1,
+        damage: 999,
+      }).success,
+    ).toBe(false);
+  });
+
+  test("updateDojoProgressSchema menerima strokes opsional", () => {
+    expect(
+      updateDojoProgressSchema.safeParse({
+        lessonId: "lesson-hira-a",
+        incrementPractice: true,
+        strokes: [
+          [
+            { x: 20, y: 30 },
+            { x: 80, y: 30 },
+          ],
+        ],
+      }).success,
+    ).toBe(true);
   });
 });

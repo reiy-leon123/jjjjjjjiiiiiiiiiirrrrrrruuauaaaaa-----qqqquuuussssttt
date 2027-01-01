@@ -71,6 +71,16 @@ export const RATE_LIMIT_POLICIES = {
     limit: 30,
     windowMs: 60 * 1000,
   },
+  adventureSkillChallenge: {
+    scope: "adv:skill-challenge",
+    limit: 30,
+    windowMs: 60 * 1000,
+  },
+  adventureSkillResolve: {
+    scope: "adv:skill-resolve",
+    limit: 30,
+    windowMs: 60 * 1000,
+  },
   shopBuy: {
     scope: "shop:buy",
     limit: 30,
@@ -88,6 +98,16 @@ export const RATE_LIMIT_POLICIES = {
   },
   chatModerate: {
     scope: "chat:moderate",
+    limit: 30,
+    windowMs: 60 * 1000,
+  },
+  goalsUpdate: {
+    scope: "goals:update",
+    limit: 30,
+    windowMs: 60 * 1000,
+  },
+  missionsClaim: {
+    scope: "missions:claim",
     limit: 30,
     windowMs: 60 * 1000,
   },

@@ -1,4 +1,5 @@
 import type {
+  HeroId,
   JlptLevel,
   QuestionCategory,
   QuestionDifficulty,
@@ -1065,4 +1066,211 @@ export function getBossForStage(
   stage: number,
 ): MonsterSpec {
   return getStageEnderForStage(jlptLevel, stage);
+}
+
+// --- Spirit Gauge (Ki) & 4 Jurus Khas Hero (Fase 8B) ---
+
+export const SPIRIT_GAUGE_MAX = 100;
+export const SKILL_WRITING_PERFECT_BONUS_COINS = 5;
+
+export const HERO_SKILL_MULTIPLIERS: Record<HeroId, number> = {
+  kenji: 2.2,
+  yuki: 1.8,
+  fist: 1.9,
+  onmyouji: 1.75,
+};
+
+export function calculateSpiritGaugeGain(
+  isCorrect: boolean,
+  remainingTimeRatio: number,
+): number {
+  if (!isCorrect) return 0;
+  const ratio = clampTimeRatio(remainingTimeRatio);
+  if (ratio >= CRITICAL_TIME_RATIO_THRESHOLD) {
+    // Critical Hit: +25 hingga +45 sesuai kecepatan
+    const speedNorm =
+      (ratio - CRITICAL_TIME_RATIO_THRESHOLD) /
+      Math.max(0.001, 1 - CRITICAL_TIME_RATIO_THRESHOLD);
+    return Math.round(25 + speedNorm * 20);
+  }
+  // Jawaban benar normal: +15 hingga +20
+  const norm = ratio / Math.max(0.001, CRITICAL_TIME_RATIO_THRESHOLD);
+  return Math.round(15 + norm * 5);
+}
+
+export function applySpiritGaugeGain(current: number, gain: number): number {
+  const safeCurrent = Number.isFinite(current) ? current : 0;
+  const safeGain = Number.isFinite(gain) ? Math.max(0, gain) : 0;
+  return Math.max(
+    0,
+    Math.min(SPIRIT_GAUGE_MAX, Math.round(safeCurrent + safeGain)),
+  );
+}
+
+export function applyGuardBreakToMonsterDamage(
+  rawDamage: number,
+  hasGuardBreak: boolean,
+): number {
+  const safeDmg = Math.max(0, Math.round(rawDamage));
+  if (!hasGuardBreak || safeDmg <= 0) return safeDmg;
+  return Math.max(1, Math.round(safeDmg * 0.5));
+}
+
+export type SkillTriggerMode = "writing" | "mcq";
+export type SkillWritingGrade = "perfect" | "good" | "miss";
+
+export interface HeroSkillOutcomeInput {
+  heroId: HeroId;
+  triggerMode: SkillTriggerMode;
+  writingGrade?: SkillWritingGrade;
+  usedGuide?: boolean;
+  isMcqCorrect?: boolean;
+  atk: number;
+  weaponBonus?: number;
+  def: number;
+  armorBonus?: number;
+  playerCurrentHp: number;
+  playerMaxHp: number;
+  monsterAtk: number;
+}
+
+export interface HeroSkillOutcomeResult {
+  damage: number;
+  isCritical: boolean;
+  bonusCoins: number;
+  healAmount: number;
+  nextPlayerHp: number;
+  counterattackDamage: number;
+  isCounterattack: boolean;
+  appliedSpecialEffect: boolean;
+  buffToApply:
+    | {
+        type: "yuki_extra_time";
+        remainingTurns: number;
+        extraTimeSec: number;
+      }
+    | {
+        type: "fist_guard_break";
+        remainingTurns: number;
+        damageReductionRatio: number;
+      }
+    | null;
+  effectiveMultiplier: number;
+}
+
+export function calculateHeroSkillOutcome(
+  input: HeroSkillOutcomeInput,
+): HeroSkillOutcomeResult {
+  const baseMultiplier = HERO_SKILL_MULTIPLIERS[input.heroId] ?? 1.8;
+  const effectiveAtk = Math.max(
+    1,
+    Math.round(input.atk + (input.weaponBonus ?? 0)),
+  );
+  const safeMaxHp = Math.max(1, Math.floor(input.playerMaxHp));
+  const safeCurHp = Math.max(
+    0,
+    Math.min(safeMaxHp, Math.round(input.playerCurrentHp)),
+  );
+
+  let triggerScale = 0;
+  let isCritical = false;
+  let bonusCoins = 0;
+  let appliedSpecialEffect = false;
+  let counterattackDamage = 0;
+  let isCounterattack = false;
+
+  if (input.triggerMode === "mcq") {
+    if (input.isMcqCorrect) {
+      triggerScale = 1.0;
+      appliedSpecialEffect = true;
+    } else {
+      triggerScale = 0;
+      appliedSpecialEffect = false;
+      isCounterattack = true;
+      counterattackDamage = calculateMonsterDamage(
+        input.monsterAtk,
+        input.def,
+        {
+          armorBonus: input.armorBonus,
+        },
+      );
+    }
+  } else {
+    const grade = input.writingGrade ?? "miss";
+    const usedGuide = Boolean(input.usedGuide);
+    if (grade === "perfect") {
+      if (!usedGuide) {
+        triggerScale = 1.15;
+        isCritical = true;
+        bonusCoins = SKILL_WRITING_PERFECT_BONUS_COINS;
+      } else {
+        triggerScale = 0.8;
+      }
+      appliedSpecialEffect = true;
+    } else if (grade === "good") {
+      triggerScale = usedGuide ? 0.6 : 0.75;
+      appliedSpecialEffect = true;
+    } else {
+      triggerScale = 0.3;
+      appliedSpecialEffect = false;
+      isCounterattack = true;
+      counterattackDamage = calculateMonsterDamage(
+        input.monsterAtk,
+        input.def,
+        {
+          isShortcutFail: true,
+          armorBonus: input.armorBonus,
+        },
+      );
+    }
+  }
+
+  const effectiveMultiplier = Number(
+    (baseMultiplier * triggerScale).toFixed(3),
+  );
+  const damage =
+    triggerScale > 0
+      ? Math.max(1, Math.round(effectiveAtk * effectiveMultiplier))
+      : 0;
+
+  let healAmount = 0;
+  let buffToApply: HeroSkillOutcomeResult["buffToApply"] = null;
+
+  if (appliedSpecialEffect) {
+    if (input.heroId === "onmyouji") {
+      const rawHeal = Math.round(safeMaxHp * 0.2);
+      const capped = Math.min(safeMaxHp, safeCurHp + rawHeal);
+      healAmount = Math.max(0, capped - safeCurHp);
+    } else if (input.heroId === "yuki") {
+      buffToApply = {
+        type: "yuki_extra_time",
+        remainingTurns: 1,
+        extraTimeSec: 4,
+      };
+    } else if (input.heroId === "fist") {
+      buffToApply = {
+        type: "fist_guard_break",
+        remainingTurns: 1,
+        damageReductionRatio: 0.5,
+      };
+    }
+  }
+
+  const nextPlayerHp = Math.max(
+    0,
+    Math.min(safeMaxHp, safeCurHp + healAmount - counterattackDamage),
+  );
+
+  return {
+    damage,
+    isCritical,
+    bonusCoins,
+    healAmount,
+    nextPlayerHp,
+    counterattackDamage,
+    isCounterattack,
+    appliedSpecialEffect,
+    buffToApply,
+    effectiveMultiplier,
+  };
 }

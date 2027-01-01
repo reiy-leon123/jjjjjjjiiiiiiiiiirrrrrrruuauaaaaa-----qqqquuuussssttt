@@ -1,15 +1,15 @@
-# FASE 8: Native Client Lintas Platform (Tauri v2 Rust), Mode Offline Sandbox, Lisensi Paid App & Distribusi Store
+# FASE 9: Native Client Lintas Platform (Tauri v2 Rust), Mode Offline Sandbox, Lisensi Paid App & Distribusi Store
 
-> **Status:** PRD Final Disepakati (Siap Eksekusi Bertahap). Belum mengubah [src/db/schema.ts](../src/db/schema.ts) maupun kode produksi.
-> **Penyelarasan Migrasi 3D RPG:** Lihat [docs/3d-rpg/README.md](./3d-rpg/README.md) dan [03-integrasi-backend-dan-fase-8-tauri.md](./3d-rpg/03-integrasi-backend-dan-fase-8-tauri.md). **Urutan anti-bentrok:** selesaikan Core 3D Web lebih dulu sebelum Tahap 8B–8D agar `src-offline/` dan *Offline Resource Pack* langsung membawa aset `.glb` 3D tanpa kerja dua kali; **Tahap 8A** (backend lisensi, OAuth handoff, webhook HMAC) independen dari renderer dan boleh berjalan paralel kapan saja.
-> **Ketergantungan:** Fase 1–7 selesai, aset produksi tersinkron di Cloudflare R2 (`assets.aruji-quest.web.id` — lihat [panduan_migrasi_r2.md](./panduan_migrasi_r2.md)), database Turso libSQL, Cloudflare Worker `mp-server/`, serta repositori client terpisah (`aruji-quest-client`).
-> **Catatan Sinkronisasi Skema:** Saat Tahap 8A mulai menambahkan tabel baru di [src/db/schema.ts](../src/db/schema.ts), wajib memperbarui [prd_master_nihongo_quest.md](./prd_master_nihongo_quest.md) pada perubahan yang sama sesuai aturan repositori.
+> **Status:** PRD Final Disepakati (Siap Eksekusi Bertahap setelah Fase 8 selesai). Belum mengubah [src/db/schema.ts](../src/db/schema.ts) maupun kode produksi.
+> **Penyelarasan Roadmap:** Fase ini sebelumnya bernomor Fase 8, digeser menjadi **Fase 9** setelah penyisipan [Fase 8 (4 Hero, Skill Tulis Huruf KanjiVG, Target & Misi Harian, Bubble Chat, & Tutorial Onboarding)](./phase_8_heroes_skills_goals_onboarding.md). Migrasi **3D RPG** ([docs/3d-rpg/README.md](./3d-rpg/README.md)) saat ini ditunda sementara (*on hold*); bila suatu saat diaktifkan kembali sebelum Tahap 9B–9D, *Offline Resource Pack* dan `src-offline/` dapat menyertakan aset `.glb` 3D. **Tahap 9A** (backend lisensi, OAuth handoff, webhook HMAC) independen dari renderer dan boleh berjalan paralel kapan saja.
+> **Ketergantungan:** Fase 1–8 selesai, aset produksi tersinkron di Cloudflare R2 (`assets.aruji-quest.web.id` — lihat [panduan_migrasi_r2.md](./panduan_migrasi_r2.md)), database Turso libSQL, Cloudflare Worker `mp-server/`, serta repositori client terpisah (`aruji-quest-client`).
+> **Catatan Sinkronisasi Skema:** Saat Tahap 9A mulai menambahkan tabel baru di [src/db/schema.ts](../src/db/schema.ts), wajib memperbarui [prd_master_nihongo_quest.md](./prd_master_nihongo_quest.md) pada perubahan yang sama sesuai aturan repositori.
 
 ---
 
 ## 1. Visi & Ringkasan Keputusan Arsitektur
 
-Fase 8 membawa **Aruji Quest** dari aplikasi web penuh menjadi **aplikasi native berbayar (*Paid App*) lintas platform** untuk **Windows, Android, dan Linux** menggunakan **Tauri v2 (Rust)** tanpa menduplikasi 34 API routes backend dan tanpa merusak integritas anti-cheat maupun ekonomi online.
+Fase 9 membawa **Aruji Quest** dari aplikasi web penuh menjadi **aplikasi native berbayar (*Paid App*) lintas platform** untuk **Windows, Android, dan Linux** menggunakan **Tauri v2 (Rust)** tanpa menduplikasi 34 API routes backend dan tanpa merusak integritas anti-cheat maupun ekonomi online.
 
 ### Tabel Keputusan Final
 
@@ -126,9 +126,9 @@ sequenceDiagram
   - Pengunjung browser atau akun yang **belum** memiliki baris `user_licenses.status = 'active'` diarahkan ke halaman info/unduh resmi (atau ditolak `403 LICENSE_REQUIRED` pada endpoint `/api/adventure/*`, `/api/dojo/*`, `/api/practice/*`, `/api/shop/*`, `/api/multiplayer/*`, dan `/api/client/offline-*`).
   - Route publik (`/`, `/login`, `/register`, `/forgot-password`, `/reset-password`, `/privacy`, `/terms`, `/credits`), route autentikasi (`/api/auth/*`), dan endpoint verifikasi lisensi (`/api/license/*`) tetap dapat diakses untuk login & aktivasi pembelian.
 
-### 3.2 Usulan Perubahan Skema Database (Drizzle — Tahap 8A)
+### 3.2 Usulan Perubahan Skema Database (Drizzle — Tahap 9A)
 
-> **Catatan:** Skema di bawah adalah spesifikasi yang akan ditambahkan ke [src/db/schema.ts](../src/db/schema.ts) dan didokumentasikan ulang di [prd_master_nihongo_quest.md](./prd_master_nihongo_quest.md) pada saat Tahap 8A dieksekusi.
+> **Catatan:** Skema di bawah adalah spesifikasi yang akan ditambahkan ke [src/db/schema.ts](../src/db/schema.ts) dan didokumentasikan ulang di [prd_master_nihongo_quest.md](./prd_master_nihongo_quest.md) pada saat Tahap 9A dieksekusi.
 
 1. **`user_licenses`** (kepemilikan resmi Paid App per akun):
    - `id`: `TEXT PRIMARY KEY`
@@ -327,18 +327,23 @@ Seluruh perakitan berat dijalankan di cloud runner GitHub Actions setiap kali ta
 1. **Tahap Dev / Pra-Rilis Gratis:** Vercel Hobby + Turso + Cloudflare R2 + `mp-server` tetap memadai.
 2. **Wajib Sebelum Paid App Dibuka ke Publik:**
    - **Opsi Utama (Biaya Flat Paling Hemat):** Pindahkan `aruji-quest.web.id` ke **VPS Linux + Docker Standalone** yang sudah siap pakai di [deploy/README.md](../deploy/README.md) (~Rp 70–120rb/bln, bebas auto-pause CPU, 100% sah komersial, tetap terhubung ke Turso + R2 + `mp-server` + Cloudflare Proxy).
-   - **Opsi Alternatif (Zero-Ops):** Upgrade ke **Vercel Pro** ($20/bln dengan *Spend Management* cap).
+   - **Opsi Alternatif 1 (Zero-Ops):** Upgrade ke **Vercel Pro** ($20/bln dengan *Spend Management* cap).
+   - **Opsi Alternatif 2 (Pay-per-Use Container, jika mengaktifkan GCP Billing):** Deploy image [Dockerfile](../Dockerfile) yang sudah ada ke **Google Cloud Run** (*scale-to-zero*, stateless dengan Turso + Cloudflare R2, wajib pasang *Budget Alert* & batas `max-instances` — lihat rinciannya di [arsitektur_google_cloud_dan_colab.md](./arsitektur_google_cloud_dan_colab.md)).
 3. **Monitoring Downtime:** Pasang *uptime monitor* (mis. UptimeRobot / BetterStack) dengan notifikasi instan (Telegram/email) jika endpoint kesehatan gagal merespons.
 
-### 8.3 Checklist Operasional Akun Toko & Signing
+### 8.3 Checklist Operasional Akun Toko, GCP, & Signing
 - **Microsoft Store (Windows MSIX):**
   - Daftar akun **Microsoft Store Individual Developer** (gratis, tanpa kartu kredit, verifikasi ID + selfie di `storedeveloper.microsoft.com`).
   - Microsoft menandatangani MSIX secara otomatis saat sertifikasi (**0 SmartScreen**, tanpa sertifikat berbayar).
   - *(Catatan masa depan: jika suatu saat juga ingin merilis `.msi` lepas di luar Microsoft Store, opsi paling realistis dari Indonesia adalah **Certum Code Signing in the Cloud / SimplySign**, ~USD 140–210/tahun.)*
-- **Google Play Console (Android `.aab` — Organisasi `kemalofficestudio@gmail.com`):**
+- **Google Play Console & Google Cloud Project (Android `.aab` — Organisasi `kemalofficestudio@gmail.com`):**
   - Follow-up percepatan **D-U-N-S Number** ke PT Dun & Bradstreet Indonesia (`drs@dnb.co.id` & `https://service.dnb.com/home`) dengan melampirkan NIB/Akta & memastikan nama legal serta alamat **identik karakter-per-karakter** antara NIB, D&B, dan Google Payments Profile.
   - Setelah D-U-N-S terbit, **tunggu 5–7 hari kerja** agar tersinkron ke sistem Google sebelum dimasukkan ke Play Console.
+  - Tautkan **1 Google Cloud Project** khusus Aruji Quest ke Google Play Console, lalu aktifkan **Google Play Integrity API** dan **Google Play Android Developer API**.
+  - Buat **Service Account** dengan hak akses minimum (*least privilege*) untuk verifikasi server-to-server di `POST /api/license/verify/google-play`; simpan kredensialnya hanya di environment secret server produksi (tidak pernah di Git atau binary klien).
+  - Ambil fingerprint SHA-256 *Google Play App Signing* untuk mengisi `public/.well-known/assetlinks.json` (verifikasi Android App Links OAuth Native Handoff).
   - Simpan cadangan *Upload Keystore* Android + kata sandinya di tempat aman terenkripsi (dan di GitHub Secrets untuk CI).
+  - *(Opsional pasca-v1)* Aktifkan Firebase Cloud Messaging (FCM) pada GCP Project yang sama bila membutuhkan notifikasi *push* pengingat Daily Streak Android.
 - **Portal Studio `kofcs.my.id` (Linux):**
   - Siapkan payment gateway + secret HMAC bersama (`KOFCS_STORE_WEBHOOK_SECRET`, minimal 32 karakter acak, fail-closed tanpa fallback hardcoded).
 
@@ -346,28 +351,28 @@ Seluruh perakitan berat dijalankan di cloud runner GitHub Actions setiap kali ta
 
 ## 9. Rencana Eksekusi Bertahap & Kriteria Penerimaan (DoD)
 
-### Tahap 8A — Fondasi Backend Web (`aruji-quest`): OAuth Handoff & Entitlement Lisensi
+### Tahap 9A — Fondasi Backend Web (`aruji-quest`): OAuth Handoff & Entitlement Lisensi
 - [ ] Tambah tabel `user_licenses`, `license_activation_codes`, dan `oauth_handoff_codes` di [src/db/schema.ts](../src/db/schema.ts), sinkronkan ke [prd_master_nihongo_quest.md](./prd_master_nihongo_quest.md), lalu push ke SQLite lokal & Turso produksi.
 - [ ] Implementasi endpoint OAuth Native Handoff (`/api/auth/native-handoff/{start,callback,exchange}`) + `public/.well-known/assetlinks.json` + unit test anti-replay & PKCE S256.
 - [ ] Implementasi sakelar `ARUJI_REQUIRE_LICENSE` (default `0`), endpoint `/api/license/{status,redeem,verify/microsoft,verify/google-play}`, serta webhook HMAC `/api/internal/store/kofcs-webhook` + unit test idempotensi & refund.
 - [ ] Implementasi endpoint `/api/client/offline-ticket` (penandatangan Ed25519 30 hari) dan `/api/client/offline-pack/manifest` + skrip generator *Offline Resource Pack* ke Cloudflare R2.
 - [ ] Lulus penuh `bun run check` (`lint`, `typecheck`, `test`, `audit:all`, `next build`).
 
-### Tahap 8B — Bundle UI Mode Offline Sandbox (`aruji-quest`)
+### Tahap 9B — Bundle UI Mode Offline Sandbox (`aruji-quest`)
 - [ ] Siapkan entry/build lokal **Mode Offline Sandbox** (Adventure Latihan PixiJS + Dojo + Flashcard) yang memakai ulang [combat.ts](../src/lib/combat.ts), [fsrs.ts](../src/lib/fsrs.ts), dan modul `src/game/` dengan sumber data dari *Offline Resource Pack* lokal.
 - [ ] Tampilkan lencana eksplisit Mode Offline Sandbox (tanpa tulis EXP/Koin/Leaderboard ke server) + tombol *"Coba Sambung Online"*.
 - [ ] Tambah penyesuaian deteksi WebView Tauri pada [AuthForm.tsx](../src/components/auth/AuthForm.tsx) (Google OAuth via browser sistem) dan fallback ramah Linux WebKitGTK pada [voice-client.ts](../src/lib/voice-client.ts).
 
-### Tahap 8C — Inisialisasi Repo Client & Shell Tauri v2 (`aruji-quest-client`)
+### Tahap 9C — Inisialisasi Repo Client & Shell Tauri v2 (`aruji-quest-client`)
 - [ ] Buat repositori baru `aruji-quest-client` dengan Tauri v2 (Rust), kunci `capabilities` ketat ke `https://aruji-quest.web.id/*`, navigation interceptor, Single-Instance, F11 Fullscreen, Splash & Offline Fallback Screen.
 - [ ] Implementasi modul Rust: `offline_license.rs` (verifikasi Ed25519 + `deviceHash` + *clock rollback guard* 30 hari) dan `resource_pack.rs` (download + resume + SHA-256 + atomic swap).
 - [ ] Implementasi konfigurasi Android (`RECORD_AUDIO`, `onPermissionRequest` khusus origin sendiri, Back button, App Links, release hardening) dan Linux WebKitGTK compat.
 
-### Tahap 8D — CI/CD GitHub Actions, Pengemasan Store, & Uji Lintas Platform
+### Tahap 9D — CI/CD GitHub Actions, Pengemasan Store, & Uji Lintas Platform
 - [ ] Setup `.github/workflows/release.yml` untuk 3 profil build: **Windows MSIX** (`store-windows`, tanpa updater), **Android `.aab`** (`store-android`, tanpa updater, Upload Key signed), dan **Linux `.deb` + `.AppImage`** (`direct-linux`, dengan updater *minisign* + SHA-256).
 - [ ] Uji nyata end-to-end pada 3 platform: Login Google OAuth Deep Link, Live Voice (Windows/Android + fallback Linux), unduh *Offline Resource Pack*, matikan internet → main Adventure/Dojo/Flashcard Offline, uji mundur jam sistem (*clock guard*), dan uji verifikasi lisensi.
 
-### Tahap 8E — Migrasi Hosting Komersial & Peluncuran Store
+### Tahap 9E — Migrasi Hosting Komersial & Peluncuran Store
 - [ ] Migrasikan server produksi `aruji-quest.web.id` ke **VPS Docker** ([deploy/README.md](../deploy/README.md)) atau **Vercel Pro** + aktifkan *uptime monitoring*.
 - [ ] Hubungkan webhook pembayaran `kofcs.my.id` ke `/api/internal/store/kofcs-webhook` (uji *purchase* & *refund* di sandbox).
 - [ ] Submit **MSIX** ke Microsoft Store Partner Center, submit **`.aab`** ke Google Play Console (setelah D-U-N-S aktif & tersinkron 5–7 hari kerja), rilis paket Linux di `kofcs.my.id`, lalu aktifkan `ARUJI_REQUIRE_LICENSE=1`.

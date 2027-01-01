@@ -13,7 +13,12 @@ const TARGET_DIRS = [
   path.join(ROOT_DIR, "public", "character"),
   path.join(ROOT_DIR, "public", "monsters"),
 ];
-const PORTRAIT_NAMES = new Set(["male.png", "female.png"]);
+const PORTRAIT_NAMES = new Set([
+  "male.png",
+  "female.png",
+  "fist.png",
+  "onmyouji.png",
+]);
 const IGNORED_DIRS = new Set(["aekashics", "aekashics-animated", "pipoya"]);
 const CONCURRENCY = 4;
 

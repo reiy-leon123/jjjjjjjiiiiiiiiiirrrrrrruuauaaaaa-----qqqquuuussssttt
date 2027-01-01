@@ -1,12 +1,15 @@
 import { create } from "zustand";
 import type {
   CharacterGender,
+  HeroId,
   JlptLevel,
   QuestionCategory,
   QuestionDifficulty,
   QuestionFormat,
   StudyMode,
 } from "@/db/schema";
+import type { ActiveSkillBuff } from "@/lib/adventure-encounter";
+import { resolveHeroId } from "@/lib/assets";
 import {
   expToNextLevel,
   type MonsterSpec,
@@ -50,6 +53,7 @@ export interface CombatVisualCue {
   kind:
     | "player_attack"
     | "player_crit"
+    | "player_skill"
     | "player_hurt"
     | "player_jump"
     | "monster_defeat"
@@ -116,6 +120,7 @@ export interface TriggeredMilestones {
 
 interface InitSessionPayload {
   jlptLevel: JlptLevel;
+  heroId?: HeroId;
   gender: CharacterGender;
   characterName: string;
   studyMode: StudyMode;
@@ -124,6 +129,8 @@ interface InitSessionPayload {
   highestCheckpoint: number;
   playerStats: Omit<PlayerCombatState, "expToNextLevel">;
   consumables: OwnedConsumableDTO[];
+  initialSpiritGauge?: number;
+  initialSkillBuff?: ActiveSkillBuff | null;
 }
 
 interface AnswerOutcomePayload {
@@ -148,6 +155,7 @@ interface GameStoreState {
   isPaused: boolean;
   pausedByTabHidden: boolean;
   jlptLevel: JlptLevel;
+  heroId: HeroId;
   gender: CharacterGender;
   characterName: string;
   studyMode: StudyMode;
@@ -172,6 +180,8 @@ interface GameStoreState {
   activeFuriganaHint: string | null;
   usedTimeScrollThisTurn: boolean;
   usedFuriganaThisTurn: boolean;
+  spiritGauge: number;
+  activeSkillBuff: ActiveSkillBuff | null;
   lastStageClearInfo: StageClearInfo | null;
 
   initSession: (payload: InitSessionPayload) => void;
@@ -195,6 +205,10 @@ interface GameStoreState {
   }) => void;
   clearMonster: () => void;
   syncServerMonsterHp: (hp: number) => void;
+  setSpiritState: (
+    spiritGauge: number,
+    activeSkillBuff: ActiveSkillBuff | null,
+  ) => void;
   setActiveQuestion: (question: ActiveQuestion | null) => void;
   setBossRageActive: (active: boolean) => void;
   recordBossRageTriggered: () => void;
@@ -265,6 +279,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
   isPaused: false,
   pausedByTabHidden: false,
   jlptLevel: "N5",
+  heroId: "kenji",
   gender: "male",
   characterName: "Kenji",
   studyMode: "mixed",
@@ -300,6 +315,8 @@ export const useGameStore = create<GameStoreState>((set) => ({
   activeFuriganaHint: null,
   usedTimeScrollThisTurn: false,
   usedFuriganaThisTurn: false,
+  spiritGauge: 0,
+  activeSkillBuff: null,
   lastStageClearInfo: null,
 
   initSession: (payload) =>
@@ -308,6 +325,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
       isPaused: false,
       pausedByTabHidden: false,
       jlptLevel: payload.jlptLevel,
+      heroId: resolveHeroId(payload.heroId, payload.gender),
       gender: payload.gender,
       characterName: payload.characterName,
       studyMode: payload.studyMode,
@@ -347,6 +365,8 @@ export const useGameStore = create<GameStoreState>((set) => ({
       activeFuriganaHint: null,
       usedTimeScrollThisTurn: false,
       usedFuriganaThisTurn: false,
+      spiritGauge: payload.initialSpiritGauge ?? 0,
+      activeSkillBuff: payload.initialSkillBuff ?? null,
       lastStageClearInfo: null,
     }),
 
@@ -457,6 +477,12 @@ export const useGameStore = create<GameStoreState>((set) => ({
           hp: clamped,
         },
       };
+    }),
+
+  setSpiritState: (spiritGauge, activeSkillBuff) =>
+    set({
+      spiritGauge: Math.max(0, Math.min(100, Math.round(spiritGauge))),
+      activeSkillBuff,
     }),
 
   setActiveQuestion: (activeQuestion) =>
@@ -661,6 +687,8 @@ export const useGameStore = create<GameStoreState>((set) => ({
       bossRageCountUsed: 0,
       turnsSinceLastRage: 0,
       activeQuestion: null,
+      spiritGauge: 0,
+      activeSkillBuff: null,
       playerStats: {
         ...state.playerStats,
         hp: fullHp,

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { CharacterGender, JlptLevel } from "@/db/schema";
+import type { CharacterGender, HeroId, JlptLevel } from "@/db/schema";
 import type {
   RoomChatMessageItem,
   RoomKickedNotice,
@@ -7,6 +7,9 @@ import type {
 } from "@/lib/chat-types";
 import type { CoopQuestionCategory } from "@/lib/mp-categories";
 import type { EquippedCosmeticsSnapshot } from "@/lib/mp-cosmetics";
+
+export const MP_EMOTE_TTL_MS = 3_500;
+export const MP_CHAT_BUBBLE_TTL_MS = 4_500;
 
 export type MpConnectionStatus =
   | "idle"
@@ -24,6 +27,7 @@ export type MpRaidBossTier = "mini_boss" | "mega_boss";
 export interface MpPlayerView {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   hp: number;
@@ -149,6 +153,8 @@ export interface MpEmoteEvent {
   name: string;
   emoteId: string;
   label?: string | null;
+  chatText?: string | null;
+  emoteOnly?: boolean;
   iconUrl?: string | null;
   unicode?: string | null;
   sentAt: number;
@@ -207,6 +213,7 @@ export interface MpVersusFriendlyConfig {
 export interface MpVersusPlayerView {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   mmr: number;
@@ -644,7 +651,11 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set) => ({
   pruneOldEmotes: (nowMs) =>
     set((state) => {
       if (state.activeEmotes.length === 0) return state;
-      const next = state.activeEmotes.filter((e) => nowMs - e.sentAt < 3500);
+      const next = state.activeEmotes.filter((e) => {
+        const ttl =
+          e.source === "chat" ? MP_CHAT_BUBBLE_TTL_MS : MP_EMOTE_TTL_MS;
+        return nowMs - e.sentAt < ttl;
+      });
       if (next.length === state.activeEmotes.length) return state;
       return { activeEmotes: next };
     }),

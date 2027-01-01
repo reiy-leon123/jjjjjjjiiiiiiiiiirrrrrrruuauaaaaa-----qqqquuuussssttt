@@ -27,7 +27,7 @@ import {
   useState,
 } from "react";
 import { Modal } from "@/components/ui/Modal";
-import { CHARACTER_ASSETS } from "@/lib/assets";
+import { getHeroProfile } from "@/lib/assets";
 import {
   type BlockedCharacterItem,
   type ChatSenderView,
@@ -198,7 +198,8 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
     [roomChatMessages, localMutedRoomSet],
   );
 
-  // Hitung pesan room belum terbaca & tampilkan mini-toast 3 dtk saat drawer tertutup
+  // Hitung pesan room belum terbaca & tampilkan mini-toast hanya di luar arena room
+  // (di dalam room, seluruh pesan teks tampil sebagai speech bubble di atas karakter).
   useEffect(() => {
     if (!roomChatBridge) return;
     if (open && activeTab === "room") {
@@ -216,6 +217,11 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
       return;
     }
     lastRoomToastIdRef.current = latest.id;
+
+    if (routeMode === "arena") {
+      setRoomToast(null);
+      return;
+    }
 
     if (
       latest.sender &&
@@ -240,6 +246,7 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
     }, 3_000);
   }, [
     roomChatBridge,
+    routeMode,
     open,
     activeTab,
     roomChatMessages,
@@ -708,7 +715,7 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
     <>
       {!open ? (
         <div className="fixed right-4 bottom-4 z-40 flex flex-col items-end gap-2">
-          {routeMode === "arena" && roomToast ? (
+          {routeMode !== "arena" && roomToast ? (
             <button
               type="button"
               onClick={() => {
@@ -1208,7 +1215,7 @@ export function GlobalChatDrawer({ wsUrl }: GlobalChatDrawerProps) {
                       myCharacterId !== null &&
                       sender.characterId === myCharacterId;
                     const portrait = sender
-                      ? CHARACTER_ASSETS[sender.gender].portrait
+                      ? getHeroProfile(sender.heroId, sender.gender).portrait
                       : null;
                     const invite = msg.invite;
                     const inviteExpired = invite

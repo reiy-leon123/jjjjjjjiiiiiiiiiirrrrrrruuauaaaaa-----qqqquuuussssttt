@@ -7,8 +7,12 @@ import {
   Text,
   type Texture,
 } from "pixi.js";
-import type { CharacterGender } from "@/db/schema";
-import { PLAYER_ANIM_FRAMING, type PlayerSpriteState } from "@/lib/assets";
+import type { CharacterGender, HeroId } from "@/db/schema";
+import {
+  HERO_ANIM_FRAMING,
+  type PlayerSpriteState,
+  resolveHeroId,
+} from "@/lib/assets";
 import type { MonsterTier } from "@/lib/combat";
 import type { LoadedMonsterFrames, LoadedPlayerFrames } from "./AssetLoader";
 
@@ -23,10 +27,13 @@ function computeScaleToHeight(texture: Texture, targetHeight: number): number {
 export class PlayerEntity {
   public readonly container = new Container();
   private readonly overdriveAura: Graphics;
+  private readonly skillVfx: Graphics;
+  private readonly skillFxSprite: AnimatedSprite | null;
   private readonly sprite: AnimatedSprite;
   private readonly shadow: Graphics;
   private readonly frames: LoadedPlayerFrames;
-  private readonly gender: CharacterGender;
+  private readonly heroId: HeroId;
+  private activeSkillHeroId: HeroId;
   private state: PlayerAnimState = "run";
   private facing: 1 | -1 = 1;
   private overdrive = false;
@@ -40,11 +47,19 @@ export class PlayerEntity {
   private lungeTimer = 0;
   private flashTimer = 0;
   private jumpTimer = 0;
+  private skillTimer = 0;
   private flashColor = 0xffffff;
 
-  constructor(frames: LoadedPlayerFrames, gender: CharacterGender = "male") {
+  constructor(
+    frames: LoadedPlayerFrames,
+    heroOrGender: HeroId | CharacterGender = "kenji",
+  ) {
     this.frames = frames;
-    this.gender = gender;
+    this.heroId =
+      heroOrGender === "male" || heroOrGender === "female"
+        ? resolveHeroId(undefined, heroOrGender)
+        : heroOrGender;
+    this.activeSkillHeroId = this.heroId;
 
     this.shadow = new Graphics();
     this.shadow.ellipse(0, 0, 34, 8).fill({ color: 0x000000, alpha: 0.42 });
@@ -58,12 +73,39 @@ export class PlayerEntity {
       .stroke({ color: 0xfbbf24, width: 2.5, alpha: 0.6 });
     this.overdriveAura.visible = false;
 
+    this.skillVfx = new Graphics();
+    this.skillVfx.visible = false;
+
     this.sprite = new AnimatedSprite(frames.run);
     this.sprite.anchor.set(0.5, 1);
     this.sprite.animationSpeed = 0.16;
     this.sprite.play();
 
-    this.container.addChild(this.shadow, this.overdriveAura, this.sprite);
+    if (frames.fx.length > 0) {
+      this.skillFxSprite = new AnimatedSprite(frames.fx);
+      this.skillFxSprite.anchor.set(0.5, 0.5);
+      this.skillFxSprite.loop = false;
+      this.skillFxSprite.animationSpeed = 0.28;
+      this.skillFxSprite.visible = false;
+      this.skillFxSprite.onComplete = () => {
+        if (this.skillFxSprite) this.skillFxSprite.visible = false;
+      };
+      this.container.addChild(
+        this.shadow,
+        this.overdriveAura,
+        this.sprite,
+        this.skillFxSprite,
+        this.skillVfx,
+      );
+    } else {
+      this.skillFxSprite = null;
+      this.container.addChild(
+        this.shadow,
+        this.overdriveAura,
+        this.sprite,
+        this.skillVfx,
+      );
+    }
     this.applyScale();
   }
 
@@ -102,7 +144,7 @@ export class PlayerEntity {
   private applyScale(): void {
     const tex = this.sprite.textures[0] as Texture | undefined;
     if (!tex) return;
-    const framing = PLAYER_ANIM_FRAMING[this.gender][this.state];
+    const framing = HERO_ANIM_FRAMING[this.heroId][this.state];
     const scale =
       computeScaleToHeight(tex, this.targetHeight) * framing.scaleFactor;
     this.sprite.scale.set(scale * this.facing, scale);
@@ -120,7 +162,7 @@ export class PlayerEntity {
     this.sprite.animationSpeed =
       next === "run"
         ? 0.16
-        : next === "attack"
+        : next === "attack" || next === "skill"
           ? 0.24
           : next === "hurt"
             ? 0.18
@@ -157,12 +199,115 @@ export class PlayerEntity {
     this.actionTimer = 0.72;
   }
 
+  public playSkill(overrideHeroId?: HeroId): void {
+    const targetHero = overrideHeroId ?? this.heroId;
+    this.activeSkillHeroId = targetHero;
+    this.setState("skill");
+    this.actionTimer = 0.72;
+    this.skillTimer = 0.72;
+    this.lungeTimer = 0.42;
+    this.flashTimer = 0.36;
+    this.flashColor =
+      targetHero === "kenji"
+        ? 0xfbbf24
+        : targetHero === "yuki"
+          ? 0x38bdf8
+          : targetHero === "fist"
+            ? 0xf97316
+            : 0xc084fc;
+    this.skillVfx.visible = true;
+    if (this.skillFxSprite) {
+      this.skillFxSprite.x = 74 * this.facing;
+      this.skillFxSprite.y = -this.targetHeight * 0.48;
+      this.skillFxSprite.scale.set(this.facing * 0.9, 0.9);
+      this.skillFxSprite.visible = true;
+      this.skillFxSprite.gotoAndPlay(0);
+    }
+  }
+
+  private drawSkillVfx(progress: number): void {
+    const g = this.skillVfx;
+    g.clear();
+    const alpha = Math.max(0, 1 - progress);
+    const dir = this.facing;
+    const midY = -this.targetHeight * 0.5;
+
+    if (this.activeSkillHeroId === "kenji") {
+      // Tebasan kilat diagonal emas-crimson
+      const reach = 90 + progress * 150;
+      g.moveTo(20 * dir, midY - 46)
+        .lineTo(reach * dir, midY + 26)
+        .stroke({
+          color: 0xe11d48,
+          width: 10 * alpha + 2,
+          alpha: alpha * 0.85,
+        });
+      g.moveTo(28 * dir, midY - 40)
+        .lineTo((reach + 14) * dir, midY + 20)
+        .stroke({ color: 0xfef08a, width: 5 * alpha + 1, alpha });
+    } else if (this.activeSkillHeroId === "yuki") {
+      // Jejak afterimage cyan-indigo + pusaran kelopak
+      for (let i = 0; i < 3; i += 1) {
+        const x = (i * 42 + progress * 120) * dir;
+        const y = midY + Math.sin(progress * Math.PI * 3 + i) * 26;
+        g.circle(x, y, 16 * (1 - i * 0.18)).fill({
+          color: i % 2 === 0 ? 0x38bdf8 : 0x818cf8,
+          alpha: alpha * 0.42,
+        });
+      }
+      g.ellipse(72 * dir, midY, 54 + progress * 70, 18 + progress * 22).stroke({
+        color: 0x67e8f9,
+        width: 3,
+        alpha: alpha * 0.85,
+      });
+    } else if (this.activeSkillHeroId === "fist") {
+      // Gelombang kejut cincin api-amber
+      const r = 24 + progress * 135;
+      g.circle(64 * dir, midY, r).stroke({
+        color: 0xf97316,
+        width: 8 * alpha + 2,
+        alpha: alpha * 0.9,
+      });
+      g.circle(64 * dir, midY, r * 0.65).stroke({
+        color: 0xfde047,
+        width: 4 * alpha + 1,
+        alpha,
+      });
+    } else {
+      // Segel Yin-Yang ungu-emas + 3 jimat ofuda + kilau hijau pemulihan
+      g.circle(0, midY, 52 + progress * 24).stroke({
+        color: 0xc084fc,
+        width: 3.5,
+        alpha: alpha * 0.85,
+      });
+      g.circle(0, midY, 34 + progress * 16).stroke({
+        color: 0xfbbf24,
+        width: 2,
+        alpha,
+      });
+      for (let i = -1; i <= 1; i += 1) {
+        const ox = (40 + progress * 145) * dir;
+        const oy = midY + i * 24 + Math.sin(progress * 8 + i) * 8;
+        g.roundRect(ox - 6, oy - 11, 12, 22, 2).fill({
+          color: 0xfef08a,
+          alpha,
+        });
+        g.rect(ox - 2, oy - 7, 4, 14).fill({ color: 0xe11d48, alpha });
+      }
+      g.circle(0, midY, 44 + progress * 12).fill({
+        color: 0x34d399,
+        alpha: alpha * 0.18,
+      });
+    }
+  }
+
   public hasActiveEffects(): boolean {
     return (
       this.actionTimer > 0 ||
       this.lungeTimer > 0 ||
       this.flashTimer > 0 ||
-      this.jumpTimer > 0
+      this.jumpTimer > 0 ||
+      this.skillTimer > 0
     );
   }
 
@@ -219,6 +364,16 @@ export class PlayerEntity {
       }
     } else {
       this.sprite.tint = 0xffffff;
+    }
+
+    if (this.skillTimer > 0) {
+      this.skillTimer -= deltaSec;
+      const progress = 1 - Math.max(0, this.skillTimer) / 0.72;
+      this.drawSkillVfx(progress);
+      if (this.skillTimer <= 0) {
+        this.skillVfx.clear();
+        this.skillVfx.visible = false;
+      }
     }
 
     this.container.x = this.baseX + offsetX;

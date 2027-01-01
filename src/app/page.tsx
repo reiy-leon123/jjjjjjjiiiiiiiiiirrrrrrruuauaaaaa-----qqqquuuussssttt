@@ -100,9 +100,7 @@ export default async function HomePage() {
                 <p className="text-xs font-semibold tracking-wider text-gold-400 uppercase">
                   Pahlawan Utama
                 </p>
-                <p className="text-lg font-bold text-slate-50">
-                  Kenji &amp; Yuki
-                </p>
+                <p className="text-lg font-bold text-slate-50">4 Hero Unik</p>
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
                 <Compass className="h-3.5 w-3.5" />5 Zona Siap
@@ -111,20 +109,38 @@ export default async function HomePage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5 text-center">
-                <CharacterAvatar gender="male" size="lg" className="h-64" />
+                <CharacterAvatar heroId="kenji" size="lg" className="h-36" />
                 <p className="text-xs font-semibold text-slate-200">
                   Kenji{" "}
                   <span className="block font-normal text-slate-400">
-                    Pendekar Muda
+                    Pendekar Pedang
                   </span>
                 </p>
               </div>
               <div className="space-y-1.5 text-center">
-                <CharacterAvatar gender="female" size="lg" className="h-64" />
+                <CharacterAvatar heroId="yuki" size="lg" className="h-36" />
                 <p className="text-xs font-semibold text-slate-200">
                   Yuki{" "}
                   <span className="block font-normal text-slate-400">
-                    Penjelajah Senja
+                    Kunoichi
+                  </span>
+                </p>
+              </div>
+              <div className="space-y-1.5 text-center">
+                <CharacterAvatar heroId="fist" size="lg" className="h-36" />
+                <p className="text-xs font-semibold text-slate-200">
+                  Ryuji{" "}
+                  <span className="block font-normal text-slate-400">
+                    Petarung Tinju
+                  </span>
+                </p>
+              </div>
+              <div className="space-y-1.5 text-center">
+                <CharacterAvatar heroId="onmyouji" size="lg" className="h-36" />
+                <p className="text-xs font-semibold text-slate-200">
+                  Hana{" "}
+                  <span className="block font-normal text-slate-400">
+                    Onmyouji Chibi
                   </span>
                 </p>
               </div>

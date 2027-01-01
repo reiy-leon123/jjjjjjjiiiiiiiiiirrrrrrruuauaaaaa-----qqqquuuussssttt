@@ -52,6 +52,7 @@ import type {
   CoopRoomPhase,
   Env,
   FinalizedPlayerSummary,
+  HeroId,
   InternalQuestionItem,
   JlptLevel,
   MatchSummaryPayload,
@@ -95,6 +96,7 @@ const EMOTE_PACK_IDS: Record<string, string[]> = {
 interface InternalPlayerRecord {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: "male" | "female";
   level: number;
   weaponBonus: number;
@@ -251,6 +253,7 @@ export class CoopRaidRoom implements DurableObject {
     return {
       characterId: p.characterId,
       name: p.name,
+      heroId: p.heroId,
       gender: p.gender,
       level: p.level,
       hp: p.hp,
@@ -526,6 +529,7 @@ export class CoopRaidRoom implements DurableObject {
           [body.host.characterId]: {
             characterId: body.host.characterId,
             name: body.host.name,
+            heroId: body.host.heroId,
             gender: body.host.gender,
             level: body.host.level,
             weaponBonus: body.host.weaponBonus,
@@ -651,6 +655,7 @@ export class CoopRaidRoom implements DurableObject {
         existingPlayer.connected = true;
         existingPlayer.disconnectDeadlineAt = null;
         existingPlayer.name = payload.name;
+        existingPlayer.heroId = payload.heroId;
         existingPlayer.gender = payload.gender;
         existingPlayer.cosmetics = payload.cosmetics;
         existingPlayer.chatClaims = payload.chat;
@@ -668,6 +673,7 @@ export class CoopRaidRoom implements DurableObject {
         state.players[payload.characterId] = {
           characterId: payload.characterId,
           name: payload.name,
+          heroId: payload.heroId,
           gender: payload.gender,
           level: payload.level,
           weaponBonus: payload.weaponBonus,
@@ -1038,6 +1044,7 @@ export class CoopRaidRoom implements DurableObject {
             sender: buildSenderFromCosmetics({
               characterId: player.characterId,
               name: player.name,
+              heroId: player.heroId,
               gender: player.gender,
               level: player.level,
               cosmetics: player.cosmetics,
@@ -1208,6 +1215,7 @@ export class CoopRaidRoom implements DurableObject {
           sender: buildSenderFromCosmetics({
             characterId: player.characterId,
             name: player.name,
+            heroId: player.heroId,
             gender: player.gender,
             level: player.level,
             cosmetics: player.cosmetics,
@@ -1269,6 +1277,7 @@ export class CoopRaidRoom implements DurableObject {
               sender: buildSenderFromCosmetics({
                 characterId: player.characterId,
                 name: player.name,
+                heroId: player.heroId,
                 gender: player.gender,
                 level: player.level,
                 cosmetics: player.cosmetics,

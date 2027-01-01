@@ -30,6 +30,7 @@ import {
 import { getReadingAudioPath } from "@/lib/dojo-audio";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
 import type { LessonStrokeData } from "@/lib/srs";
+import type { UserStrokeInput } from "@/lib/stroke-evaluator";
 import { PronunciationPractice } from "./PronunciationPractice";
 
 const WritingCanvas = dynamic(
@@ -74,7 +75,7 @@ interface LessonDetailModalProps {
   onClose: () => void;
   onNavigate: (direction: "prev" | "next") => void;
   onUpdateStatus: (lessonId: string, status: LessonStatus) => void;
-  onCompletePractice: (lessonId: string) => void;
+  onCompletePractice: (lessonId: string, strokes?: UserStrokeInput[]) => void;
 }
 
 const STATUS_BADGE: Record<LessonStatus, { label: string; className: string }> =
@@ -662,8 +663,11 @@ export function LessonDetailModal({
               symbol={lesson.symbol}
               strokePaths={resolvedStrokePaths}
               practiceCount={lesson.practiceCount}
+              bestStrokeScore={lesson.bestStrokeScore}
               isSaving={isSaving}
-              onCompletePractice={() => onCompletePractice(lesson.id)}
+              onCompletePractice={(strokes) =>
+                onCompletePractice(lesson.id, strokes)
+              }
             />
           </div>
 

@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
-import { characters, db, JLPT_LEVELS, stageProgress } from "@/db";
+import { characters, db, type HeroId, JLPT_LEVELS, stageProgress } from "@/db";
 import type { CharacterGender, StudyMode } from "@/db/schema";
 import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
+import { getHeroGender, resolveHeroId } from "@/lib/assets";
 import { requireOwnedCharacter, requireSession } from "@/lib/auth-guard";
 import {
   getCharacterByUserId,
@@ -86,11 +87,16 @@ export async function POST(request: Request) {
         return { conflict: true as const };
       }
 
+      const heroId =
+        parsed.data.heroId ?? resolveHeroId(undefined, parsed.data.gender);
+      const gender = getHeroGender(heroId);
+
       const newCharacter = {
         id: characterId,
         userId: authResult.user.id,
         name: parsed.data.name,
-        gender: parsed.data.gender,
+        heroId,
+        gender,
         ...INITIAL_CHARACTER_STATS,
         createdAt: now,
         updatedAt: now,
@@ -171,19 +177,36 @@ export async function PATCH(request: Request) {
 
   const updates: {
     preferredStudyMode?: StudyMode;
+    heroId?: HeroId;
     gender?: CharacterGender;
     name?: string;
+    onboardingGoalDone?: boolean;
+    onboardingHubTourDone?: boolean;
+    onboardingCombatTipDone?: boolean;
     updatedAt: number;
   } = { updatedAt: Date.now() };
 
   if (parsed.data.preferredStudyMode !== undefined) {
     updates.preferredStudyMode = parsed.data.preferredStudyMode;
   }
-  if (parsed.data.gender !== undefined) {
+  if (parsed.data.heroId !== undefined) {
+    updates.heroId = parsed.data.heroId;
+    updates.gender = getHeroGender(parsed.data.heroId);
+  } else if (parsed.data.gender !== undefined) {
     updates.gender = parsed.data.gender;
+    updates.heroId = resolveHeroId(undefined, parsed.data.gender);
   }
   if (parsed.data.name !== undefined) {
     updates.name = parsed.data.name;
+  }
+  if (parsed.data.onboardingGoalDone !== undefined) {
+    updates.onboardingGoalDone = parsed.data.onboardingGoalDone;
+  }
+  if (parsed.data.onboardingHubTourDone !== undefined) {
+    updates.onboardingHubTourDone = parsed.data.onboardingHubTourDone;
+  }
+  if (parsed.data.onboardingCombatTipDone !== undefined) {
+    updates.onboardingCombatTipDone = parsed.data.onboardingCombatTipDone;
   }
 
   const [updated] = await db

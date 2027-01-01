@@ -15,6 +15,7 @@
 .claude/
 docs/
 deploy/
+colab/
 rilis/
 Dockerfile
 .dockerignore

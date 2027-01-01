@@ -2,8 +2,8 @@
 
 import { Application, Sprite } from "pixi.js";
 import { useEffect, useRef } from "react";
-import type { CharacterGender, JlptLevel } from "@/db/schema";
-import { JLPT_STAGE_PALETTES } from "@/lib/assets";
+import type { CharacterGender, HeroId, JlptLevel } from "@/db/schema";
+import { JLPT_STAGE_PALETTES, resolveHeroId } from "@/lib/assets";
 import {
   getMonsterForEncounter,
   getStageEnderForStage,
@@ -56,6 +56,7 @@ function StageStatusBadge() {
 
 interface PixiStageProps {
   jlptLevel: JlptLevel;
+  heroId?: HeroId;
   gender: CharacterGender;
   manifest: AdventureAssetManifest;
   slashAuraColor?: string | null;
@@ -63,10 +64,12 @@ interface PixiStageProps {
 
 export function PixiStage({
   jlptLevel,
+  heroId,
   gender,
   manifest,
   slashAuraColor = null,
 }: PixiStageProps) {
+  const effectiveHeroId = resolveHeroId(heroId, gender);
   const containerRef = useRef<HTMLDivElement>(null);
   const slashAuraRef = useRef<string | null>(slashAuraColor);
   const playerEntityRef = useRef<PlayerEntity | null>(null);
@@ -127,9 +130,15 @@ export function PixiStage({
       app.ticker.maxFPS = perfProfile.activeMaxFPS;
       container.replaceChildren(app.canvas);
 
-      const assets = await loadGameAssets(app, gender, jlptLevel, manifest, {
-        lazyMonsters: true,
-      });
+      const assets = await loadGameAssets(
+        app,
+        effectiveHeroId,
+        jlptLevel,
+        manifest,
+        {
+          lazyMonsters: true,
+        },
+      );
       if (cancelled) {
         assets.disposeGenerated();
         app.destroy(true, { children: true, texture: false });
@@ -153,7 +162,7 @@ export function PixiStage({
       shrineSprite.anchor.set(0.5, 1);
       shrineSprite.visible = false;
 
-      const player = new PlayerEntity(assets.playerFrames, gender);
+      const player = new PlayerEntity(assets.playerFrames, effectiveHeroId);
       player.setSlashAuraColor(slashAuraRef.current);
       playerEntityRef.current = player;
       const monster = new MonsterEntity(
@@ -383,6 +392,19 @@ export function PixiStage({
               0xfbbf24,
               24,
             );
+          } else if (cue.kind === "player_skill") {
+            player.playSkill(effectiveHeroId);
+            monster.playHurt(true);
+            hitstopTimer = effectiveHeroId === "kenji" ? 0.07 : 0.05;
+            shakeTimer =
+              effectiveHeroId === "fist" ? 0.56 : isBoss ? 0.48 : 0.36;
+            floatingText.spawn(
+              cue.label ?? `JURUS -${cue.value ?? 0}!`,
+              monsterX,
+              floatY(isBoss ? 132 : 114),
+              0xfbbf24,
+              25,
+            );
           } else if (cue.kind === "player_hurt") {
             monster.playAttack();
             player.playHurt();
@@ -604,7 +626,7 @@ export function PixiStage({
         disposeGenerated();
       }
     };
-  }, [jlptLevel, gender, manifest]);
+  }, [jlptLevel, effectiveHeroId, manifest]);
 
   const monsterHpPct = currentMonster
     ? Math.max(0, Math.round((currentMonster.hp / currentMonster.maxHp) * 100))

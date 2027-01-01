@@ -26,6 +26,8 @@
     "assets:strokes": "bun scripts/sync-kanjivg.ts",
     "r2:dry-run": "bun scripts/r2-sync.ts --dry-run",
     "r2:sync": "bun scripts/r2-sync.ts",
+    "colab:export-audio": "bun scripts/export-audio-jobs.ts",
+    "colab:import": "bun scripts/colab-import.ts",
     "paket:build": "bun scripts/build-paket.ts",
     "image:build": "bun scripts/build-images.ts",
     "audit:all": "bun scripts/audit-all.ts",

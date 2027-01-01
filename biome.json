@@ -18,8 +18,10 @@
       "!out",
       "!rilis",
       "!src/lib/asset-manifest.generated.json",
+      "!src/lib/hero-sprites.generated.json",
       "!.agents/logs",
       "!.claude",
+      "!colab/**/*.ipynb",
       "!**/*.md"
     ]
   },

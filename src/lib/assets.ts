@@ -1,5 +1,12 @@
-import type { CharacterGender, JlptLevel } from "@/db/schema";
+import {
+  type CharacterGender,
+  HERO_IDS,
+  type HeroId,
+  type JlptLevel,
+} from "@/db/schema";
 import { resolveAssetUrl } from "./asset-url";
+import heroSpritesGenerated from "./hero-sprites.generated.json";
+import type { CharacterSpriteManifest } from "./sprite-manifest";
 
 export interface CharacterAssetProfile {
   gender: CharacterGender;
@@ -11,27 +18,198 @@ export interface CharacterAssetProfile {
   description: string;
 }
 
+export interface HeroAssetProfile {
+  id: HeroId;
+  gender: CharacterGender;
+  codeName: string;
+  title: string;
+  genderLabel: string;
+  isChibi: boolean;
+  emblemKanji: string;
+  accentHex: string;
+  borderClass: string;
+  gradientClass: string;
+  badgeClass: string;
+  portrait: string | null;
+  targetPortraitPath: string;
+  description: string;
+  skillName: string;
+  skillJp: string;
+  skillSummary: string;
+}
+
+export function getHeroGender(heroId: HeroId): CharacterGender {
+  return heroId === "yuki" || heroId === "onmyouji" ? "female" : "male";
+}
+
+/**
+ * Menormalkan heroId dari database / JWT / rekaman lama.
+ * Melindungi akun lama Yuki (`gender = "female"`, default DB `hero_id = "kenji"`)
+ * agar tidak berubah menjadi Kenji.
+ */
+export function resolveHeroId(
+  heroId?: string | null,
+  gender?: CharacterGender | null,
+): HeroId {
+  if (heroId && (HERO_IDS as readonly string[]).includes(heroId)) {
+    const valid = heroId as HeroId;
+    if (valid === "kenji" && gender === "female") {
+      return "yuki";
+    }
+    return valid;
+  }
+  return gender === "female" ? "yuki" : "kenji";
+}
+
+const EMPTY_HERO_SPRITE_MANIFEST: CharacterSpriteManifest = {
+  portrait: null,
+  idle: [],
+  run: [],
+  attack: [],
+  hurt: [],
+  jump: [],
+  skill: [],
+  fx: [],
+};
+
+export function getHeroSpriteManifest(heroId: HeroId): CharacterSpriteManifest {
+  const raw = (
+    heroSpritesGenerated as Partial<Record<HeroId, CharacterSpriteManifest>>
+  )[heroId];
+  if (!raw) return EMPTY_HERO_SPRITE_MANIFEST;
+  const mapUrl = (p: string) => resolveAssetUrl(p);
+  return {
+    portrait: raw.portrait ? mapUrl(raw.portrait) : null,
+    idle: (raw.idle ?? []).map(mapUrl),
+    run: (raw.run ?? []).map(mapUrl),
+    attack: (raw.attack ?? []).map(mapUrl),
+    hurt: (raw.hurt ?? []).map(mapUrl),
+    jump: (raw.jump ?? []).map(mapUrl),
+    skill: (raw.skill ?? []).map(mapUrl),
+    fx: (raw.fx ?? []).map(mapUrl),
+  };
+}
+
+function resolveHeroPortrait(heroId: HeroId): string | null {
+  const raw = (
+    heroSpritesGenerated as Partial<Record<HeroId, CharacterSpriteManifest>>
+  )[heroId];
+  return raw?.portrait ? resolveAssetUrl(raw.portrait) : null;
+}
+
+export const HERO_PROFILES: Record<HeroId, HeroAssetProfile> = {
+  kenji: {
+    id: "kenji",
+    gender: "male",
+    codeName: "Kenji",
+    title: "Pendekar Pedang",
+    genderLabel: "Laki-laki",
+    isChibi: false,
+    emblemKanji: "剣",
+    accentHex: "#e11d48",
+    borderClass: "border-crimson-500/40",
+    gradientClass: "from-crimson-500/15 via-night-850 to-night-950",
+    badgeClass: "border-rose-400/40 bg-rose-500/15 text-rose-200",
+    portrait: resolveHeroPortrait("kenji"),
+    targetPortraitPath: resolveAssetUrl("/character/male/male.webp"),
+    description:
+      "Gesit, penuh semangat, dan siap menaklukkan jalur Nihongo dengan tebasan katana cepat.",
+    skillName: "Iaijutsu: Tebasan Kilat",
+    skillJp: "居合斬り",
+    skillSummary: "Damage burst 2.2× ATK menembus pertahanan",
+  },
+  yuki: {
+    id: "yuki",
+    gender: "female",
+    codeName: "Yuki",
+    title: "Penjelajah / Kunoichi",
+    genderLabel: "Perempuan",
+    isChibi: false,
+    emblemKanji: "雪",
+    accentHex: "#818cf8",
+    borderClass: "border-indigo-400/40",
+    gradientClass: "from-indigo-500/20 via-night-850 to-night-950",
+    badgeClass: "border-indigo-400/40 bg-indigo-500/15 text-indigo-200",
+    portrait: resolveHeroPortrait("yuki"),
+    targetPortraitPath: resolveAssetUrl("/character/female/female.webp"),
+    description:
+      "Tenang, cermat membaca pola huruf, dan tajam mengeksekusi serangan bayangan secepat kilat.",
+    skillName: "Shunpo: Badai Bayangan",
+    skillJp: "瞬歩・影嵐",
+    skillSummary: "Damage 1.8× ATK + bonus +4 detik giliran berikut",
+  },
+  fist: {
+    id: "fist",
+    gender: "male",
+    codeName: "Ryuji",
+    title: "Petarung Tangan Kosong",
+    genderLabel: "Laki-laki",
+    isChibi: false,
+    emblemKanji: "拳",
+    accentHex: "#f97316",
+    borderClass: "border-orange-400/45",
+    gradientClass: "from-orange-500/20 via-night-850 to-night-950",
+    badgeClass: "border-orange-400/40 bg-orange-500/15 text-orange-200",
+    portrait: resolveHeroPortrait("fist"),
+    targetPortraitPath: resolveAssetUrl("/character/fist/fist.webp"),
+    description:
+      "Petarung bersemangat baja yang mengandalkan tinju naga untuk menembus pertahanan dan menahan serangan.",
+    skillName: "Ryuuken: Tinju Naga",
+    skillJp: "龍拳",
+    skillSummary: "Damage 1.9× ATK + Guard Break (-50% damage musuh)",
+  },
+  onmyouji: {
+    id: "onmyouji",
+    gender: "female",
+    codeName: "Hana",
+    title: "Ahli Jimat Yin-Yang",
+    genderLabel: "Perempuan · Chibi",
+    isChibi: true,
+    emblemKanji: "符",
+    accentHex: "#a855f7",
+    borderClass: "border-purple-400/45",
+    gradientClass: "from-purple-500/20 via-night-850 to-night-950",
+    badgeClass: "border-purple-400/40 bg-purple-500/15 text-purple-200",
+    portrait: resolveHeroPortrait("onmyouji"),
+    targetPortraitPath: resolveAssetUrl("/character/onmyouji/onmyouji.webp"),
+    description:
+      "Onmyouji ceria bergaya chibi yang memanggil segel roh ofuda untuk menyerang sekaligus memulihkan diri.",
+    skillName: "Ofuda: Segel Roh Yin-Yang",
+    skillJp: "陰陽霊符",
+    skillSummary: "Damage 1.75× ATK + pulihkan +20% Max HP",
+  },
+};
+
+export const HERO_LIST: readonly HeroAssetProfile[] = HERO_IDS.map(
+  (id) => HERO_PROFILES[id],
+);
+
+export function getHeroProfile(
+  heroId?: string | null,
+  gender?: CharacterGender | null,
+): HeroAssetProfile {
+  return HERO_PROFILES[resolveHeroId(heroId, gender)];
+}
+
 export const CHARACTER_ASSETS: Record<CharacterGender, CharacterAssetProfile> =
   {
     male: {
       gender: "male",
-      codeName: "Kenji",
-      title: "Pendekar Muda",
-      genderLabel: "Laki-laki",
-      portrait: resolveAssetUrl("/character/male/male.webp"),
-      targetPortraitPath: resolveAssetUrl("/character/male/male.webp"),
-      description:
-        "Gesit, penuh semangat, dan siap menaklukkan jalur Nihongo dengan bokken andalannya.",
+      codeName: HERO_PROFILES.kenji.codeName,
+      title: HERO_PROFILES.kenji.title,
+      genderLabel: HERO_PROFILES.kenji.genderLabel,
+      portrait: HERO_PROFILES.kenji.portrait,
+      targetPortraitPath: HERO_PROFILES.kenji.targetPortraitPath,
+      description: HERO_PROFILES.kenji.description,
     },
     female: {
       gender: "female",
-      codeName: "Yuki",
-      title: "Penjelajah Senja",
-      genderLabel: "Perempuan",
-      portrait: resolveAssetUrl("/character/female/female.webp"),
-      targetPortraitPath: resolveAssetUrl("/character/female/female.webp"),
-      description:
-        "Tenang, cermat membaca pola huruf, dan tajam mengeksekusi serangan jawaban cepat.",
+      codeName: HERO_PROFILES.yuki.codeName,
+      title: HERO_PROFILES.yuki.title,
+      genderLabel: HERO_PROFILES.yuki.genderLabel,
+      portrait: HERO_PROFILES.yuki.portrait,
+      targetPortraitPath: HERO_PROFILES.yuki.targetPortraitPath,
+      description: HERO_PROFILES.yuki.description,
     },
   };
 
@@ -88,7 +266,8 @@ export const YUKI_SPRITE_FRAMES = {
   ],
 } as const;
 
-export type PlayerSpriteState = "idle" | "run" | "attack" | "hurt" | "jump";
+export type PlayerSpriteState =
+  "idle" | "run" | "attack" | "hurt" | "jump" | "skill";
 
 export interface SpriteStateFraming {
   /** Faktor skala agar tinggi visual karakter konsisten antar-state */
@@ -99,26 +278,52 @@ export interface SpriteStateFraming {
 
 /**
  * Normalisasi skala & posisi kaki berdasarkan bounding box aktual sprite di public/character/.
- * Mencegah karakter tiba-tiba membesar/mengecil atau melayang saat transisi idle <-> run <-> hurt.
+ * Mencegah karakter tiba-tiba membesar/mengecil atau melayang saat transisi idle <-> run <-> hurt <-> skill.
  */
-export const PLAYER_ANIM_FRAMING: Record<
-  CharacterGender,
+export const HERO_ANIM_FRAMING: Record<
+  HeroId,
   Record<PlayerSpriteState, SpriteStateFraming>
 > = {
-  male: {
+  kenji: {
     idle: { scaleFactor: 1.0, bottomGapRatio: 44 / 640 },
     run: { scaleFactor: 1.0, bottomGapRatio: 44 / 640 },
     attack: { scaleFactor: 1.04, bottomGapRatio: 44 / 640 },
     hurt: { scaleFactor: 1.02, bottomGapRatio: 44 / 640 },
     jump: { scaleFactor: 1.02, bottomGapRatio: 54 / 640 },
+    skill: { scaleFactor: 1.06, bottomGapRatio: 44 / 640 },
   },
-  female: {
+  yuki: {
     idle: { scaleFactor: 0.88, bottomGapRatio: 24 / 640 },
     run: { scaleFactor: 1.0, bottomGapRatio: 56 / 640 },
     attack: { scaleFactor: 1.04, bottomGapRatio: 56 / 640 },
     hurt: { scaleFactor: 1.22, bottomGapRatio: 90 / 640 },
     jump: { scaleFactor: 1.04, bottomGapRatio: 76 / 640 },
+    skill: { scaleFactor: 1.06, bottomGapRatio: 56 / 640 },
   },
+  fist: {
+    idle: { scaleFactor: 1.0, bottomGapRatio: 44 / 640 },
+    run: { scaleFactor: 1.0, bottomGapRatio: 44 / 640 },
+    attack: { scaleFactor: 1.05, bottomGapRatio: 44 / 640 },
+    hurt: { scaleFactor: 1.02, bottomGapRatio: 44 / 640 },
+    jump: { scaleFactor: 1.02, bottomGapRatio: 54 / 640 },
+    skill: { scaleFactor: 1.06, bottomGapRatio: 44 / 640 },
+  },
+  onmyouji: {
+    idle: { scaleFactor: 0.86, bottomGapRatio: 44 / 640 },
+    run: { scaleFactor: 0.86, bottomGapRatio: 44 / 640 },
+    attack: { scaleFactor: 0.88, bottomGapRatio: 44 / 640 },
+    hurt: { scaleFactor: 0.86, bottomGapRatio: 44 / 640 },
+    jump: { scaleFactor: 0.88, bottomGapRatio: 52 / 640 },
+    skill: { scaleFactor: 0.9, bottomGapRatio: 44 / 640 },
+  },
+};
+
+export const PLAYER_ANIM_FRAMING: Record<
+  CharacterGender,
+  Record<PlayerSpriteState, SpriteStateFraming>
+> = {
+  male: HERO_ANIM_FRAMING.kenji,
+  female: HERO_ANIM_FRAMING.yuki,
 };
 
 export const MV_BATTLER_COLS = 9;

@@ -15,10 +15,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioToggle } from "@/components/ui/AudioToggle";
 import { Modal } from "@/components/ui/Modal";
-import { type CharacterGender, JLPT_LEVELS, type JlptLevel } from "@/db/schema";
+import {
+  type CharacterGender,
+  type HeroId,
+  JLPT_LEVELS,
+  type JlptLevel,
+} from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import {
-  extractFirstBubbleFromChatText,
+  extractChatBubblePreview,
   getMultiplayerEmoteIconUrl,
 } from "@/lib/chat-emotes";
 import { getBasicKanaAudioPaths, getLessonAudioPath } from "@/lib/dojo-audio";
@@ -39,6 +44,7 @@ import {
 } from "@/stores/useMultiplayerStore";
 import { EmoteBar } from "./EmoteBar";
 import { MultiplayerLessonPickerModal } from "./MultiplayerLessonPickerModal";
+import { PlayerSpeechBubble } from "./PlayerSpeechBubble";
 import { VersusHUD } from "./VersusHUD";
 import { VersusMatchSummaryModal } from "./VersusMatchSummaryModal";
 import { VoiceBar } from "./VoiceBar";
@@ -66,6 +72,7 @@ interface VersusArenaClientProps {
   character: {
     id: string;
     name: string;
+    heroId?: HeroId;
     gender: CharacterGender;
     level: number;
   };
@@ -363,16 +370,16 @@ export function VersusArenaClient({
                 chatMsg.sender &&
                 !chatMsg.id.startsWith("rc-em-")
               ) {
-                const bubble = extractFirstBubbleFromChatText(chatMsg.text);
+                const bubble = extractChatBubblePreview(chatMsg.text);
                 if (bubble) {
                   st.pushEmote({
                     id: chatMsg.id,
                     characterId: chatMsg.sender.characterId,
                     name: chatMsg.sender.name,
-                    emoteId: "chat-emoji",
-                    label: bubble.caption,
-                    iconUrl: bubble.iconUrl,
-                    unicode: bubble.unicode,
+                    emoteId: "chat-bubble",
+                    label: bubble.displayText,
+                    chatText: bubble.displayText,
+                    emoteOnly: bubble.emoteOnly,
                     sentAt: Date.now(),
                     source: "chat",
                   });
@@ -671,17 +678,6 @@ export function VersusArenaClient({
                     ),
                   );
                 const latestEmote = latestEmoteByChar.get(p.characterId);
-                const emoteIcon = latestEmote
-                  ? (latestEmote.iconUrl ??
-                    getMultiplayerEmoteIconUrl(latestEmote.emoteId))
-                  : null;
-                const emoteLabel = latestEmote
-                  ? (latestEmote.label ??
-                    getMultiplayerEmoteMeta(latestEmote.emoteId)?.text ??
-                    (latestEmote.source === "chat"
-                      ? null
-                      : latestEmote.emoteId))
-                  : null;
                 return (
                   <div
                     key={p.characterId}
@@ -693,22 +689,10 @@ export function VersusArenaClient({
                   >
                     <div>
                       {latestEmote ? (
-                        <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-gold-400/60 bg-amber-950/90 px-2.5 py-0.5 text-[11px] font-bold text-gold-200">
-                          {emoteIcon ? (
-                            <img
-                              src={emoteIcon}
-                              alt={emoteLabel ?? "Emote"}
-                              width={18}
-                              height={18}
-                              className="h-[18px] w-[18px] object-contain"
-                            />
-                          ) : latestEmote.unicode ? (
-                            <span className="text-sm leading-none">
-                              {latestEmote.unicode}
-                            </span>
-                          ) : null}
-                          {emoteLabel ? <span>{emoteLabel}</span> : null}
-                        </div>
+                        <PlayerSpeechBubble
+                          emote={latestEmote}
+                          className="mb-1"
+                        />
                       ) : null}
                       <div className="flex flex-wrap items-center gap-2">
                         {isSpeaking ? (

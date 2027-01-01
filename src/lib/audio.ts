@@ -1,4 +1,5 @@
 import { Howl, Howler } from "howler";
+import type { HeroId } from "@/db/schema";
 import { isAllowedAssetAudioUrl, resolveAssetUrl } from "./asset-url";
 import {
   DEFAULT_JAPANESE_VOICE_PACK,
@@ -36,14 +37,18 @@ export type SfxName =
   | "buff"
   | "warp"
   | "jump"
-  | "time_warning";
+  | "time_warning"
+  | "mission_complete"
+  | "mission_claim";
 
 export type VoiceGender = "male" | "female";
+export type VoiceActor = VoiceGender | HeroId;
 export type VoiceCue =
   | "greeting"
   | "start"
   | "attack"
   | "crit"
+  | "skill"
   | "hurt"
   | "block"
   | "boss"
@@ -233,6 +238,8 @@ const SFX_VARIANTS: Record<SfxName, readonly string[]> = {
   warp: ["sfx-warp"],
   jump: ["sfx-jump"],
   time_warning: ["sfx-time-warning"],
+  mission_complete: ["sfx-mission-complete"],
+  mission_claim: ["sfx-mission-claim"],
 };
 
 const VOICE_VARIANTS: Record<
@@ -244,6 +251,7 @@ const VOICE_VARIANTS: Record<
     start: ["voice-male-start"],
     attack: ["voice-male-attack1", "voice-male-attack2", "voice-male-attack3"],
     crit: ["voice-male-crit1", "voice-male-crit2"],
+    skill: ["voice-male-crit1", "voice-male-crit2"],
     hurt: ["voice-male-hurt1", "voice-male-hurt2"],
     block: ["voice-male-block"],
     boss: ["voice-male-boss"],
@@ -261,12 +269,54 @@ const VOICE_VARIANTS: Record<
       "voice-female-attack4",
     ],
     crit: ["voice-female-crit1", "voice-female-crit2"],
+    skill: ["voice-female-crit1", "voice-female-crit2"],
     hurt: ["voice-female-hurt1", "voice-female-hurt2"],
     block: ["voice-female-block"],
     boss: ["voice-female-boss"],
     victory: ["voice-female-victory1", "voice-female-victory2"],
     defeat: ["voice-female-defeat"],
     danger: ["voice-female-danger"],
+  },
+};
+
+const HERO_PRIMARY_VOICE_VARIANTS: Record<
+  HeroId,
+  Partial<Record<VoiceCue, readonly string[]>>
+> = {
+  kenji: {
+    skill: ["voice-kenji-skill1", "voice-kenji-skill2"],
+  },
+  yuki: {
+    skill: ["voice-yuki-skill1", "voice-yuki-skill2"],
+  },
+  fist: {
+    greeting: ["voice-fist-greeting"],
+    start: ["voice-fist-start"],
+    attack: ["voice-fist-attack1", "voice-fist-attack2", "voice-fist-attack3"],
+    crit: ["voice-fist-crit1", "voice-fist-crit2"],
+    skill: ["voice-fist-skill1", "voice-fist-skill2"],
+    hurt: ["voice-fist-hurt1", "voice-fist-hurt2"],
+    block: ["voice-fist-block"],
+    boss: ["voice-fist-boss"],
+    victory: ["voice-fist-victory1", "voice-fist-victory2"],
+    defeat: ["voice-fist-defeat"],
+  },
+  onmyouji: {
+    greeting: ["voice-onmyouji-greeting"],
+    start: ["voice-onmyouji-start"],
+    attack: [
+      "voice-onmyouji-attack1",
+      "voice-onmyouji-attack2",
+      "voice-onmyouji-attack3",
+    ],
+    crit: ["voice-onmyouji-crit1", "voice-onmyouji-crit2"],
+    skill: ["voice-onmyouji-skill1", "voice-onmyouji-skill2"],
+    hurt: ["voice-onmyouji-hurt1", "voice-onmyouji-hurt2"],
+    block: ["voice-onmyouji-block"],
+    boss: ["voice-onmyouji-boss"],
+    victory: ["voice-onmyouji-victory1", "voice-onmyouji-victory2"],
+    defeat: ["voice-onmyouji-defeat"],
+    danger: ["voice-onmyouji-danger"],
   },
 };
 
@@ -292,11 +342,57 @@ export function resolveSfxVariantBaseNames(name: SfxName): readonly string[] {
   return SFX_VARIANTS[name];
 }
 
+export function resolveHeroVoiceGroups(
+  actor: VoiceActor,
+  cue: VoiceCue,
+): { primary: readonly string[]; fallback: readonly string[] } {
+  if (actor === "male" || actor === "female") {
+    return { primary: VOICE_VARIANTS[actor][cue], fallback: [] };
+  }
+  if (actor === "kenji") {
+    return {
+      primary:
+        HERO_PRIMARY_VOICE_VARIANTS.kenji[cue] ?? VOICE_VARIANTS.male[cue],
+      fallback: cue === "skill" ? VOICE_VARIANTS.male.skill : [],
+    };
+  }
+  if (actor === "yuki") {
+    return {
+      primary:
+        HERO_PRIMARY_VOICE_VARIANTS.yuki[cue] ?? VOICE_VARIANTS.female[cue],
+      fallback: cue === "skill" ? VOICE_VARIANTS.female.skill : [],
+    };
+  }
+  if (actor === "fist") {
+    return {
+      primary: HERO_PRIMARY_VOICE_VARIANTS.fist[cue] ?? [],
+      fallback:
+        cue === "skill"
+          ? [
+              ...(HERO_PRIMARY_VOICE_VARIANTS.fist.crit ?? []),
+              ...VOICE_VARIANTS.male.crit,
+            ]
+          : VOICE_VARIANTS.male[cue],
+    };
+  }
+  return {
+    primary: HERO_PRIMARY_VOICE_VARIANTS.onmyouji[cue] ?? [],
+    fallback:
+      cue === "skill"
+        ? [
+            ...(HERO_PRIMARY_VOICE_VARIANTS.onmyouji.crit ?? []),
+            ...VOICE_VARIANTS.female.crit,
+          ]
+        : VOICE_VARIANTS.female[cue],
+  };
+}
+
 export function resolveVoiceVariantBaseNames(
-  gender: VoiceGender,
+  actor: VoiceActor,
   cue: VoiceCue,
 ): readonly string[] {
-  return VOICE_VARIANTS[gender][cue];
+  const { primary, fallback } = resolveHeroVoiceGroups(actor, cue);
+  return fallback.length === 0 ? primary : [...primary, ...fallback];
 }
 
 export function resolveAnnouncerBaseName(cue: AnnouncerCue): string {
@@ -376,6 +472,58 @@ export function buildSpeechCandidateUrls(
 export const SPEECH_BUFFER_CACHE_LIMIT = 24;
 export const SFX_CACHE_LIMIT = 14;
 export const VOICE_CACHE_LIMIT = 10;
+
+export const SPEECH_ACTIVE_SILENCE_THRESHOLD = 0.01;
+export const SPEECH_DEFAULT_TARGET_RMS = 0.16;
+export const SPEECH_MALE_TARGET_RMS = 0.2;
+export const SPEECH_MAX_AUTO_GAIN = 3.2;
+export const SPEECH_AUTO_GAIN_DEADBAND = 1.15;
+
+export function computeSpeechNormalizationGain(
+  buffer: AudioBuffer,
+  speechVoice: JapaneseVoicePack,
+): number {
+  if (
+    typeof buffer.getChannelData !== "function" ||
+    buffer.numberOfChannels <= 0
+  ) {
+    return 1;
+  }
+  const data = buffer.getChannelData(0);
+  if (data.length === 0) return 1;
+
+  let activeSumSq = 0;
+  let activeCount = 0;
+  let totalSumSq = 0;
+
+  for (let i = 0; i < data.length; i += 1) {
+    const sample = data[i] ?? 0;
+    const sq = sample * sample;
+    totalSumSq += sq;
+    if (Math.abs(sample) >= SPEECH_ACTIVE_SILENCE_THRESHOLD) {
+      activeSumSq += sq;
+      activeCount += 1;
+    }
+  }
+
+  const activeRms =
+    activeCount >= 64
+      ? Math.sqrt(activeSumSq / activeCount)
+      : Math.sqrt(totalSumSq / data.length);
+
+  if (!Number.isFinite(activeRms) || activeRms < 0.002) {
+    return 1;
+  }
+
+  const targetRms =
+    speechVoice === "male" ? SPEECH_MALE_TARGET_RMS : SPEECH_DEFAULT_TARGET_RMS;
+  const rawGain = targetRms / activeRms;
+
+  if (rawGain < SPEECH_AUTO_GAIN_DEADBAND) {
+    return 1;
+  }
+  return Math.min(SPEECH_MAX_AUTO_GAIN, rawGain);
+}
 
 type PrefsListener = (prefs: AudioPreferences) => void;
 type SpeechFeedbackListener = (feedback: SpeechFeedback) => void;
@@ -469,6 +617,7 @@ class ArujiAudioEngine {
   private activeSpeechAudio: HTMLAudioElement | null = null;
   private activeSpeechSource: AudioBufferSourceNode | null = null;
   private activeSpeechGain: GainNode | null = null;
+  private activeSpeechLimiter: DynamicsCompressorNode | null = null;
   private activeSpeechUtterance: SpeechSynthesisUtterance | null = null;
   private speechCancelledRecently = false;
   private speechAbortController: AbortController | null = null;
@@ -964,6 +1113,18 @@ class ArujiAudioEngine {
         this.playTone(293.66, 0.24, "triangle", 0.15, 0.22);
         this.playTone(261.63, 0.45, "triangle", 0.16, 0.44);
         break;
+      case "mission_complete":
+        this.playTone(587.33, 0.14, "sine", 0.16, 0);
+        this.playTone(783.99, 0.16, "sine", 0.16, 0.09);
+        this.playTone(1046.5, 0.34, "triangle", 0.18, 0.18);
+        break;
+      case "mission_claim":
+        this.playTone(659.25, 0.1, "triangle", 0.18, 0);
+        this.playTone(783.99, 0.1, "triangle", 0.18, 0.07);
+        this.playTone(1046.5, 0.14, "triangle", 0.19, 0.14);
+        this.playTone(1318.51, 0.26, "sine", 0.2, 0.22);
+        this.playTone(1567.98, 0.36, "sine", 0.18, 0.3);
+        break;
     }
   }
 
@@ -1268,16 +1429,15 @@ class ArujiAudioEngine {
     howl.play();
   }
 
-  public playCharacterVoice(gender: VoiceGender, cue: VoiceCue): void {
+  public playCharacterVoice(actor: VoiceActor, cue: VoiceCue): void {
     this.ensurePrefsLoaded();
     if (typeof window === "undefined") return;
     if (this.prefs.muted || this.prefs.volume <= 0) return;
 
-    const candidates = resolveVoiceVariantBaseNames(gender, cue);
-    const url = this.pickAvailableVariantUrl(
-      `voice:${gender}:${cue}`,
-      candidates,
-    );
+    const { primary, fallback } = resolveHeroVoiceGroups(actor, cue);
+    const url =
+      this.pickAvailableVariantUrl(`voice:${actor}:${cue}:primary`, primary) ??
+      this.pickAvailableVariantUrl(`voice:${actor}:${cue}:fallback`, fallback);
     if (!url) return;
     this.playVoiceUrl(url);
   }
@@ -1327,6 +1487,14 @@ class ArujiAudioEngine {
         // Node WebAudio mungkin sudah terputus lebih dulu saat audio selesai
       }
       this.activeSpeechGain = null;
+    }
+    if (this.activeSpeechLimiter) {
+      try {
+        this.activeSpeechLimiter.disconnect();
+      } catch {
+        // Node limiter WebAudio mungkin sudah terputus lebih dulu
+      }
+      this.activeSpeechLimiter = null;
     }
     if (this.activeSpeechAudio) {
       const audio = this.activeSpeechAudio;
@@ -1517,15 +1685,59 @@ class ArujiAudioEngine {
     try {
       const source = ctx.createBufferSource();
       const gain = ctx.createGain();
+      const normGain = computeSpeechNormalizationGain(
+        buffer,
+        this.prefs.speechVoice,
+      );
+      const useLimiter =
+        normGain > 1 && typeof ctx.createDynamicsCompressor === "function";
+
+      let effectiveNormGain = normGain;
+      if (
+        normGain > 1 &&
+        !useLimiter &&
+        typeof buffer.getChannelData === "function" &&
+        buffer.numberOfChannels > 0
+      ) {
+        const data = buffer.getChannelData(0);
+        let peak = 0;
+        for (let i = 0; i < data.length; i += 1) {
+          const abs = Math.abs(data[i] ?? 0);
+          if (abs > peak) peak = abs;
+        }
+        if (peak > 0) {
+          effectiveNormGain = Math.min(normGain, 0.95 / peak);
+        }
+      }
+
       source.buffer = buffer;
       source.playbackRate.value = rate;
-      gain.gain.setValueAtTime(this.getSpeechVolume(), ctx.currentTime);
+      gain.gain.setValueAtTime(
+        this.getSpeechVolume() * effectiveNormGain,
+        ctx.currentTime,
+      );
       source.connect(gain);
-      // Hubungkan langsung ke destination (melewati Howler.masterGain) agar tetap berbunyi saat game di-mute.
-      gain.connect(ctx.destination);
+
+      let limiter: DynamicsCompressorNode | null = null;
+      if (useLimiter) {
+        limiter = ctx.createDynamicsCompressor();
+        const now = ctx.currentTime;
+        limiter.threshold.setValueAtTime(-6, now);
+        limiter.knee.setValueAtTime(6, now);
+        limiter.ratio.setValueAtTime(12, now);
+        limiter.attack.setValueAtTime(0.002, now);
+        limiter.release.setValueAtTime(0.08, now);
+        gain.connect(limiter);
+        // Hubungkan langsung ke destination (melewati Howler.masterGain) agar tetap berbunyi saat game di-mute.
+        limiter.connect(ctx.destination);
+      } else {
+        // Hubungkan langsung ke destination (melewati Howler.masterGain) agar tetap berbunyi saat game di-mute.
+        gain.connect(ctx.destination);
+      }
 
       this.activeSpeechSource = source;
       this.activeSpeechGain = gain;
+      this.activeSpeechLimiter = limiter;
       const duckMs = Math.max(
         4500,
         Math.ceil((buffer.duration / Math.max(0.5, rate)) * 1000) + 1200,
@@ -1541,9 +1753,13 @@ class ArujiAudioEngine {
         if (this.activeSpeechGain === gain) {
           this.activeSpeechGain = null;
         }
+        if (limiter && this.activeSpeechLimiter === limiter) {
+          this.activeSpeechLimiter = null;
+        }
         try {
           source.disconnect();
           gain.disconnect();
+          limiter?.disconnect();
         } catch {
           // Node sumber WebAudio sudah terputus otomatis oleh browser saat onended
         }
@@ -1745,7 +1961,11 @@ class ArujiAudioEngine {
         audio.preload = "auto";
         audio.defaultPlaybackRate = rate;
         audio.playbackRate = rate;
-        audio.volume = this.getSpeechVolume();
+        audio.volume = Math.min(
+          1,
+          this.getSpeechVolume() *
+            (this.prefs.speechVoice === "male" ? 1.35 : 1),
+        );
         this.activeSpeechAudio = audio;
         this.applyDuck(true, 4500);
         this.emitSpeechFeedback({ state: "playing" });

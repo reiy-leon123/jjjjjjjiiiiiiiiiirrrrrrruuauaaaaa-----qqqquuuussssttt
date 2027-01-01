@@ -175,5 +175,20 @@ describe("pixi-perf adaptive profile & ticker policies", () => {
 
     useMultiplayerStore.getState().pruneOldEmotes(14_000);
     expect(useMultiplayerStore.getState().activeEmotes.length).toBe(0);
+
+    // Pesan teks room chat bertahan 4.5 detik
+    useMultiplayerStore.getState().pushEmote({
+      id: "chat-1",
+      characterId: "c1",
+      name: "Kenji",
+      emoteId: "chat-bubble",
+      chatText: "Halo tim!",
+      sentAt: 20_000,
+      source: "chat",
+    });
+    useMultiplayerStore.getState().pruneOldEmotes(24_000);
+    expect(useMultiplayerStore.getState().activeEmotes.length).toBe(1);
+    useMultiplayerStore.getState().pruneOldEmotes(24_600);
+    expect(useMultiplayerStore.getState().activeEmotes.length).toBe(0);
   });
 });

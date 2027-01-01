@@ -3,6 +3,8 @@ export type MpDifficulty = "normal" | "hard" | "extreme";
 export type RaidBossTier = "mini_boss" | "mega_boss";
 export type CoopCategory =
   "mixed" | "kana" | "kanji" | "vocab" | "grammar" | "listening";
+export const HERO_IDS = ["kenji", "yuki", "fist", "onmyouji"] as const;
+export type HeroId = (typeof HERO_IDS)[number];
 export type CharacterGender = "male" | "female";
 export type CoopRoomPhase =
   "LOBBY" | "COUNTDOWN" | "ROUND_ACTIVE" | "ROUND_REVEAL" | "MATCH_ENDED";
@@ -154,6 +156,7 @@ export type GlobalChatChannel = "umum" | "cari-party";
 export interface ChatSenderView {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   titleLabel: string | null;
@@ -268,6 +271,7 @@ export interface VerifiedTicketPayload {
   userId: string;
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   weaponBonus: number;
@@ -312,6 +316,7 @@ export interface VerifiedMistakeItem {
 export interface CoopPlayerView {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   hp: number;
@@ -557,6 +562,7 @@ export interface GhostRoundTiming {
 export interface GhostOpponentProfile {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   jlptLevel: JlptLevel;
   mmr: number;
@@ -568,6 +574,7 @@ export interface GhostOpponentProfile {
 export interface VersusPlayerView {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   mmr: number;

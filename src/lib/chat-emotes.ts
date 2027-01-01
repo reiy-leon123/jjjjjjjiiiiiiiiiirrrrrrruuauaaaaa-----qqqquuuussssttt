@@ -502,6 +502,75 @@ export function parseChatMessageTokens(
   return tokens;
 }
 
+export interface ChatBubbleTextPreview {
+  displayText: string;
+  emoteOnly: boolean;
+  truncated: boolean;
+}
+
+export const CHAT_BUBBLE_MAX_CHARS = 60;
+
+/**
+ * Menyiapkan pratinjau pesan room chat (teks murni maupun campuran teks + shortcode/emoji)
+ * untuk ditampilkan sebagai speech bubble di atas karakter (~60 karakter visual tanpa memotong `:id:`).
+ */
+export function extractChatBubblePreview(
+  text: string,
+  maxChars = CHAT_BUBBLE_MAX_CHARS,
+): ChatBubbleTextPreview | null {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return null;
+
+  const limit = Math.max(8, Math.floor(maxChars));
+  const tokens = parseChatMessageTokens(
+    normalized,
+    MAX_RENDERED_EMOTES_PER_MESSAGE,
+  );
+  let out = "";
+  let visualChars = 0;
+  let truncated = false;
+  let hasNonEmoteText = false;
+
+  for (const token of tokens) {
+    if (token.type === "emote") {
+      const emoteCost = 2;
+      if (visualChars + emoteCost > limit && out.length > 0) {
+        truncated = true;
+        break;
+      }
+      out += token.emote.shortcode;
+      visualChars += emoteCost;
+      continue;
+    }
+
+    const chars = Array.from(token.value);
+    if (chars.some((ch) => ch.trim().length > 0)) {
+      hasNonEmoteText = true;
+    }
+    for (const ch of chars) {
+      if (visualChars >= limit) {
+        truncated = true;
+        break;
+      }
+      out += ch;
+      visualChars += 1;
+    }
+    if (truncated) break;
+  }
+
+  let displayText = out.trim();
+  if (!displayText) return null;
+  if (truncated) {
+    displayText = `${displayText.replace(/\s+$/u, "")}…`;
+  }
+
+  return {
+    displayText,
+    emoteOnly: !hasNonEmoteText,
+    truncated,
+  };
+}
+
 export interface ChatBubblePreview {
   iconUrl: string | null;
   unicode: string | null;

@@ -1,4 +1,8 @@
-import type { MultiplayerChatClaims, VerifiedTicketPayload } from "../types";
+import {
+  HERO_IDS,
+  type MultiplayerChatClaims,
+  type VerifiedTicketPayload,
+} from "../types";
 
 export const MP_MAX_JSON_BODY_BYTES = 16_384;
 const MAX_S2S_TIMESTAMP_SKEW_MS = 30_000;
@@ -304,6 +308,14 @@ export async function verifyTicketJwt(
       typeof parsed.exp !== "number" ||
       !parsed.cosmetics ||
       !parsed.consumables
+    ) {
+      return { valid: false, reason: "malformed" };
+    }
+
+    if (
+      parsed.heroId !== undefined &&
+      (typeof parsed.heroId !== "string" ||
+        !(HERO_IDS as readonly string[]).includes(parsed.heroId))
     ) {
       return { valid: false, reason: "malformed" };
     }

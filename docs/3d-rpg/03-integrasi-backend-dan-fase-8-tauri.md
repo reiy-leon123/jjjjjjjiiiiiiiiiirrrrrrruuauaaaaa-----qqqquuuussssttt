@@ -1,6 +1,6 @@
-# 03 — Integrasi Backend & Penyelarasan dengan Fase 8 (Tauri v2 Rust)
+# 03 — Integrasi Backend & Penyelarasan dengan Fase 9 (Tauri v2 Rust)
 
-Dokumen ini memastikan migrasi visual 3D RPG tidak melanggar aturan keamanan *server-authoritative* maupun memicu konflik dengan PRD [Fase 8 (Native Client Tauri v2 & Offline Sandbox)](../phase_8_native_client_tauri_offline_licensing.md).
+Dokumen ini memastikan migrasi visual 3D RPG tidak melanggar aturan keamanan *server-authoritative* maupun memicu konflik dengan PRD [Fase 9 (Native Client Tauri v2 & Offline Sandbox)](../phase_9_native_client_tauri_offline_licensing.md).
 
 ---
 
@@ -19,10 +19,10 @@ Seluruh sistem gameplay inti **tidak berubah** saat berpindah dari 2D PixiJS ke 
 
 ---
 
-## 2. Penyelarasan dengan PRD Fase 8 (Tauri v2 Rust)
+## 2. Penyelarasan dengan PRD Fase 9 (Tauri v2 Rust)
 
 ### 2.1 *Offline Resource Pack* (Mendukung Aset 3D)
-- Pada [Fase 8](../phase_8_native_client_tauri_offline_licensing.md), `resource_pack.rs` mengunduh paket aset pasca-login, memverifikasi SHA-256, dan melakukan *atomic swap* ke `app_local_data_dir/offline-pack/`.
+- Pada [Fase 9](../phase_9_native_client_tauri_offline_licensing.md), `resource_pack.rs` mengunduh paket aset pasca-login, memverifikasi SHA-256, dan melakukan *atomic swap* ke `app_local_data_dir/offline-pack/`.
 - Setelah migrasi 3D, daftar isi pack mencakup:
   - Aset audio & UI produksi existing (`public/assets/audio/`, `public/items/`, dll.).
   - Snapshot statis terkompresi katalog Dojo & soal latihan N5–N1.
@@ -30,10 +30,10 @@ Seluruh sistem gameplay inti **tidak berubah** saat berpindah dari 2D PixiJS ke 
 - **Estimasi ukuran paket:** ~22–25 MB (2D awal) → **~45–60 MB** (termasuk paket karakter/monster/map 3D terkompresi via `bun run assets:3d`).
 
 ### 2.2 Renderer `src-offline/` Tunggal
-- Karena **3D-2** dikerjakan sebelum **Tahap 8B**, bundle `src-offline/` di `aruji-quest-client` langsung memakai engine Three.js yang sama dengan web produksi (dengan mode sandbox terisolasi: tanpa menulis EXP/koin/leaderboard ke akun online).
+- Bila **3D-2** dikerjakan sebelum **Tahap 9B**, bundle `src-offline/` di `aruji-quest-client` langsung memakai engine Three.js yang sama dengan web produksi (dengan mode sandbox terisolasi: tanpa menulis EXP/koin/leaderboard ke akun online).
 - Untuk perangkat lama yang tidak mendukung WebGL2 atau driver bermasalah, sediakan opsi kualitas **`Low`** (dan pertahankan jalur fallback 2D selama masa transisi).
 
-### 2.3 Checklist Uji WebGL2 Lintas Platform (Tahap 8D)
+### 2.3 Checklist Uji WebGL2 Lintas Platform (Tahap 9D)
 Sebelum rilis berbayar di ketiga platform:
 1. **Windows (MSIX — WebView2):** Verifikasi hardware acceleration, bayangan `PCFSoftShadowMap`, transisi kamera `EXPLORE → BATTLE_STANCE`, dan tidak ada leak VRAM saat berganti zona 10×.
 2. **Android (`.aab` — WebView):** Verifikasi performa `Low`/`Medium` ≥ 30–60 FPS, tekstur `EXT_texture_webp` tampil normal, dan tombol **Back Android** tidak merusak konteks WebGL2.

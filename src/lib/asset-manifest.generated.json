@@ -26,7 +26,9 @@
       ],
       "jump": [
         "/character/male/male_jump.webp"
-      ]
+      ],
+      "skill": [],
+      "fx": []
     },
     "female": {
       "portrait": "/character/female/female.webp",
@@ -55,7 +57,92 @@
       "jump": [
         "/character/female/female_jump1.webp",
         "/character/female/female_jump2.webp"
-      ]
+      ],
+      "skill": [],
+      "fx": []
+    }
+  },
+  "heroes": {
+    "kenji": {
+      "portrait": "/character/male/male.webp",
+      "idle": [
+        "/character/male/male_idle1.webp",
+        "/character/male/male_idle2.webp",
+        "/character/male/male_idle3.webp",
+        "/character/male/male_idle4.webp"
+      ],
+      "run": [
+        "/character/male/male_run1.webp",
+        "/character/male/male_run2.webp",
+        "/character/male/male_run3.webp",
+        "/character/male/male_run4.webp"
+      ],
+      "attack": [
+        "/character/male/male_att1.webp",
+        "/character/male/male_att2.webp",
+        "/character/male/male_att3.webp",
+        "/character/male/male_att4.webp"
+      ],
+      "hurt": [
+        "/character/male/male_hurt1.webp",
+        "/character/male/male_hurt2.webp"
+      ],
+      "jump": [
+        "/character/male/male_jump.webp"
+      ],
+      "skill": [],
+      "fx": []
+    },
+    "yuki": {
+      "portrait": "/character/female/female.webp",
+      "idle": [
+        "/character/female/female_idle1.webp",
+        "/character/female/female_idle2.webp",
+        "/character/female/female_idle3.webp",
+        "/character/female/female_idle4.webp"
+      ],
+      "run": [
+        "/character/female/female_run1.webp",
+        "/character/female/female_run2.webp",
+        "/character/female/female_run3.webp",
+        "/character/female/female_run4.webp"
+      ],
+      "attack": [
+        "/character/female/female_att1.webp",
+        "/character/female/female_att2.webp",
+        "/character/female/female_att3.webp",
+        "/character/female/female_att4.webp"
+      ],
+      "hurt": [
+        "/character/female/female_hurt1.webp",
+        "/character/female/female_hurt2.webp"
+      ],
+      "jump": [
+        "/character/female/female_jump1.webp",
+        "/character/female/female_jump2.webp"
+      ],
+      "skill": [],
+      "fx": []
+    },
+    "fist": {
+      "portrait": null,
+      "idle": [],
+      "run": [],
+      "attack": [],
+      "hurt": [],
+      "jump": [],
+      "skill": [],
+      "fx": []
+    },
+    "onmyouji": {
+      "portrait": null,
+      "idle": [],
+      "run": [],
+      "attack": [],
+      "hurt": [],
+      "jump": [],
+      "skill": [],
+      "fx": []
     }
   },
   "zones": {

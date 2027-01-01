@@ -5,6 +5,7 @@ import {
   normalizeAssetBaseUrl,
   resolveAssetUrl,
 } from "./asset-url";
+import { getHeroGender, resolveHeroId } from "./assets";
 import { resolveAdventureAssetManifest } from "./sprite-manifest";
 
 describe("asset-url (lokal & Cloudflare R2)", () => {
@@ -80,5 +81,35 @@ describe("asset-url (lokal & Cloudflare R2)", () => {
       "https://assets.aruji-quest.web.id/backgrounds/n5/far.webp",
     );
     expect(getAssetBaseUrl("")).toBe("");
+  });
+
+  test("resolveAdventureAssetManifest mendukung 4 Hero (fist/onmyouji zero-404 array kosong & skill/fx)", () => {
+    const fistManifest = resolveAdventureAssetManifest("fist", "N5", "");
+    expect(Array.isArray(fistManifest.character.skill)).toBe(true);
+    expect(Array.isArray(fistManifest.character.fx)).toBe(true);
+    expect(fistManifest.character.portrait).toBeNull();
+    expect(fistManifest.character.idle).toEqual([]);
+
+    const onmyoujiManifest = resolveAdventureAssetManifest(
+      "onmyouji",
+      "N5",
+      "",
+    );
+    expect(Array.isArray(onmyoujiManifest.character.skill)).toBe(true);
+    expect(Array.isArray(onmyoujiManifest.character.fx)).toBe(true);
+    expect(onmyoujiManifest.character.portrait).toBeNull();
+    expect(onmyoujiManifest.character.idle).toEqual([]);
+  });
+
+  test("resolveHeroId dan getHeroGender menangani migrasi akun lama dan 4 Hero", () => {
+    expect(resolveHeroId("kenji", "female")).toBe("yuki");
+    expect(resolveHeroId(undefined, "female")).toBe("yuki");
+    expect(resolveHeroId(undefined, "male")).toBe("kenji");
+    expect(resolveHeroId("fist", "male")).toBe("fist");
+    expect(resolveHeroId("onmyouji", "female")).toBe("onmyouji");
+    expect(getHeroGender("kenji")).toBe("male");
+    expect(getHeroGender("fist")).toBe("male");
+    expect(getHeroGender("yuki")).toBe("female");
+    expect(getHeroGender("onmyouji")).toBe("female");
   });
 });

@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import {
+  CHAT_BUBBLE_MAX_CHARS,
   CHAT_EMOTE_CATEGORIES,
   CHAT_EMOTES,
   CHAT_EMOTES_BY_ID,
+  extractChatBubblePreview,
   extractFirstBubbleFromChatText,
   getChatEmoteUrl,
   getMultiplayerEmoteIconUrl,
@@ -109,5 +111,35 @@ describe("chat-emotes", () => {
     );
     expect(longCaption?.caption?.length).toBeLessThanOrEqual(24);
     expect(longCaption?.caption?.endsWith("…")).toBe(true);
+  });
+
+  test("extractChatBubblePreview menampilkan teks murni, campuran emoji, dan potong aman <= 60 karakter", () => {
+    expect(extractChatBubblePreview("   ")).toBeNull();
+
+    const plain = extractChatBubblePreview("Ayo fokus serang boss bareng!");
+    expect(plain).toEqual({
+      displayText: "Ayo fokus serang boss bareng!",
+      emoteOnly: false,
+      truncated: false,
+    });
+
+    const mixed = extractChatBubblePreview("Mantap :fire: lanjut terus!");
+    expect(mixed?.displayText).toBe("Mantap :fire: lanjut terus!");
+    expect(mixed?.emoteOnly).toBe(false);
+    expect(mixed?.truncated).toBe(false);
+
+    const emoteOnly = extractChatBubblePreview(":onigiri: :swords:");
+    expect(emoteOnly?.emoteOnly).toBe(true);
+    expect(emoteOnly?.displayText).toBe(":onigiri: :swords:");
+
+    const veryLong = extractChatBubblePreview(
+      "Halo semuanya ayo kita serang boss ini dengan cepat dan tepat supaya menang",
+    );
+    expect(veryLong).not.toBeNull();
+    expect(veryLong?.truncated).toBe(true);
+    expect(veryLong?.displayText.endsWith("…")).toBe(true);
+    expect(Array.from(veryLong?.displayText ?? "").length).toBeLessThanOrEqual(
+      CHAT_BUBBLE_MAX_CHARS + 1,
+    );
   });
 });

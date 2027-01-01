@@ -25,6 +25,7 @@ export default async function MultiplayerPage({
       character={{
         id: character.id,
         name: character.name,
+        heroId: character.heroId,
         gender: character.gender,
         level: character.level,
       }}

@@ -22,6 +22,7 @@ function makeLesson(
     orderIndex: 1,
     status: "new",
     practiceCount: 0,
+    bestStrokeScore: 0,
     updatedAt: null,
     ...overrides,
   };

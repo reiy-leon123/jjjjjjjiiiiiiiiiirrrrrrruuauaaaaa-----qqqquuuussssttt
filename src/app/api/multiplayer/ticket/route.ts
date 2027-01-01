@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     userId: user.id,
     characterId: character.id,
     name: character.name,
+    heroId: character.heroId,
     gender: character.gender,
     level: character.level,
     weaponBonus: summary.weaponBonus,

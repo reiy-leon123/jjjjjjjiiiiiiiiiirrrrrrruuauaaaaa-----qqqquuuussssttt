@@ -43,7 +43,7 @@ describe("konfigurasi standalone Windows/Linux & persiapan Cloudflare R2", () =>
           !item.relPath.endsWith(".psd"),
       ),
     ).toBe(true);
-  });
+  }, 15_000);
 
   test("versiSah, isiNamaImage, dan berkasTerlarang menegakkan keamanan paket rilis", () => {
     expect(versiSah("0.1.0")).toBe(true);

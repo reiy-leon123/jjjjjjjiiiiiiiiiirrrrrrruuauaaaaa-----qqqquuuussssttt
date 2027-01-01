@@ -5,7 +5,15 @@ import type { LessonStatus } from "@/db/schema";
 import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { getDojoSummary } from "@/lib/character-service";
+import {
+  isDailyTargetClaimedTodayInTx,
+  recordDailyStudyProgressInTx,
+} from "@/lib/goal-service";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import {
+  formatDateWib,
+  resolveLessonMasteryTransition,
+} from "@/lib/study-goal";
 import { dojoQuizCompleteSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
@@ -55,13 +63,15 @@ export async function POST(request: Request) {
   }
 
   const now = Date.now();
-  const updatedProgress = await db.transaction(async (tx) => {
+  const todayWib = formatDateWib(now);
+  const txResult = await db.transaction(async (tx) => {
     const existingRows = await tx
       .select({
         id: lessonProgress.id,
         lessonId: lessonProgress.lessonId,
         status: lessonProgress.status,
         practiceCount: lessonProgress.practiceCount,
+        firstMasteredDateWib: lessonProgress.firstMasteredDateWib,
       })
       .from(lessonProgress)
       .where(
@@ -72,6 +82,11 @@ export async function POST(request: Request) {
       )
       .limit(50);
 
+    const dailyTargetClaimedToday = await isDailyTargetClaimedTodayInTx(
+      tx,
+      auth.character.id,
+      todayWib,
+    );
     const existingMap = new Map(existingRows.map((row) => [row.lessonId, row]));
     const saved: Array<{
       lessonId: string;
@@ -79,6 +94,7 @@ export async function POST(request: Request) {
       practiceCount: number;
       updatedAt: number;
     }> = [];
+    let newMasteredDelta = 0;
 
     for (const [lessonId, agg] of aggregated.entries()) {
       const existing = existingMap.get(lessonId);
@@ -95,12 +111,22 @@ export async function POST(request: Request) {
         nextStatus = existing.status;
       }
 
+      const masteryTransition = resolveLessonMasteryTransition({
+        prevStatus: existing?.status ?? null,
+        prevFirstMasteredDateWib: existing?.firstMasteredDateWib ?? null,
+        nextStatus,
+        todayWib,
+        dailyTargetClaimedToday,
+      });
+      newMasteredDelta += masteryTransition.newMasteredDelta;
+
       if (existing) {
         await tx
           .update(lessonProgress)
           .set({
             status: nextStatus,
             practiceCount: nextPracticeCount,
+            firstMasteredDateWib: masteryTransition.firstMasteredDateWib,
             updatedAt: now,
           })
           .where(eq(lessonProgress.id, existing.id));
@@ -111,6 +137,7 @@ export async function POST(request: Request) {
           lessonId,
           status: nextStatus,
           practiceCount: nextPracticeCount,
+          firstMasteredDateWib: masteryTransition.firstMasteredDateWib,
           updatedAt: now,
         });
       }
@@ -123,9 +150,20 @@ export async function POST(request: Request) {
       });
     }
 
-    return saved;
+    const newlyCompletedMissions = await recordDailyStudyProgressInTx(tx, {
+      characterId: auth.character.id,
+      nowMs: now,
+      newMasteredDelta,
+      dojoQuizzesDelta: promoteCorrectToMastered ? 0 : 1,
+    });
+
+    return { saved, newlyCompletedMissions };
   });
 
   const summary = await getDojoSummary(auth.character.id);
-  return noStoreJson({ updatedProgress, summary });
+  return noStoreJson({
+    updatedProgress: txResult.saved,
+    summary,
+    newlyCompletedMissions: txResult.newlyCompletedMissions,
+  });
 }

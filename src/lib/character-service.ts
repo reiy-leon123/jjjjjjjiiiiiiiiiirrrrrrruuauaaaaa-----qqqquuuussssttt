@@ -11,6 +11,7 @@ import {
   saveSlots,
   stageProgress,
 } from "@/db";
+import { resolveHeroId } from "./assets";
 import type { AuthSession } from "./auth";
 import { getCurrentSession } from "./auth-guard";
 import { getCachedLessonsLight } from "./static-catalog-cache";
@@ -36,7 +37,11 @@ export async function getCharacterByUserId(
     .from(characters)
     .where(eq(characters.userId, userId))
     .limit(1);
-  return character ?? null;
+  if (!character) return null;
+  return {
+    ...character,
+    heroId: resolveHeroId(character.heroId, character.gender),
+  };
 }
 
 export function sortStageProgressByJlpt(

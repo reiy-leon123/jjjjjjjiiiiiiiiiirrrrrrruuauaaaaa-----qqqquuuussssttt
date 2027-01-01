@@ -4,6 +4,57 @@ import { type AdventureEncounter, adventureEncounters, db } from "@/db";
 import type { JlptLevel, QuestionDifficulty } from "@/db/schema";
 import { isBossCheckpointSegment } from "./combat";
 
+export type ActiveSkillBuffType = "yuki_extra_time" | "fist_guard_break";
+
+export interface ActiveSkillBuff {
+  type: ActiveSkillBuffType;
+  remainingTurns: number;
+  extraTimeSec?: number;
+  damageReductionRatio?: number;
+}
+
+export function parseActiveSkillBuff(
+  raw: string | null | undefined,
+): ActiveSkillBuff | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    const obj = parsed as Record<string, unknown>;
+    if (obj.type !== "yuki_extra_time" && obj.type !== "fist_guard_break") {
+      return null;
+    }
+    const remainingTurns =
+      typeof obj.remainingTurns === "number" &&
+      Number.isFinite(obj.remainingTurns)
+        ? Math.max(0, Math.floor(obj.remainingTurns))
+        : 0;
+    if (remainingTurns <= 0) return null;
+    const buff: ActiveSkillBuff = {
+      type: obj.type,
+      remainingTurns,
+    };
+    if (
+      typeof obj.extraTimeSec === "number" &&
+      Number.isFinite(obj.extraTimeSec) &&
+      obj.extraTimeSec > 0
+    ) {
+      buff.extraTimeSec = Math.round(obj.extraTimeSec);
+    }
+    if (
+      typeof obj.damageReductionRatio === "number" &&
+      Number.isFinite(obj.damageReductionRatio) &&
+      obj.damageReductionRatio > 0 &&
+      obj.damageReductionRatio < 1
+    ) {
+      buff.damageReductionRatio = obj.damageReductionRatio;
+    }
+    return buff;
+  } catch {
+    return null;
+  }
+}
+
 export const ENCOUNTER_BIT_NORMAL_0 = 1 << 0;
 export const ENCOUNTER_BIT_NORMAL_1 = 1 << 1;
 export const ENCOUNTER_BIT_NORMAL_2 = 1 << 2;
@@ -133,6 +184,8 @@ export async function getOrInitEncounterState(
     monstersDefeatedInSegment: 0,
     questionsCorrectInSegment: 0,
     questionsWrongInSegment: 0,
+    spiritGauge: existing?.spiritGauge ?? 0,
+    activeSkillBuffJson: existing?.activeSkillBuffJson ?? null,
     updatedAt: nowMs,
   };
 
@@ -175,7 +228,30 @@ export async function resetEncounterState(
   nextCheckpointNumber: number,
   database: DbOrTx = db,
   nowMs = Date.now(),
-): Promise<void> {
+  options?: { resetSpiritGauge?: boolean },
+): Promise<{ spiritGauge: number; activeSkillBuffJson: string | null }> {
+  const shouldResetSpirit = options?.resetSpiritGauge ?? false;
+
+  let preservedSpirit = 0;
+  let preservedBuff: string | null = null;
+  if (!shouldResetSpirit) {
+    const [existing] = await database
+      .select({
+        spiritGauge: adventureEncounters.spiritGauge,
+        activeSkillBuffJson: adventureEncounters.activeSkillBuffJson,
+      })
+      .from(adventureEncounters)
+      .where(
+        and(
+          eq(adventureEncounters.characterId, characterId),
+          eq(adventureEncounters.jlptLevel, jlptLevel),
+        ),
+      )
+      .limit(1);
+    preservedSpirit = existing?.spiritGauge ?? 0;
+    preservedBuff = existing?.activeSkillBuffJson ?? null;
+  }
+
   const fresh = {
     checkpointNumber: nextCheckpointNumber,
     activeChallengeId: null,
@@ -192,6 +268,8 @@ export async function resetEncounterState(
     monstersDefeatedInSegment: 0,
     questionsCorrectInSegment: 0,
     questionsWrongInSegment: 0,
+    spiritGauge: shouldResetSpirit ? 0 : preservedSpirit,
+    activeSkillBuffJson: shouldResetSpirit ? null : preservedBuff,
     updatedAt: nowMs,
   };
 
@@ -207,4 +285,9 @@ export async function resetEncounterState(
       target: [adventureEncounters.characterId, adventureEncounters.jlptLevel],
       set: fresh,
     });
+
+  return {
+    spiritGauge: fresh.spiritGauge,
+    activeSkillBuffJson: fresh.activeSkillBuffJson,
+  };
 }

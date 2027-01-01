@@ -2,12 +2,13 @@
 
 import { Application, Graphics, Text } from "pixi.js";
 import { useEffect, useRef, useState } from "react";
-import type { CharacterGender, JlptLevel } from "@/db/schema";
+import { ChatMessageText } from "@/components/chat/ChatMessageText";
+import type { HeroId, JlptLevel } from "@/db/schema";
 import { resolveAssetUrl } from "@/lib/asset-url";
 import {
+  getHeroSpriteManifest,
   JLPT_STAGE_PALETTES,
-  KENJI_SPRITE_FRAMES,
-  YUKI_SPRITE_FRAMES,
+  resolveHeroId,
 } from "@/lib/assets";
 import { getMultiplayerEmoteIconUrl } from "@/lib/chat-emotes";
 import { getMultiplayerEmoteMeta } from "@/lib/mp-cosmetics";
@@ -44,7 +45,7 @@ interface MultiplayerPixiStageProps {
 
 interface PartySlotVisual {
   characterId: string;
-  gender: CharacterGender;
+  heroId: HeroId;
   entity: PlayerEntity;
   nameLabel: Text;
 }
@@ -57,6 +58,7 @@ export function MultiplayerPixiStage({
 }: MultiplayerPixiStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const lastAnchorsKeyRef = useRef("");
+  const [stageWidth, setStageWidth] = useState(760);
   const [bubbleAnchors, setBubbleAnchors] = useState<
     Record<string, { x: number; y: number }>
   >({});
@@ -130,50 +132,29 @@ export function MultiplayerPixiStage({
             ? resolveAssetUrl(bossSpritePath)
             : null;
 
-      const spriteFramesFor = (g: CharacterGender) => {
-        const src = g === "male" ? KENJI_SPRITE_FRAMES : YUKI_SPRITE_FRAMES;
-        return {
-          portrait: null,
-          idle: [...src.idle],
-          run: [...src.run],
-          attack: [...src.attack],
-          hurt: [...src.hurt],
-          jump: [...src.jump],
-        };
-      };
-
       const initStore = useMultiplayerStore.getState();
-      const initialGenders = new Set<CharacterGender>();
+      const initialHeroes = new Set<HeroId>();
       const seedPlayers =
         mode === "versus" ? initStore.versusPlayers : initStore.players;
       for (const p of seedPlayers) {
-        initialGenders.add(p.gender);
+        initialHeroes.add(resolveHeroId(p.heroId, p.gender));
       }
-      const primaryGender: CharacterGender =
-        initialGenders.has("female") && !initialGenders.has("male")
-          ? "female"
-          : "male";
-      const secondaryGender: CharacterGender =
-        primaryGender === "male" ? "female" : "male";
+      const primaryHero: HeroId =
+        initialHeroes.values().next().value ?? "kenji";
 
-      const primaryAssets = await loadGameAssets(
-        app,
-        primaryGender,
-        jlptLevel,
-        {
-          character: spriteFramesFor(primaryGender),
-          monsters: [],
-          miniBosses: effectiveBossPath ? [effectiveBossPath] : [],
-          captain: null,
-          boss: effectiveBossPath,
-          bosses: effectiveBossPath ? [effectiveBossPath] : [],
-          backgrounds: {
-            far: resolveAssetUrl(`/backgrounds/${levelSlug}/far.webp`),
-            mid: resolveAssetUrl(`/backgrounds/${levelSlug}/mid.webp`),
-            ground: resolveAssetUrl(`/backgrounds/${levelSlug}/ground.webp`),
-          },
+      const primaryAssets = await loadGameAssets(app, primaryHero, jlptLevel, {
+        character: getHeroSpriteManifest(primaryHero),
+        monsters: [],
+        miniBosses: effectiveBossPath ? [effectiveBossPath] : [],
+        captain: null,
+        boss: effectiveBossPath,
+        bosses: effectiveBossPath ? [effectiveBossPath] : [],
+        backgrounds: {
+          far: resolveAssetUrl(`/backgrounds/${levelSlug}/far.webp`),
+          mid: resolveAssetUrl(`/backgrounds/${levelSlug}/mid.webp`),
+          ground: resolveAssetUrl(`/backgrounds/${levelSlug}/ground.webp`),
         },
-      );
+      });
 
       if (cancelled) {
         primaryAssets.disposeGenerated();
@@ -183,55 +164,65 @@ export function MultiplayerPixiStage({
 
       disposeFns.push(primaryAssets.disposeGenerated);
 
-      const framesByGender: Partial<
-        Record<CharacterGender, LoadedPlayerFrames>
-      > = {
-        [primaryGender]: primaryAssets.playerFrames,
+      const framesByHero: Partial<Record<HeroId, LoadedPlayerFrames>> = {
+        [primaryHero]: primaryAssets.playerFrames,
       };
-      const loadingGenderPromises = new Map<
-        CharacterGender,
+      const loadingHeroPromises = new Map<
+        HeroId,
         Promise<LoadedPlayerFrames | null>
       >();
 
-      const ensureGenderFrames = (
-        g: CharacterGender,
+      const ensureHeroFrames = (
+        heroId: HeroId,
         onReady: () => void,
       ): LoadedPlayerFrames => {
-        const existing = framesByGender[g];
+        const existing = framesByHero[heroId];
         if (existing) return existing;
-        if (!loadingGenderPromises.has(g)) {
-          const task = loadPlayerOnlyAssets(app, g, spriteFramesFor(g)).then(
-            (bundle) => {
-              if (cancelled) {
-                bundle.dispose();
-                return null;
-              }
-              disposeFns.push(bundle.dispose);
-              framesByGender[g] = bundle.frames;
-              onReady();
-              return bundle.frames;
-            },
-          );
-          loadingGenderPromises.set(g, task);
+        if (!loadingHeroPromises.has(heroId)) {
+          const task = loadPlayerOnlyAssets(
+            app,
+            heroId,
+            getHeroSpriteManifest(heroId),
+          ).then((bundle) => {
+            if (cancelled) {
+              bundle.dispose();
+              return null;
+            }
+            disposeFns.push(bundle.dispose);
+            framesByHero[heroId] = bundle.frames;
+            onReady();
+            return bundle.frames;
+          });
+          loadingHeroPromises.set(heroId, task);
         }
         return primaryAssets.playerFrames;
       };
 
-      // Bila pemain bergender lain sudah ada saat mount, muat paralel sejak awal
-      if (initialGenders.has(secondaryGender)) {
-        const extraBundle = await loadPlayerOnlyAssets(
-          app,
-          secondaryGender,
-          spriteFramesFor(secondaryGender),
+      // Muat paralel seluruh Hero tambahan yang sudah berada di room saat mount
+      const extraHeroes = Array.from(initialHeroes).filter(
+        (h) => h !== primaryHero,
+      );
+      if (extraHeroes.length > 0) {
+        const extraBundles = await Promise.all(
+          extraHeroes.map(async (heroId) => ({
+            heroId,
+            bundle: await loadPlayerOnlyAssets(
+              app,
+              heroId,
+              getHeroSpriteManifest(heroId),
+            ),
+          })),
         );
         if (cancelled) {
-          extraBundle.dispose();
+          for (const item of extraBundles) item.bundle.dispose();
           for (const fn of disposeFns) fn();
           app.destroy(true, { children: true, texture: false });
           return;
         }
-        disposeFns.push(extraBundle.dispose);
-        framesByGender[secondaryGender] = extraBundle.frames;
+        for (const item of extraBundles) {
+          disposeFns.push(item.bundle.dispose);
+          framesByHero[item.heroId] = item.bundle.frames;
+        }
       }
 
       const stageW = Math.max(320, app.screen.width);
@@ -253,6 +244,7 @@ export function MultiplayerPixiStage({
         const syncVersusLayout = (players: MpVersusPlayerView[]) => {
           const w = Math.max(320, app.screen.width);
           const h = Math.max(180, app.screen.height);
+          setStageWidth(Math.round(w));
           parallax.resize(w, h);
           groundY = parallax.getGroundTopY(h);
 
@@ -274,22 +266,20 @@ export function MultiplayerPixiStage({
           const nextAnchors: Record<string, { x: number; y: number }> = {};
           ordered.slice(0, 2).forEach((p, idx) => {
             let slot = partySlots.get(p.characterId);
-            const hasExactGenderFrames = Boolean(framesByGender[p.gender]);
-            const resolvedFrames = ensureGenderFrames(p.gender, () => {
+            const targetHero = resolveHeroId(p.heroId, p.gender);
+            const hasExactHeroFrames = Boolean(framesByHero[targetHero]);
+            const resolvedFrames = ensureHeroFrames(targetHero, () => {
               syncVersusLayout(useMultiplayerStore.getState().versusPlayers);
             });
-            const effectiveSlotGender = hasExactGenderFrames
-              ? p.gender
-              : primaryGender;
-            if (!slot || slot.gender !== effectiveSlotGender) {
+            const effectiveHeroId = hasExactHeroFrames
+              ? targetHero
+              : primaryHero;
+            if (!slot || slot.heroId !== effectiveHeroId) {
               if (slot) {
                 app.stage.removeChild(slot.entity.container, slot.nameLabel);
                 slot.nameLabel.destroy();
               }
-              const entity = new PlayerEntity(
-                resolvedFrames,
-                effectiveSlotGender,
-              );
+              const entity = new PlayerEntity(resolvedFrames, effectiveHeroId);
               const nameLabel = new Text({
                 text: p.isShadow ? `影 · ${p.name}` : p.name,
                 style: {
@@ -304,7 +294,7 @@ export function MultiplayerPixiStage({
               app.stage.addChild(entity.container, nameLabel);
               slot = {
                 characterId: p.characterId,
-                gender: p.gender,
+                heroId: effectiveHeroId,
                 entity,
                 nameLabel,
               };
@@ -539,6 +529,7 @@ export function MultiplayerPixiStage({
       const syncPartyVisuals = (players: MpPlayerView[]) => {
         const w = Math.max(320, app.screen.width);
         const h = Math.max(180, app.screen.height);
+        setStageWidth(Math.round(w));
         groundY = parallax.getGroundTopY(h);
         const activeIds = new Set(players.map((p) => p.characterId));
 
@@ -558,22 +549,18 @@ export function MultiplayerPixiStage({
 
         players.forEach((p, idx) => {
           let slot = partySlots.get(p.characterId);
-          const hasExactGenderFrames = Boolean(framesByGender[p.gender]);
-          const resolvedFrames = ensureGenderFrames(p.gender, () => {
+          const targetHero = resolveHeroId(p.heroId, p.gender);
+          const hasExactHeroFrames = Boolean(framesByHero[targetHero]);
+          const resolvedFrames = ensureHeroFrames(targetHero, () => {
             syncPartyVisuals(useMultiplayerStore.getState().players);
           });
-          const effectiveSlotGender = hasExactGenderFrames
-            ? p.gender
-            : primaryGender;
-          if (!slot || slot.gender !== effectiveSlotGender) {
+          const effectiveHeroId = hasExactHeroFrames ? targetHero : primaryHero;
+          if (!slot || slot.heroId !== effectiveHeroId) {
             if (slot) {
               app.stage.removeChild(slot.entity.container, slot.nameLabel);
               slot.nameLabel.destroy();
             }
-            const entity = new PlayerEntity(
-              resolvedFrames,
-              effectiveSlotGender,
-            );
+            const entity = new PlayerEntity(resolvedFrames, effectiveHeroId);
             const nameLabel = new Text({
               text: p.name,
               style: {
@@ -588,7 +575,7 @@ export function MultiplayerPixiStage({
             app.stage.addChild(entity.container, nameLabel);
             slot = {
               characterId: p.characterId,
-              gender: p.gender,
+              heroId: effectiveHeroId,
               entity,
               nameLabel,
             };
@@ -890,12 +877,23 @@ export function MultiplayerPixiStage({
         }
       />
 
-      {/* Overlay Speech Bubble Emote/Emoji di atas nama karakter */}
+      {/* Overlay Speech Bubble Chat & Emote di atas nama karakter (clamped ke lebar kanvas) */}
       {orderedEmoteBubbles.length > 0 ? (
         <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
           {orderedEmoteBubbles.map(([charId, { emote }], idx) => {
             const anchor = bubbleAnchors[charId];
             if (!anchor) return null;
+            const isChatBubble =
+              emote.source === "chat" && Boolean(emote.chatText);
+            const halfW = isChatBubble ? 100 : 74;
+            const clampedLeft = Math.max(
+              halfW + 8,
+              Math.min(stageWidth - halfW - 8, anchor.x),
+            );
+            const tailShift = Math.max(
+              -halfW + 16,
+              Math.min(halfW - 16, anchor.x - clampedLeft),
+            );
             const iconUrl =
               emote.iconUrl ?? getMultiplayerEmoteIconUrl(emote.emoteId);
             const label =
@@ -906,30 +904,41 @@ export function MultiplayerPixiStage({
               <div
                 key={emote.id ?? `${charId}-${emote.sentAt}`}
                 style={{
-                  left: anchor.x,
-                  top: Math.max(46, anchor.y),
+                  left: clampedLeft,
+                  top: Math.max(54, anchor.y),
                   transform: "translate(-50%, -100%)",
                   zIndex: 10 + idx,
                 }}
-                className="absolute flex max-w-[148px] items-center gap-1 rounded-2xl border border-gold-400/75 bg-night-950/95 px-2.5 py-1 text-[11px] font-bold text-gold-200 shadow-lg shadow-black/75"
+                className={`absolute flex items-center gap-1 rounded-2xl border border-gold-400/75 bg-night-950/95 px-2.5 py-1.5 text-[11px] font-bold text-gold-100 shadow-lg shadow-black/75 ${
+                  isChatBubble ? "max-w-[200px]" : "max-w-[148px]"
+                }`}
               >
-                {iconUrl ? (
-                  <img
-                    src={iconUrl}
-                    alt={label ?? "Emote"}
-                    width={24}
-                    height={24}
-                    className="h-6 w-6 shrink-0 object-contain"
-                  />
-                ) : emote.unicode ? (
-                  <span className="text-base leading-none">
-                    {emote.unicode}
+                {isChatBubble && emote.chatText ? (
+                  <span className="line-clamp-2 break-words leading-snug font-semibold">
+                    <ChatMessageText text={emote.chatText} iconSize="sm" />
                   </span>
-                ) : null}
-                {label ? <span className="truncate">{label}</span> : null}
+                ) : (
+                  <>
+                    {iconUrl ? (
+                      <img
+                        src={iconUrl}
+                        alt={label ?? "Emote"}
+                        width={24}
+                        height={24}
+                        className="h-6 w-6 shrink-0 object-contain"
+                      />
+                    ) : emote.unicode ? (
+                      <span className="text-base leading-none">
+                        {emote.unicode}
+                      </span>
+                    ) : null}
+                    {label ? <span className="truncate">{label}</span> : null}
+                  </>
+                )}
                 <span
                   aria-hidden="true"
-                  className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r border-b border-gold-400/75 bg-night-950/95"
+                  style={{ left: `calc(50% + ${tailShift}px)` }}
+                  className="absolute -bottom-1.5 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r border-b border-gold-400/75 bg-night-950/95"
                 />
               </div>
             );

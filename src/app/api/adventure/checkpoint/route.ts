@@ -5,6 +5,7 @@ import {
   canClearBossStage,
   canReachRegularCheckpoint,
   getOrInitEncounterState,
+  parseActiveSkillBuff,
   resetEncounterState,
 } from "@/lib/adventure-encounter";
 import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
@@ -201,12 +202,13 @@ export async function POST(request: Request) {
         createdAt: now,
       });
 
-      await resetEncounterState(
+      const resetSpirit = await resetEncounterState(
         character.id,
         data.jlptLevel,
         nextCheckpoint,
         tx,
         now,
+        { resetSpiritGauge: false },
       );
 
       return {
@@ -215,6 +217,8 @@ export async function POST(request: Request) {
         autoSaveSlot: autoSaveSlot ?? null,
         healedAmount: Math.max(0, healedHp - stage.currentHp),
         unlockedStage: isStageClear ? nextStage : undefined,
+        spiritGauge: resetSpirit.spiritGauge,
+        activeSkillBuff: parseActiveSkillBuff(resetSpirit.activeSkillBuffJson),
       };
     }
 
@@ -247,6 +251,7 @@ export async function POST(request: Request) {
         stage.lastCheckpoint,
         tx,
         now,
+        { resetSpiritGauge: true },
       );
 
       return {
@@ -254,6 +259,8 @@ export async function POST(request: Request) {
         character,
         autoSaveSlot: null,
         healedAmount: Math.max(0, character.maxHp - stage.currentHp),
+        spiritGauge: 0,
+        activeSkillBuff: null,
       };
     }
 
@@ -296,6 +303,7 @@ export async function POST(request: Request) {
         targetCheckpoint,
         tx,
         now,
+        { resetSpiritGauge: true },
       );
 
       return {
@@ -304,6 +312,8 @@ export async function POST(request: Request) {
         autoSaveSlot: null,
         healedAmount: 0,
         highestUnlockedStage,
+        spiritGauge: 0,
+        activeSkillBuff: null,
       };
     }
 
@@ -328,13 +338,17 @@ export async function POST(request: Request) {
       .where(eq(characters.id, character.id))
       .returning();
 
-    await resetEncounterState(character.id, data.jlptLevel, 0, tx, now);
+    await resetEncounterState(character.id, data.jlptLevel, 0, tx, now, {
+      resetSpiritGauge: true,
+    });
 
     return {
       stageProgress: updatedStage ?? stage,
       character: updatedChar ?? character,
       autoSaveSlot: null,
       healedAmount: 0,
+      spiritGauge: 0,
+      activeSkillBuff: null,
     };
   });
 

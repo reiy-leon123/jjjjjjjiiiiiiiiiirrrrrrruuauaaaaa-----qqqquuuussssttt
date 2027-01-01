@@ -8,6 +8,7 @@ import { db, practiceDecks, srsCards } from "@/db";
 import type { LessonCategory, LessonJlptLevel, StudyMode } from "@/db/schema";
 import { requireCharacterPage } from "@/lib/character-service";
 import { getDojoLessonsForCharacter } from "@/lib/dojo-service";
+import { getTodayQueueLessonIds } from "@/lib/goal-service";
 
 export const dynamic = "force-dynamic";
 
@@ -32,14 +33,15 @@ function parseJsonArray<T extends string>(raw: string): T[] {
 }
 
 interface PracticePageProps {
-  searchParams: Promise<{ level?: string }>;
+  searchParams: Promise<{ level?: string; focus?: string }>;
 }
 
 export default async function PracticePage({
   searchParams,
 }: PracticePageProps) {
   const { character } = await requireCharacterPage();
-  const { level: rawLevel } = await searchParams;
+  const { level: rawLevel, focus: rawFocus } = await searchParams;
+  const initialFocusToday = rawFocus === "today";
   const normalizedLevel = rawLevel?.trim().toUpperCase() as
     | LessonJlptLevel
     | undefined;
@@ -48,7 +50,7 @@ export default async function PracticePage({
       ? normalizedLevel
       : null;
 
-  const [dojoData, deckRows, srsRows] = await Promise.all([
+  const [dojoData, deckRows, srsRows, todayQueueLessonIds] = await Promise.all([
     getDojoLessonsForCharacter(character.id, {
       includeDetails: false,
       lightweight: true,
@@ -72,6 +74,7 @@ export default async function PracticePage({
       .from(srsCards)
       .where(eq(srsCards.characterId, character.id))
       .limit(3000),
+    getTodayQueueLessonIds(character.id),
   ]);
 
   const initialDecks: PracticeDeckDTO[] = deckRows.map((row) => ({
@@ -117,6 +120,7 @@ export default async function PracticePage({
 
       <PracticeClient
         characterName={character.name}
+        characterHeroId={character.heroId}
         characterGender={character.gender}
         preferredStudyMode={character.preferredStudyMode}
         lessons={dojoData.lessons}
@@ -124,6 +128,8 @@ export default async function PracticePage({
         initialLevel={initialLevel}
         leechLessonIds={[...new Set(leechLessonIds)]}
         dueCardCount={dueCount}
+        todayQueueLessonIds={todayQueueLessonIds}
+        initialFocusToday={initialFocusToday}
       />
     </main>
   );

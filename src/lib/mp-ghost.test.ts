@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { getHeroGender } from "./assets";
 import { buildSyntheticGhostProfile } from "./mp-ghost";
 
 describe("mp-ghost (Cold-Start Synthetic NPC)", () => {
@@ -8,12 +9,14 @@ describe("mp-ghost (Cold-Start Synthetic NPC)", () => {
 
     expect(minarai.name).toBe("Kage Minarai");
     expect(minarai.isSynthetic).toBe(true);
-    expect(minarai.gender).toBe("male");
+    expect(minarai.heroId).toBe("onmyouji");
+    expect(minarai.gender).toBe(getHeroGender("onmyouji"));
     expect(minarai.roundTimings.length).toBe(11);
 
     expect(aruji.name).toBe("Kage Aruji");
     expect(aruji.isSynthetic).toBe(true);
-    expect(aruji.gender).toBe("female");
+    expect(aruji.heroId).toBe("kenji");
+    expect(aruji.gender).toBe(getHeroGender("kenji"));
     expect(aruji.roundTimings.length).toBe(11);
 
     for (const t of [...minarai.roundTimings, ...aruji.roundTimings]) {

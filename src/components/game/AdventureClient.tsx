@@ -2,15 +2,20 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MissionToastBanner } from "@/components/goals/MissionToastBanner";
+import { CombatQuickTipModal } from "@/components/onboarding/CombatQuickTipModal";
 import type {
   Character,
   JlptLevel,
   StageProgress,
   StudyMode,
 } from "@/db/schema";
+import type { ActiveSkillBuff } from "@/lib/adventure-encounter";
+import { getHeroProfile } from "@/lib/assets";
 import { audioEngine } from "@/lib/audio";
 import type { MonsterSpec } from "@/lib/combat";
 import { getBasicKanaAudioPaths } from "@/lib/dojo-audio";
+import type { NewlyCompletedMissionDTO } from "@/lib/goal-service";
 import type { EquippedBonuses, OwnedConsumableDTO } from "@/lib/shop-service";
 import type { AdventureAssetManifest } from "@/lib/sprite-manifest";
 import type { StageBriefingData } from "@/lib/stage-curriculum";
@@ -25,6 +30,10 @@ import {
 } from "./QuizModal";
 import { SaveLoadModal } from "./SaveLoadModal";
 import { ShortcutGateModal } from "./ShortcutGateModal";
+import {
+  SkillCastPanel,
+  type SkillResolveResponsePayload,
+} from "./SkillCastPanel";
 import { StageBriefingModal } from "./StageBriefingModal";
 import { StageClearModal } from "./StageClearModal";
 
@@ -52,6 +61,9 @@ interface AdventureClientProps {
   initialConsumables: OwnedConsumableDTO[];
   initialBriefing: StageBriefingData;
   slashAuraColor?: string | null;
+  initialSpiritGauge?: number;
+  initialSkillBuff?: ActiveSkillBuff | null;
+  showCombatQuickTip?: boolean;
 }
 
 export function AdventureClient({
@@ -63,6 +75,9 @@ export function AdventureClient({
   initialConsumables,
   initialBriefing,
   slashAuraColor = null,
+  initialSpiritGauge = 0,
+  initialSkillBuff = null,
+  showCombatQuickTip = false,
 }: AdventureClientProps) {
   const isSubmittingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -89,7 +104,9 @@ export function AdventureClient({
   const activeFuriganaHint = useGameStore((s) => s.activeFuriganaHint);
   const usedTimeScrollThisTurn = useGameStore((s) => s.usedTimeScrollThisTurn);
   const usedFuriganaThisTurn = useGameStore((s) => s.usedFuriganaThisTurn);
+  const spiritGauge = useGameStore((s) => s.spiritGauge);
   const lastStageClearInfo = useGameStore((s) => s.lastStageClearInfo);
+  const heroMeta = getHeroProfile(character.heroId, character.gender);
 
   const initSession = useGameStore((s) => s.initSession);
   const setPhase = useGameStore((s) => s.setPhase);
@@ -119,6 +136,7 @@ export function AdventureClient({
   const resetForNextSegment = useGameStore((s) => s.resetForNextSegment);
   const clearMonster = useGameStore((s) => s.clearMonster);
   const syncServerMonsterHp = useGameStore((s) => s.syncServerMonsterHp);
+  const setSpiritState = useGameStore((s) => s.setSpiritState);
   const spawnAmbushEncounter = useGameStore((s) => s.spawnAmbushEncounter);
   const applyStageSelected = useGameStore((s) => s.applyStageSelected);
 
@@ -138,6 +156,10 @@ export function AdventureClient({
 
   const [briefing, setBriefing] = useState<StageBriefingData>(initialBriefing);
   const [briefingOpen, setBriefingOpen] = useState(true);
+  const [combatTipOpen, setCombatTipOpen] = useState(showCombatQuickTip);
+  const [missionToast, setMissionToast] = useState<NewlyCompletedMissionDTO[]>(
+    [],
+  );
   const [loadingStage, setLoadingStage] = useState(false);
   const [stageSelectError, setStageSelectError] = useState<string | null>(null);
 
@@ -146,6 +168,9 @@ export function AdventureClient({
   const [checkpointError, setCheckpointError] = useState<string | null>(null);
   const [respawning, setRespawning] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [skillCastOpen, setSkillCastOpen] = useState(false);
+  const [pendingSkillOutcome, setPendingSkillOutcome] =
+    useState<SkillResolveResponsePayload | null>(null);
 
   useEffect(() => {
     autoCheckpointFiredRef.current = false;
@@ -158,6 +183,7 @@ export function AdventureClient({
     setStageSelectError(null);
     initSession({
       jlptLevel,
+      heroId: character.heroId,
       gender: character.gender,
       characterName: character.name,
       studyMode: character.preferredStudyMode,
@@ -176,10 +202,13 @@ export function AdventureClient({
         armorBonus: initialBonuses.armorBonus,
       },
       consumables: initialConsumables,
+      initialSpiritGauge,
+      initialSkillBuff,
     });
     setPaused(true);
   }, [
     jlptLevel,
+    character.heroId,
     character.gender,
     character.name,
     character.preferredStudyMode,
@@ -197,6 +226,8 @@ export function AdventureClient({
     initialBonuses.armorBonus,
     initialConsumables,
     initialBriefing,
+    initialSpiritGauge,
+    initialSkillBuff,
     initSession,
     setPaused,
   ]);
@@ -256,11 +287,11 @@ export function AdventureClient({
     const sessionKey = `${jlptLevel}-${initialStage.currentStage}-${initialStage.lastCheckpoint}`;
     if (sessionVoicePlayedRef.current !== sessionKey) {
       sessionVoicePlayedRef.current = sessionKey;
-      audioEngine.playCharacterVoice(character.gender, "start");
+      audioEngine.playCharacterVoice(heroMeta.id, "start");
     }
   }, [
     jlptLevel,
-    character.gender,
+    heroMeta.id,
     initialStage.currentStage,
     initialStage.lastCheckpoint,
   ]);
@@ -294,11 +325,11 @@ export function AdventureClient({
       currentMonster.tier === "mini_boss"
     ) {
       audioEngine.playSfx("boss_intro");
-      audioEngine.playCharacterVoice(character.gender, "boss");
+      audioEngine.playCharacterVoice(heroMeta.id, "boss");
     } else {
       audioEngine.playSfx("encounter");
     }
-  }, [phase, currentMonster, encounterIndex, character.gender]);
+  }, [phase, currentMonster, encounterIndex, heroMeta.id]);
 
   const fetchNextQuestion = useCallback(
     async (difficulty: "normal" | "shortcut" | "boss") => {
@@ -328,7 +359,12 @@ export function AdventureClient({
         const json = (await res.json()) as {
           question?: Omit<ActiveQuestion, "challengeToken">;
           challengeToken?: string;
-          encounterState?: { monsterHp: number; monsterMaxHp: number };
+          encounterState?: {
+            monsterHp?: number;
+            monsterMaxHp?: number;
+            spiritGauge?: number;
+            activeSkillBuff?: ActiveSkillBuff | null;
+          };
           error?: { message?: string };
         };
 
@@ -345,7 +381,15 @@ export function AdventureClient({
         }
 
         if (json.encounterState) {
-          syncServerMonsterHp(json.encounterState.monsterHp);
+          if (typeof json.encounterState.monsterHp === "number") {
+            syncServerMonsterHp(json.encounterState.monsterHp);
+          }
+          if (typeof json.encounterState.spiritGauge === "number") {
+            setSpiritState(
+              json.encounterState.spiritGauge,
+              json.encounterState.activeSkillBuff ?? null,
+            );
+          }
         }
 
         const q: ActiveQuestion = {
@@ -390,6 +434,7 @@ export function AdventureClient({
       recordBossRageTriggered,
       setBossRageActive,
       syncServerMonsterHp,
+      setSpiritState,
       triggerVisualCue,
     ],
   );
@@ -561,6 +606,10 @@ export function AdventureClient({
         leveledUp: boolean;
         levelsGained: number;
         isGameOver: boolean;
+        spiritGauge?: number;
+        spiritGain?: number;
+        guardBreakApplied?: boolean;
+        activeSkillBuff?: ActiveSkillBuff | null;
         srsFeedback?: SrsFeedbackPayload;
         updatedCharacter: {
           level: number;
@@ -571,6 +620,7 @@ export function AdventureClient({
           coins: number;
         };
         updatedStageHp: number;
+        newlyCompletedMissions?: NewlyCompletedMissionDTO[];
         error?: { message?: string };
       };
 
@@ -590,12 +640,12 @@ export function AdventureClient({
         if (shortcutMode) {
           audioEngine.playSfx("correct");
           audioEngine.playSfx("jump");
-          audioEngine.playCharacterVoice(character.gender, "attack");
+          audioEngine.playCharacterVoice(heroMeta.id, "attack");
           triggerVisualCue({ kind: "player_jump", label: "LOMPAT +35%!" });
         } else if (json.rageBroken) {
           audioEngine.playSfx("crit");
           audioEngine.playSfx("heal");
-          audioEngine.playCharacterVoice(character.gender, "crit");
+          audioEngine.playCharacterVoice(heroMeta.id, "crit");
           triggerVisualCue({
             kind: "rage_break",
             value: json.damageDealt,
@@ -612,7 +662,7 @@ export function AdventureClient({
         } else {
           audioEngine.playSfx(json.isCritical ? "crit" : "attack");
           audioEngine.playCharacterVoice(
-            character.gender,
+            heroMeta.id,
             json.isCritical ? "crit" : "attack",
           );
           triggerVisualCue({
@@ -624,7 +674,7 @@ export function AdventureClient({
         if (!shortcutMode && json.isBossDefeated) {
           scheduleAudio(() => {
             audioEngine.playSfx("stage_clear");
-            audioEngine.playCharacterVoice(character.gender, "victory");
+            audioEngine.playCharacterVoice(heroMeta.id, "victory");
             if ((json.coinsGained ?? 0) > 0) {
               audioEngine.playSfx("coin");
             }
@@ -634,7 +684,7 @@ export function AdventureClient({
           scheduleAudio(() => {
             audioEngine.playSfx("victory");
             audioEngine.playSfx("sheath");
-            audioEngine.playCharacterVoice(character.gender, "victory");
+            audioEngine.playCharacterVoice(heroMeta.id, "victory");
             if ((json.coinsGained ?? 0) > 0) {
               audioEngine.playSfx("coin");
             }
@@ -658,12 +708,12 @@ export function AdventureClient({
         audioEngine.playSfx(currentMonster?.isBoss ? "boss_atk" : "hurt");
         if (json.isGameOver) {
           audioEngine.playSfx("defeat");
-          audioEngine.playCharacterVoice(character.gender, "defeat");
+          audioEngine.playCharacterVoice(heroMeta.id, "defeat");
         } else if (json.damageTaken <= 4) {
           audioEngine.playSfx("block");
-          audioEngine.playCharacterVoice(character.gender, "block");
+          audioEngine.playCharacterVoice(heroMeta.id, "block");
         } else {
-          audioEngine.playCharacterVoice(character.gender, "hurt");
+          audioEngine.playCharacterVoice(heroMeta.id, "hurt");
         }
         triggerVisualCue({
           kind: json.isBossRage ? "boss_siphon" : "player_hurt",
@@ -694,6 +744,17 @@ export function AdventureClient({
               explanation: json.explanation,
             },
       });
+      if (
+        json.newlyCompletedMissions &&
+        json.newlyCompletedMissions.length > 0
+      ) {
+        audioEngine.playSfx("mission_complete");
+        setMissionToast(json.newlyCompletedMissions);
+      }
+
+      if (typeof json.spiritGauge === "number") {
+        setSpiritState(json.spiritGauge, json.activeSkillBuff ?? null);
+      }
 
       setQuizFeedback({
         isCorrect: json.isCorrect,
@@ -989,6 +1050,125 @@ export function AdventureClient({
     setPhase("EXPLORING");
   }
 
+  const handleSkillResolved = useCallback(
+    (res: SkillResolveResponsePayload) => {
+      setPendingSkillOutcome(res);
+      setSpiritState(res.spiritGauge, res.activeSkillBuff);
+
+      applyAnswerOutcome({
+        isCorrect: res.appliedSpecialEffect,
+        monsterHpAfter: res.monsterHpAfter,
+        monsterDefeated: res.monsterDefeated,
+        isGameOver: res.isGameOver,
+        updatedCharacter: res.updatedCharacter,
+        updatedStageHp: res.updatedStageHp,
+      });
+
+      if (res.newlyCompletedMissions && res.newlyCompletedMissions.length > 0) {
+        audioEngine.playSfx("mission_complete");
+        setMissionToast(res.newlyCompletedMissions);
+      }
+
+      if (res.damageDealt > 0) {
+        audioEngine.playSfx(res.isCritical ? "crit" : "attack");
+        audioEngine.playCharacterVoice(heroMeta.id, "skill");
+        triggerVisualCue({
+          kind: "player_skill",
+          value: res.damageDealt,
+          label: `${res.heroSkill.skillName} -${res.damageDealt}!`,
+        });
+      }
+      if (res.healAmount > 0) {
+        scheduleAudio(() => {
+          audioEngine.playSfx("heal");
+          triggerVisualCue({ kind: "heal", value: res.healAmount });
+        }, 200);
+      }
+      if (res.isCounterattack && res.counterattackDamage > 0) {
+        scheduleAudio(() => {
+          audioEngine.playSfx(res.isGameOver ? "defeat" : "hurt");
+          triggerVisualCue({
+            kind: "player_hurt",
+            value: res.counterattackDamage,
+          });
+        }, 260);
+      }
+      if (res.isBossDefeated) {
+        scheduleAudio(() => {
+          audioEngine.playSfx("stage_clear");
+          audioEngine.playCharacterVoice(heroMeta.id, "victory");
+          triggerVisualCue({ kind: "boss_defeat", label: "BOSS KALAH!" });
+        }, 380);
+      } else if (res.monsterDefeated) {
+        scheduleAudio(() => {
+          audioEngine.playSfx("victory");
+          audioEngine.playCharacterVoice(heroMeta.id, "victory");
+          triggerVisualCue({ kind: "monster_defeat", label: "KALAH!" });
+        }, 320);
+      }
+      if (res.leveledUp) {
+        scheduleAudio(() => {
+          audioEngine.playSfx("levelup");
+          audioEngine.playAnnouncer("levelup");
+          triggerVisualCue({ kind: "level_up", label: "LEVEL UP!" });
+        }, 560);
+      }
+    },
+    [
+      applyAnswerOutcome,
+      heroMeta.id,
+      scheduleAudio,
+      setSpiritState,
+      triggerVisualCue,
+    ],
+  );
+
+  function handleCloseSkillCast() {
+    const outcome = pendingSkillOutcome;
+    setSkillCastOpen(false);
+    setPendingSkillOutcome(null);
+    if (!outcome) return;
+
+    if (outcome.isGameOver) {
+      setActiveQuestion(null);
+      setPhase("GAME_OVER");
+      return;
+    }
+    if (outcome.isBossDefeated) {
+      setQuizFeedback({
+        isCorrect: true,
+        isTimeout: false,
+        correctIndex: 0,
+        explanation: "",
+        damageDealt: outcome.damageDealt,
+        damageTaken: 0,
+        isCritical: outcome.isCritical,
+        expGained: outcome.expGained,
+        coinsGained: outcome.coinsGained,
+        leveledUp: outcome.leveledUp,
+        levelsGained: outcome.levelsGained,
+        monsterDefeated: true,
+        isBossDefeated: true,
+        isGameOver: false,
+      });
+      void handleStageClear();
+      return;
+    }
+    if (outcome.monsterDefeated) {
+      setActiveQuestion(null);
+      setPhase("VICTORY_ENCOUNTER");
+      window.setTimeout(() => {
+        clearMonster();
+        setPhase("EXPLORING");
+      }, 460);
+      return;
+    }
+    // Monster masih hidup -> ambil soal berikutnya dengan buff baru aktif
+    const nextDiff = currentMonster?.isBoss ? "boss" : "normal";
+    setActiveQuestion(null);
+    void fetchNextQuestion(nextDiff);
+  }
+
   useEffect(() => {
     if (phase !== "COMBAT_TURN" || !activeQuestion) return;
     const node = quizWrapperRef.current;
@@ -1018,6 +1198,7 @@ export function AdventureClient({
 
       <PixiStage
         jlptLevel={jlptLevel}
+        heroId={character.heroId}
         gender={character.gender}
         manifest={manifest}
         slashAuraColor={slashAuraColor}
@@ -1040,6 +1221,10 @@ export function AdventureClient({
             usedTimeScroll={usedTimeScrollThisTurn}
             usedFurigana={usedFuriganaThisTurn}
             overridingSrs={overridingSrs}
+            spiritGauge={spiritGauge}
+            heroSkillName={heroMeta.skillName}
+            timerPaused={skillCastOpen}
+            onOpenSkillCast={() => setSkillCastOpen(true)}
             onUseConsumable={(itemId) => void handleUseConsumable(itemId)}
             onSrsOverride={handleSrsOverride}
             onSubmitAnswer={handleSubmitAnswer}
@@ -1141,7 +1326,7 @@ export function AdventureClient({
       />
 
       <StageBriefingModal
-        open={briefingOpen && phase === "EXPLORING"}
+        open={briefingOpen && !combatTipOpen && phase === "EXPLORING"}
         briefing={briefing}
         loadingStage={loadingStage}
         stageError={stageSelectError}
@@ -1176,6 +1361,24 @@ export function AdventureClient({
           questionsCorrect: sessionStats.questionsCorrect,
           questionsWrong: sessionStats.questionsWrong,
         }}
+      />
+
+      <SkillCastPanel
+        open={skillCastOpen}
+        jlptLevel={jlptLevel}
+        heroId={character.heroId}
+        onClose={handleCloseSkillCast}
+        onResolved={handleSkillResolved}
+      />
+
+      <CombatQuickTipModal
+        open={combatTipOpen}
+        onDone={() => setCombatTipOpen(false)}
+      />
+
+      <MissionToastBanner
+        missions={missionToast}
+        onDismiss={() => setMissionToast([])}
       />
     </div>
   );

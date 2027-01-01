@@ -19,6 +19,7 @@ export default async function HonorShopPage() {
       character={{
         id: character.id,
         name: character.name,
+        heroId: character.heroId,
         gender: character.gender,
         level: character.level,
       }}

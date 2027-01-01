@@ -12,16 +12,19 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PracticeDeckDTO } from "@/app/api/practice/decks/route";
+import { MissionToastBanner } from "@/components/goals/MissionToastBanner";
 import { Modal } from "@/components/ui/Modal";
 import { KANJI_THEMES } from "@/db/lessons/kanji-themes";
 import type {
   CharacterGender,
+  HeroId,
   LessonCategory,
   LessonJlptLevel,
   StudyMode,
 } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
+import type { NewlyCompletedMissionDTO } from "@/lib/goal-service";
 import type { PracticeQuestionDTO } from "@/lib/question-engine";
 import {
   FSRS_RATING_META,
@@ -86,6 +89,7 @@ const GOJUON_ROWS: ReadonlyArray<{ label: string; chars: readonly string[] }> =
 
 interface PracticeClientProps {
   characterName: string;
+  characterHeroId?: HeroId;
   characterGender: CharacterGender;
   preferredStudyMode: StudyMode;
   lessons: DojoLessonDTO[];
@@ -93,6 +97,8 @@ interface PracticeClientProps {
   initialLevel: LessonJlptLevel | null;
   leechLessonIds: string[];
   dueCardCount: number;
+  todayQueueLessonIds?: string[];
+  initialFocusToday?: boolean;
 }
 
 type SubMode = "drill" | "sparring";
@@ -100,6 +106,7 @@ type FocusMode = "smart" | "unmastered" | "leech" | "all";
 
 export function PracticeClient({
   characterName,
+  characterHeroId,
   characterGender,
   preferredStudyMode,
   lessons,
@@ -107,31 +114,60 @@ export function PracticeClient({
   initialLevel,
   leechLessonIds,
   dueCardCount,
+  todayQueueLessonIds = [],
+  initialFocusToday = false,
 }: PracticeClientProps) {
   const isSubmittingRef = useRef(false);
 
   const [subMode, setSubMode] = useState<SubMode>("drill");
+  const [missionToast, setMissionToast] = useState<NewlyCompletedMissionDTO[]>(
+    [],
+  );
   const [selectedLevels, setSelectedLevels] = useState<LessonJlptLevel[]>(
-    initialLevel
-      ? initialLevel === "N5"
-        ? ["BASIC", "N5"]
-        : [initialLevel]
-      : ["BASIC", "N5"],
+    () => {
+      if (initialFocusToday && todayQueueLessonIds.length > 0) {
+        const todaySet = new Set(todayQueueLessonIds);
+        const levels = [
+          ...new Set(
+            lessons.filter((l) => todaySet.has(l.id)).map((l) => l.jlptLevel),
+          ),
+        ];
+        if (levels.length > 0) return levels;
+      }
+      return initialLevel
+        ? initialLevel === "N5"
+          ? ["BASIC", "N5"]
+          : [initialLevel]
+        : ["BASIC", "N5"];
+    },
   );
   const [selectedCategories, setSelectedCategories] = useState<
     LessonCategory[]
-  >(
-    initialLevel && initialLevel !== "BASIC" && initialLevel !== "N5"
+  >(() => {
+    if (initialFocusToday && todayQueueLessonIds.length > 0) {
+      const todaySet = new Set(todayQueueLessonIds);
+      const cats = [
+        ...new Set(
+          lessons.filter((l) => todaySet.has(l.id)).map((l) => l.category),
+        ),
+      ];
+      if (cats.length > 0) return cats;
+    }
+    return initialLevel && initialLevel !== "BASIC" && initialLevel !== "N5"
       ? ["kanji"]
-      : ["hiragana", "katakana", "kanji"],
-  );
+      : ["hiragana", "katakana", "kanji"];
+  });
   const [studyMode, setStudyMode] = useState<StudyMode>(
     preferredStudyMode === "mixed" ? "jp_to_romaji" : preferredStudyMode,
   );
   const [focus, setFocus] = useState<FocusMode>("smart");
   const [questionCount, setQuestionCount] = useState<number>(10);
   const [syncToSrs, setSyncToSrs] = useState<boolean>(true);
-  const [selectedLessonIds, setSelectedLessonIds] = useState<string[]>([]);
+  const [selectedLessonIds, setSelectedLessonIds] = useState<string[]>(
+    initialFocusToday && todayQueueLessonIds.length > 0
+      ? todayQueueLessonIds
+      : [],
+  );
   const [pickerSearch, setPickerSearch] = useState("");
 
   const [decks, setDecks] = useState<PracticeDeckDTO[]>(initialDecks);
@@ -244,6 +280,16 @@ export function PracticeClient({
     );
   }
 
+  function applyTodayQueuePreset() {
+    if (todayQueueLessonIds.length === 0) return;
+    const todaySet = new Set(todayQueueLessonIds);
+    const matching = lessons.filter((l) => todaySet.has(l.id));
+    if (matching.length === 0) return;
+    setSelectedLevels([...new Set(matching.map((l) => l.jlptLevel))]);
+    setSelectedCategories([...new Set(matching.map((l) => l.category))]);
+    setSelectedLessonIds(todayQueueLessonIds);
+  }
+
   function applyGojuonPreset(chars: readonly string[]) {
     const charSet = new Set(chars);
     const matchingIds = poolLessons
@@ -334,7 +380,7 @@ export function PracticeClient({
     setSavingRate(true);
 
     try {
-      await fetch("/api/practice/rate", {
+      const rateRes = await fetch("/api/practice/rate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -347,6 +393,16 @@ export function PracticeClient({
           syncToSrs,
         }),
       });
+      const rateJson = (await rateRes.json().catch(() => null)) as {
+        newlyCompletedMissions?: NewlyCompletedMissionDTO[];
+      } | null;
+      if (
+        rateJson?.newlyCompletedMissions &&
+        rateJson.newlyCompletedMissions.length > 0
+      ) {
+        audioEngine.playSfx("mission_complete");
+        setMissionToast(rateJson.newlyCompletedMissions);
+      }
 
       const nextCorrect = correctCount + (payload.isCorrect ? 1 : 0);
       const nextWrong = wrongCount + (payload.isCorrect ? 0 : 1);
@@ -486,6 +542,7 @@ export function PracticeClient({
             total={sessionItems.length}
             combo={combo}
             totalDamage={totalDamage}
+            characterHeroId={characterHeroId}
             characterGender={characterGender}
             characterName={characterName}
             saving={savingRate}
@@ -783,6 +840,15 @@ export function PracticeClient({
             </div>
 
             <div className="flex flex-wrap gap-1.5">
+              {todayQueueLessonIds.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={applyTodayQueuePreset}
+                  className="rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  Antrean Hari Ini ({todayQueueLessonIds.length})
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => applyPreset("all")}
@@ -952,6 +1018,11 @@ export function PracticeClient({
           </div>
         </div>
       </Modal>
+
+      <MissionToastBanner
+        missions={missionToast}
+        onDismiss={() => setMissionToast([])}
+      />
 
       <Modal
         open={deleteTarget !== null}

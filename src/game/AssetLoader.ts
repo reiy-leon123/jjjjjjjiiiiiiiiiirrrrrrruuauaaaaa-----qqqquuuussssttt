@@ -7,13 +7,14 @@ import {
   Rectangle,
   Texture,
 } from "pixi.js";
-import type { CharacterGender, JlptLevel } from "@/db/schema";
+import type { CharacterGender, HeroId, JlptLevel } from "@/db/schema";
 import { resolveAssetUrl } from "@/lib/asset-url";
 import {
   type FrameRect,
   getMvBattlerMotionRects,
   isAnimatedBattlerSheet,
   JLPT_STAGE_PALETTES,
+  resolveHeroId,
   type StagePalette,
 } from "@/lib/assets";
 import type { MonsterTier } from "@/lib/combat";
@@ -82,6 +83,9 @@ export interface LoadedPlayerFrames {
   attack: Texture[];
   hurt: Texture[];
   jump: Texture[];
+  skill: Texture[];
+  fx: Texture[];
+  hasDedicatedSkillFrames: boolean;
 }
 
 export interface LoadedMonsterFrames {
@@ -128,9 +132,13 @@ export interface LoadedPlayerBundle {
 
 export async function loadPlayerOnlyAssets(
   app: Application,
-  gender: CharacterGender,
+  heroOrGender: HeroId | CharacterGender,
   characterManifest: AdventureAssetManifest["character"],
 ): Promise<LoadedPlayerBundle> {
+  const heroId =
+    heroOrGender === "male" || heroOrGender === "female"
+      ? resolveHeroId(undefined, heroOrGender)
+      : heroOrGender;
   const ownedUrls = new Set<string>();
   const generatedTextures: Texture[] = [];
   const track = (t: Texture): Texture => {
@@ -138,27 +146,40 @@ export async function loadPlayerOnlyAssets(
     return t;
   };
 
-  const [idleRaw, runRaw, attackRaw, hurtRaw, jumpRaw] = await Promise.all([
-    acquireTextures(characterManifest.idle, ownedUrls),
-    acquireTextures(characterManifest.run, ownedUrls),
-    acquireTextures(characterManifest.attack, ownedUrls),
-    acquireTextures(characterManifest.hurt, ownedUrls),
-    acquireTextures(characterManifest.jump, ownedUrls),
-  ]);
+  const [idleRaw, runRaw, attackRaw, hurtRaw, jumpRaw, skillRaw, fxRaw] =
+    await Promise.all([
+      acquireTextures(characterManifest.idle, ownedUrls),
+      acquireTextures(characterManifest.run, ownedUrls),
+      acquireTextures(characterManifest.attack, ownedUrls),
+      acquireTextures(characterManifest.hurt, ownedUrls),
+      acquireTextures(characterManifest.jump, ownedUrls),
+      acquireTextures(characterManifest.skill ?? [], ownedUrls),
+      acquireTextures(characterManifest.fx ?? [], ownedUrls),
+    ]);
 
   const fallbackHero =
     idleRaw.length === 0
-      ? track(createProceduralHeroTexture(app, gender))
+      ? track(createProceduralHeroTexture(app, heroId))
       : null;
   const idle = idleRaw.length > 0 ? idleRaw : [fallbackHero as Texture];
   const run = runRaw.length > 0 ? runRaw : idle;
   const attack = attackRaw.length > 0 ? attackRaw : idle;
   const hurt = hurtRaw.length > 0 ? hurtRaw : idle;
   const jump = jumpRaw.length > 0 ? jumpRaw : run;
+  const skill = skillRaw.length > 0 ? skillRaw : attack;
 
   let disposed = false;
   return {
-    frames: { idle, run, attack, hurt, jump },
+    frames: {
+      idle,
+      run,
+      attack,
+      hurt,
+      jump,
+      skill,
+      fx: fxRaw,
+      hasDedicatedSkillFrames: skillRaw.length > 0,
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -173,27 +194,60 @@ export async function loadPlayerOnlyAssets(
 
 function createProceduralHeroTexture(
   app: Application,
-  gender: CharacterGender,
+  heroId: HeroId,
 ): Texture {
   const g = new Graphics();
-  const cloakColor = gender === "male" ? 0x1e293b : 0x312e81;
-  const accentColor = gender === "male" ? 0xe11d48 : 0x818cf8;
 
-  // Bayangan kaki
-  g.ellipse(48, 128, 22, 6).fill({ color: 0x000000, alpha: 0.45 });
-  // Kaki
-  g.roundRect(34, 96, 10, 30, 4).fill(0x0f172a);
-  g.roundRect(52, 96, 10, 30, 4).fill(0x0f172a);
-  // Tubuh / Haori
-  g.roundRect(28, 52, 40, 48, 8).fill(cloakColor);
-  g.rect(45, 52, 6, 48).fill(accentColor);
-  // Kepala
-  g.circle(48, 34, 17).fill(0xfde68a);
-  // Ikat kepala
-  g.rect(31, 24, 34, 6).fill(accentColor);
-  // Pedang kayu / bokken
-  g.rect(66, 46, 36, 5).fill(0xd6d3d1);
-  g.rect(60, 43, 8, 11).fill(0xfbbf24);
+  if (heroId === "onmyouji") {
+    // Proporsi Chibi Hana (kepala besar, jubah ungu-emas, jimat ofuda melayang)
+    g.ellipse(48, 128, 22, 6).fill({ color: 0x000000, alpha: 0.42 });
+    g.roundRect(36, 106, 9, 20, 4).fill(0x1e1b4b);
+    g.roundRect(51, 106, 9, 20, 4).fill(0x1e1b4b);
+    g.roundRect(26, 68, 44, 40, 10).fill(0x581c87);
+    g.rect(45, 68, 6, 40).fill(0xfbbf24);
+    g.roundRect(24, 66, 48, 6, 3).fill(0xec4899);
+    // Kepala Chibi
+    g.circle(48, 42, 23).fill(0xfef3c7);
+    // Pita / Hiasan rambut merah-emas
+    g.rect(25, 28, 46, 7).fill(0xc084fc);
+    g.roundRect(62, 22, 12, 10, 3).fill(0xf43f5e);
+    // Jimat ofuda emas melayang
+    g.roundRect(74, 48, 12, 20, 2).fill(0xfef08a);
+    g.rect(78, 52, 4, 12).fill(0xe11d48);
+  } else if (heroId === "fist") {
+    // Ryuji Petarung Tangan Kosong (gi tanpa lengan, sabuk & sarung tinju api-amber)
+    g.ellipse(48, 128, 24, 6).fill({ color: 0x000000, alpha: 0.45 });
+    g.roundRect(32, 96, 12, 30, 4).fill(0x1f2937);
+    g.roundRect(52, 96, 12, 30, 4).fill(0x1f2937);
+    g.roundRect(26, 52, 44, 48, 8).fill(0x27272a);
+    g.rect(26, 82, 44, 7).fill(0xf97316);
+    g.rect(45, 52, 6, 30).fill(0xfb923c);
+    // Kepala & ikat kepala oranye
+    g.circle(48, 34, 17).fill(0xfde68a);
+    g.rect(31, 24, 34, 6).fill(0xf97316);
+    // Kepalan tinju menyala
+    g.circle(72, 68, 10).fill(0xf97316);
+    g.circle(72, 68, 6).fill(0xfde047);
+  } else {
+    const cloakColor = heroId === "kenji" ? 0x1e293b : 0x312e81;
+    const accentColor = heroId === "kenji" ? 0xe11d48 : 0x818cf8;
+
+    // Bayangan kaki
+    g.ellipse(48, 128, 22, 6).fill({ color: 0x000000, alpha: 0.45 });
+    // Kaki
+    g.roundRect(34, 96, 10, 30, 4).fill(0x0f172a);
+    g.roundRect(52, 96, 10, 30, 4).fill(0x0f172a);
+    // Tubuh / Haori
+    g.roundRect(28, 52, 40, 48, 8).fill(cloakColor);
+    g.rect(45, 52, 6, 48).fill(accentColor);
+    // Kepala
+    g.circle(48, 34, 17).fill(0xfde68a);
+    // Ikat kepala
+    g.rect(31, 24, 34, 6).fill(accentColor);
+    // Senjata
+    g.rect(66, 46, heroId === "kenji" ? 36 : 26, 5).fill(0xd6d3d1);
+    g.rect(60, 43, 8, 11).fill(0xfbbf24);
+  }
 
   const texture = app.renderer.generateTexture(g);
   g.destroy();
@@ -545,11 +599,15 @@ function buildMonsterFrames(
 
 export async function loadGameAssets(
   app: Application,
-  gender: CharacterGender,
+  heroOrGender: HeroId | CharacterGender,
   jlptLevel: JlptLevel,
   manifest: AdventureAssetManifest,
   options: LoadGameAssetsOptions = {},
 ): Promise<LoadedGameAssets> {
+  const heroId =
+    heroOrGender === "male" || heroOrGender === "female"
+      ? resolveHeroId(undefined, heroOrGender)
+      : heroOrGender;
   const { lazyMonsters = false, skipEnvironment = false } = options;
   const palette = JLPT_STAGE_PALETTES[jlptLevel];
   const ownedUrls = new Set<string>();
@@ -578,6 +636,8 @@ export async function loadGameAssets(
     attackRaw,
     hurtRaw,
     jumpRaw,
+    skillRaw,
+    fxRaw,
     monsterRaw,
     miniBossRaw,
     bossListRaw,
@@ -588,6 +648,8 @@ export async function loadGameAssets(
     acquireTextures(manifest.character.attack, ownedUrls),
     acquireTextures(manifest.character.hurt, ownedUrls),
     acquireTextures(manifest.character.jump, ownedUrls),
+    acquireTextures(manifest.character.skill ?? [], ownedUrls),
+    acquireTextures(manifest.character.fx ?? [], ownedUrls),
     lazyMonsters
       ? Promise.resolve<Texture[]>([])
       : acquireTextures(manifest.monsters, ownedUrls),
@@ -604,13 +666,14 @@ export async function loadGameAssets(
 
   const fallbackHero =
     idleRaw.length === 0
-      ? track(createProceduralHeroTexture(app, gender))
+      ? track(createProceduralHeroTexture(app, heroId))
       : null;
   const idle = idleRaw.length > 0 ? idleRaw : [fallbackHero as Texture];
   const run = runRaw.length > 0 ? runRaw : idle;
   const attack = attackRaw.length > 0 ? attackRaw : idle;
   const hurt = hurtRaw.length > 0 ? hurtRaw : idle;
   const jump = jumpRaw.length > 0 ? jumpRaw : run;
+  const skill = skillRaw.length > 0 ? skillRaw : attack;
 
   const zoneColors = ZONE_MONSTER_COLORS[jlptLevel] ?? ZONE_MONSTER_COLORS.N5;
   const createFallbackMonsterFrames = (
@@ -851,7 +914,16 @@ export async function loadGameAssets(
   };
 
   return {
-    playerFrames: { idle, run, attack, hurt, jump },
+    playerFrames: {
+      idle,
+      run,
+      attack,
+      hurt,
+      jump,
+      skill,
+      fx: fxRaw,
+      hasDedicatedSkillFrames: skillRaw.length > 0,
+    },
     monsterFrames,
     miniBossFrames,
     captainFrames,

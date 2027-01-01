@@ -36,6 +36,7 @@ import { verifyTicketJwt } from "../lib/security";
 import type {
   Env,
   GhostOpponentProfile,
+  HeroId,
   InternalQuestionItem,
   JlptLevel,
   MultiplayerChatClaims,
@@ -81,6 +82,7 @@ const EMOTE_PACK_IDS: Record<string, string[]> = {
 interface InternalVersusPlayer {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: "male" | "female";
   level: number;
   mmr: number;
@@ -241,6 +243,7 @@ export class VersusRoom implements DurableObject {
     return {
       characterId: p.characterId,
       name: p.name,
+      heroId: p.heroId,
       gender: p.gender,
       level: p.level,
       mmr: p.mmr,
@@ -368,6 +371,7 @@ export class VersusRoom implements DurableObject {
     return {
       characterId: ticket.characterId,
       name: ticket.name,
+      heroId: ticket.heroId,
       gender: ticket.gender,
       level: ticket.level,
       mmr: Math.max(0, Math.floor(ticket.mmrByJlpt?.[jlptLevel] ?? 0)),
@@ -402,6 +406,7 @@ export class VersusRoom implements DurableObject {
     return {
       characterId: ghost.characterId,
       name: ghost.name,
+      heroId: ghost.heroId,
       gender: ghost.gender,
       level: 1,
       mmr: ghost.mmr,
@@ -785,6 +790,7 @@ export class VersusRoom implements DurableObject {
         existingPlayer.connected = true;
         existingPlayer.disconnectDeadlineAt = null;
         existingPlayer.name = payload.name;
+        existingPlayer.heroId = payload.heroId;
         existingPlayer.gender = payload.gender;
         existingPlayer.cosmetics = payload.cosmetics;
         existingPlayer.chatClaims = payload.chat;
@@ -1056,6 +1062,7 @@ export class VersusRoom implements DurableObject {
               sender: buildSenderFromCosmetics({
                 characterId: player.characterId,
                 name: player.name,
+                heroId: player.heroId,
                 gender: player.gender,
                 level: player.level,
                 cosmetics: player.cosmetics,
@@ -1231,6 +1238,7 @@ export class VersusRoom implements DurableObject {
           sender: buildSenderFromCosmetics({
             characterId: player.characterId,
             name: player.name,
+            heroId: player.heroId,
             gender: player.gender,
             level: player.level,
             cosmetics: player.cosmetics,
@@ -1299,6 +1307,7 @@ export class VersusRoom implements DurableObject {
               sender: buildSenderFromCosmetics({
                 characterId: player.characterId,
                 name: player.name,
+                heroId: player.heroId,
                 gender: player.gender,
                 level: player.level,
                 cosmetics: player.cosmetics,

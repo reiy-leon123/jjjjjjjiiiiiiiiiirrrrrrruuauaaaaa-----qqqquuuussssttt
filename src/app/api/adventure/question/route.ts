@@ -14,6 +14,7 @@ import {
   canStartBossEncounter,
   clampEncounterIndex,
   getOrInitEncounterState,
+  parseActiveSkillBuff,
 } from "@/lib/adventure-encounter";
 import { apiError, noStoreJson } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
@@ -359,7 +360,20 @@ export async function GET(request: Request) {
     return apiError(404, "NOT_FOUND", "Soal tidak ditemukan.");
   }
 
-  const challengeId = randomUUID();
+  const currentBuff = parseActiveSkillBuff(encounter.activeSkillBuffJson);
+  const yukiBonusSec =
+    currentBuff?.type === "yuki_extra_time"
+      ? (currentBuff.extraTimeSec ?? 4)
+      : 0;
+  const effectiveTimeLimitSec = selected.timeLimitSec + yukiBonusSec;
+  const nextActiveBuffJson =
+    currentBuff?.type === "yuki_extra_time"
+      ? null
+      : encounter.activeSkillBuffJson;
+
+  // Prefiks "rage:" mencegah bypass Boss Rage melalui endpoint Skill Jurus
+  const challengeId =
+    effectiveDifficulty === "boss_rage" ? `rage:${randomUUID()}` : randomUUID();
   const challengeToken = createChallengeToken({
     challengeId,
     characterId: auth.character.id,
@@ -367,7 +381,7 @@ export async function GET(request: Request) {
     jlptLevel: selected.jlptLevel,
     difficulty: selected.difficulty,
     issuedAt: Date.now(),
-    timeLimitMs: selected.timeLimitSec * 1000,
+    timeLimitMs: effectiveTimeLimitSec * 1000,
     sealedAnswer: selected.sealedAnswer,
   });
 
@@ -381,6 +395,7 @@ export async function GET(request: Request) {
       ambushPending: effectiveIsAmbush,
       bossRageCountUsed: nextBossRageCountUsed,
       turnsSinceLastRage: nextTurnsSinceLastRage,
+      activeSkillBuffJson: nextActiveBuffJson,
       updatedAt: Date.now(),
     })
     .where(eq(adventureEncounters.id, encounter.id));
@@ -397,18 +412,24 @@ export async function GET(request: Request) {
       prompt: selected.prompt,
       subPrompt: selected.subPrompt,
       options: selected.options,
-      timeLimitSec: selected.timeLimitSec,
+      timeLimitSec: effectiveTimeLimitSec,
       lessonId: selected.lessonId,
       audioUrl: selected.audioUrl,
       isBossRage: selected.isBossRage,
     },
     challengeToken,
+    yukiTimeBonusApplied: Math.max(yukiBonusSec, 0),
     encounterState:
       nextMonsterHp !== null && nextMonsterMaxHp !== null
         ? {
             monsterHp: nextMonsterHp,
             monsterMaxHp: nextMonsterMaxHp,
+            spiritGauge: encounter.spiritGauge,
+            activeSkillBuff: parseActiveSkillBuff(nextActiveBuffJson),
           }
-        : undefined,
+        : {
+            spiritGauge: encounter.spiritGauge,
+            activeSkillBuff: parseActiveSkillBuff(nextActiveBuffJson),
+          },
   });
 }

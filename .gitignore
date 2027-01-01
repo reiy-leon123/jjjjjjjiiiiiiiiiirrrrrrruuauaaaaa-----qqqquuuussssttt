@@ -118,3 +118,9 @@ public/assets/audio/ja/*/rg/
 mp-server/.wrangler/
 mp-server/.dev.vars
 mp-server/node_modules/
+
+# Google Colab staging, exported job payloads, and downloaded bundles
+colab/.staging/
+colab/.ipynb_checkpoints/
+colab/jobs/
+colab/*.zip

@@ -14,8 +14,6 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { audioEngine, type SpeechFeedback } from "@/lib/audio";
-import { getMultiplayerEmoteIconUrl } from "@/lib/chat-emotes";
-import { getMultiplayerEmoteMeta } from "@/lib/mp-cosmetics";
 import { getRankByMmr } from "@/lib/mp-ranking";
 import type {
   MpEmoteEvent,
@@ -26,6 +24,7 @@ import type {
   MpVersusRoundRevealView,
   MpVersusSpeedTier,
 } from "@/stores/useMultiplayerStore";
+import { PlayerSpeechBubble } from "./PlayerSpeechBubble";
 
 interface VersusHUDProps {
   myCharacterId: string;
@@ -434,37 +433,9 @@ export function VersusHUD({
           />
         </div>
 
-        {latestEmote
-          ? (() => {
-              const emoteIcon =
-                latestEmote.iconUrl ??
-                getMultiplayerEmoteIconUrl(latestEmote.emoteId);
-              const emoteLabel =
-                latestEmote.label ??
-                getMultiplayerEmoteMeta(latestEmote.emoteId)?.text ??
-                (latestEmote.source === "chat"
-                  ? null
-                  : `${latestEmote.emoteId}!`);
-              return (
-                <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-gold-400/50 bg-amber-950/90 px-2 py-0.5 text-[10px] font-bold text-gold-400">
-                  {emoteIcon ? (
-                    <img
-                      src={emoteIcon}
-                      alt={emoteLabel ?? "Emote"}
-                      width={16}
-                      height={16}
-                      className="h-4 w-4 object-contain"
-                    />
-                  ) : latestEmote.unicode ? (
-                    <span className="text-xs leading-none">
-                      {latestEmote.unicode}
-                    </span>
-                  ) : null}
-                  {emoteLabel ? <span>{emoteLabel}</span> : null}
-                </div>
-              );
-            })()
-          : null}
+        {latestEmote ? (
+          <PlayerSpeechBubble emote={latestEmote} className="mt-1.5" />
+        ) : null}
       </div>
     );
   };

@@ -9,14 +9,20 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { CharacterGender, JlptLevel } from "../src/db/schema";
+import {
+  type CharacterGender,
+  HERO_IDS,
+  type HeroId,
+  type JlptLevel,
+} from "../src/db/schema";
 import {
   JAPANESE_VOICE_PACK_IDS,
   type JapaneseVoicePack,
 } from "../src/lib/dojo-audio";
-import type {
-  AdventureAssetManifest,
-  CharacterSpriteManifest,
+import {
+  type AdventureAssetManifest,
+  type CharacterSpriteManifest,
+  HERO_SPRITE_FOLDERS,
 } from "../src/lib/sprite-manifest";
 import { collectProductionAssets } from "./lib/production-assets";
 
@@ -28,14 +34,20 @@ const OUTPUT_PATH = path.join(
   "lib",
   "asset-manifest.generated.json",
 );
+const HERO_SPRITES_OUTPUT_PATH = path.join(
+  ROOT_DIR,
+  "src",
+  "lib",
+  "hero-sprites.generated.json",
+);
 
 const IMAGE_EXTENSIONS = new Set([".webp", ".png"]);
 const AUDIO_EXTENSIONS = new Set([".mp3", ".ogg", ".wav"]);
-const GENDERS: readonly CharacterGender[] = ["male", "female"];
 const LEVELS: readonly JlptLevel[] = ["N5", "N4", "N3", "N2", "N1"];
 
 interface StaticAssetManifestFile {
   character: Record<CharacterGender, CharacterSpriteManifest>;
+  heroes: Record<HeroId, CharacterSpriteManifest>;
   zones: Record<
     JlptLevel,
     Pick<
@@ -118,23 +130,30 @@ function sortBossCandidates(files: Candidate[]): string[] {
 export function buildStaticAssetManifest(
   publicRoot = PUBLIC_DIR,
 ): StaticAssetManifestFile {
-  const character = {} as Record<CharacterGender, CharacterSpriteManifest>;
+  const heroes = {} as Record<HeroId, CharacterSpriteManifest>;
 
-  for (const gender of GENDERS) {
-    const prefix = gender === "male" ? "male" : "female";
+  for (const heroId of HERO_IDS) {
+    const { dir, prefix } = HERO_SPRITE_FOLDERS[heroId];
     const files = scanImages(
-      path.join(publicRoot, "character", gender),
-      `/character/${gender}`,
+      path.join(publicRoot, "character", dir),
+      `/character/${dir}`,
     );
-    character[gender] = {
+    heroes[heroId] = {
       portrait: files.find((f) => f.baseName === prefix)?.publicPath ?? null,
       idle: matchFrames(files, new RegExp(`^${prefix}_idle\\d*$`)),
       run: matchFrames(files, new RegExp(`^${prefix}_run\\d*$`)),
       attack: matchFrames(files, new RegExp(`^${prefix}_att\\d*$`)),
       hurt: matchFrames(files, new RegExp(`^${prefix}_hurt\\d*$`)),
       jump: matchFrames(files, new RegExp(`^${prefix}_jump\\d*$`)),
+      skill: matchFrames(files, new RegExp(`^${prefix}_skill\\d*$`)),
+      fx: matchFrames(files, new RegExp(`^${prefix}_fx\\d*$`)),
     };
   }
+
+  const character: Record<CharacterGender, CharacterSpriteManifest> = {
+    male: heroes.kenji,
+    female: heroes.yuki,
+  };
 
   const sharedMonsters = scanImages(
     path.join(publicRoot, "monsters"),
@@ -253,6 +272,7 @@ export function buildStaticAssetManifest(
 
   return {
     character,
+    heroes,
     zones,
     audioTracks,
     jaAudioFiles,
@@ -268,9 +288,15 @@ export function buildStaticAssetManifest(
 export function writeStaticAssetManifest(
   publicRoot = PUBLIC_DIR,
   outFile = OUTPUT_PATH,
+  heroOutFile = HERO_SPRITES_OUTPUT_PATH,
 ): StaticAssetManifestFile {
   const manifest = buildStaticAssetManifest(publicRoot);
   fs.writeFileSync(outFile, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+  fs.writeFileSync(
+    heroOutFile,
+    `${JSON.stringify(manifest.heroes, null, 2)}\n`,
+    "utf8",
+  );
   return manifest;
 }
 

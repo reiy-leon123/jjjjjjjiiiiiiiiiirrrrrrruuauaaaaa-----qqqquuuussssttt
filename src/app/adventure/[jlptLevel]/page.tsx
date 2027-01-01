@@ -4,7 +4,11 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdventureClient } from "@/components/game/AdventureClient";
-import { db, JLPT_LEVELS, stageProgress } from "@/db";
+import { adventureLogs, db, JLPT_LEVELS, stageProgress } from "@/db";
+import {
+  getOrInitEncounterState,
+  parseActiveSkillBuff,
+} from "@/lib/adventure-encounter";
 import { requireCharacterPage } from "@/lib/character-service";
 import { getHighestUnlockedStage } from "@/lib/combat";
 import { getEquippedAuraColorHex } from "@/lib/mp-service";
@@ -63,24 +67,46 @@ export default async function AdventureZonePage({
     getHighestUnlockedStage(stage?.highestCheckpoint ?? 0),
   );
 
-  const [manifest, bonuses, consumables, slashAuraColor, initialBriefing] =
-    await Promise.all([
-      Promise.resolve(
-        resolveAdventureAssetManifest(character.gender, jlptLevel),
-      ),
-      getEquippedBonuses(character.id),
-      getOwnedConsumables(character.id),
-      getEquippedAuraColorHex(character.id).catch((err) => {
-        console.error("[AdventureZonePage] gagal memuat warna aura:", err);
-        return null;
-      }),
-      getStageBriefingData({
-        characterId: character.id,
+  const [
+    manifest,
+    bonuses,
+    consumables,
+    slashAuraColor,
+    initialBriefing,
+    encounterState,
+    adventureLogSample,
+  ] = await Promise.all([
+    Promise.resolve(
+      resolveAdventureAssetManifest(
+        character.heroId ?? character.gender,
         jlptLevel,
-        stage: stage?.currentStage ?? 1,
-        highestUnlockedStage,
-      }),
-    ]);
+      ),
+    ),
+    getEquippedBonuses(character.id),
+    getOwnedConsumables(character.id),
+    getEquippedAuraColorHex(character.id).catch((err) => {
+      console.error("[AdventureZonePage] gagal memuat warna aura:", err);
+      return null;
+    }),
+    getStageBriefingData({
+      characterId: character.id,
+      jlptLevel,
+      stage: stage?.currentStage ?? 1,
+      highestUnlockedStage,
+    }),
+    getOrInitEncounterState(
+      character.id,
+      jlptLevel,
+      stage?.lastCheckpoint ?? 0,
+    ),
+    db
+      .select({ id: adventureLogs.id })
+      .from(adventureLogs)
+      .where(eq(adventureLogs.characterId, character.id))
+      .limit(1),
+  ]);
+  const showCombatQuickTip =
+    !character.onboardingCombatTipDone && adventureLogSample.length === 0;
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-3 py-2.5 sm:px-6 sm:py-3">
@@ -120,6 +146,11 @@ export default async function AdventureZonePage({
           initialConsumables={consumables}
           initialBriefing={initialBriefing}
           slashAuraColor={slashAuraColor}
+          initialSpiritGauge={encounterState.spiritGauge}
+          initialSkillBuff={parseActiveSkillBuff(
+            encounterState.activeSkillBuffJson,
+          )}
+          showCombatQuickTip={showCombatQuickTip}
         />
       ) : null}
     </main>

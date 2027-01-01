@@ -5,6 +5,7 @@ import {
   characters,
   db,
   learningHistory,
+  lessonProgress,
   questions,
   srsCards,
   stageProgress,
@@ -18,6 +19,7 @@ import type {
 import {
   clampEncounterIndex,
   getEncounterSlotBit,
+  parseActiveSkillBuff,
 } from "@/lib/adventure-encounter";
 import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
@@ -27,6 +29,8 @@ import {
   verifyChallengeToken,
 } from "@/lib/challenge-token";
 import {
+  applyGuardBreakToMonsterDamage,
+  applySpiritGaugeGain,
   calculateBossRageFailure,
   calculateBossRagePlayerDamage,
   calculateBossRagePlayerHeal,
@@ -34,6 +38,7 @@ import {
   calculateExpAndLevelUp,
   calculateMonsterDamage,
   calculatePlayerDamage,
+  calculateSpiritGaugeGain,
   calculateSrsNextReview,
   clampTimeRatio,
   EXP_REWARDS,
@@ -45,10 +50,18 @@ import {
   type MonsterSpec,
 } from "@/lib/combat";
 import { gradeFromAdventureAnswer, scheduleFsrsCard } from "@/lib/fsrs";
+import {
+  isDailyTargetClaimedTodayInTx,
+  recordDailyStudyProgressInTx,
+} from "@/lib/goal-service";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
 import { buildCardKey } from "@/lib/question-engine";
 import { enforceRateLimit, RATE_LIMIT_POLICIES } from "@/lib/rate-limit";
 import { getEquippedBonuses } from "@/lib/shop-service";
+import {
+  formatDateWib,
+  resolveLessonMasteryTransition,
+} from "@/lib/study-goal";
 import { submitAnswerSchema } from "@/lib/validators";
 
 function parseJsonStringArray(raw: string): string[] {
@@ -170,6 +183,7 @@ export async function POST(request: Request) {
   let explanation = "";
   let sourceType: SrsSourceType = "question";
   let sourceId = data.questionId;
+  let linkedLessonId: string | null = null;
   let cardKey = buildCardKey("question", data.questionId, "mixed");
   let direction: StudyMode = "mixed";
   let srsJlptLevel: LessonJlptLevel = data.jlptLevel;
@@ -186,6 +200,7 @@ export async function POST(request: Request) {
     explanation = sealed.explanation;
     sourceType = sealed.sourceType;
     sourceId = sealed.sourceId;
+    linkedLessonId = sealed.sourceType === "lesson" ? sealed.sourceId : null;
     cardKey = sealed.cardKey;
     direction = sealed.direction;
     srsJlptLevel =
@@ -225,6 +240,7 @@ export async function POST(request: Request) {
     explanation = question.explanation;
     sourceType = "question";
     sourceId = question.id;
+    linkedLessonId = question.lessonId ?? null;
     cardKey = buildCardKey("question", question.id, "mixed");
     direction = "mixed";
     srsJlptLevel = question.jlptLevel;
@@ -339,6 +355,12 @@ export async function POST(request: Request) {
     let leveledUp = false;
     let levelsGained = 0;
     let isGameOver = false;
+    let spiritGain = 0;
+    let guardBreakApplied = false;
+    let nextActiveSkillBuffJson = claimedEncounter.activeSkillBuffJson;
+    const currentBuff = parseActiveSkillBuff(
+      claimedEncounter.activeSkillBuffJson,
+    );
 
     let nextLevel = character.level;
     let nextExp = character.exp;
@@ -423,6 +445,7 @@ export async function POST(request: Request) {
       nextStageHp = levelResult.currentHp;
       leveledUp = levelResult.leveledUp;
       levelsGained = levelResult.levelsGained;
+      spiritGain = calculateSpiritGaugeGain(true, remainingTimeRatio);
     } else if (isBossRage) {
       const rageFail = calculateBossRageFailure({
         monsterAtk: monster.atk,
@@ -433,6 +456,11 @@ export async function POST(request: Request) {
         armorBonus: bonuses.armorBonus,
       });
       damageTaken = rageFail.damageTaken;
+      if (currentBuff?.type === "fist_guard_break") {
+        damageTaken = applyGuardBreakToMonsterDamage(damageTaken, true);
+        guardBreakApplied = true;
+        nextActiveSkillBuffJson = null;
+      }
       bossHealedAmount = rageFail.bossHealedAmount;
       monsterHpAfter = rageFail.bossHpAfter;
       nextStageHp = Math.max(0, stage.currentHp - damageTaken);
@@ -452,8 +480,20 @@ export async function POST(request: Request) {
       damageTaken = calculateMonsterDamage(monster.atk, character.def, {
         armorBonus: bonuses.armorBonus,
       });
+      if (currentBuff?.type === "fist_guard_break") {
+        damageTaken = applyGuardBreakToMonsterDamage(damageTaken, true);
+        guardBreakApplied = true;
+        nextActiveSkillBuffJson = null;
+      }
       nextStageHp = Math.max(0, stage.currentHp - damageTaken);
       isGameOver = nextStageHp <= 0;
+    }
+
+    const nextSpiritGauge = isGameOver
+      ? 0
+      : applySpiritGaugeGain(claimedEncounter.spiritGauge, spiritGain);
+    if (isGameOver) {
+      nextActiveSkillBuffJson = null;
     }
 
     const coinsGained = calculateCoinReward(
@@ -535,6 +575,8 @@ export async function POST(request: Request) {
           claimedEncounter.questionsCorrectInSegment + (isCorrect ? 1 : 0),
         questionsWrongInSegment:
           claimedEncounter.questionsWrongInSegment + (isCorrect ? 0 : 1),
+        spiritGauge: nextSpiritGauge,
+        activeSkillBuffJson: nextActiveSkillBuffJson,
         updatedAt: now,
       })
       .where(eq(adventureEncounters.id, claimedEncounter.id));
@@ -660,10 +702,85 @@ export async function POST(request: Request) {
       }
     }
 
+    let newMasteredDelta = 0;
+    const todayWib = formatDateWib(now);
+    if (isCorrect && linkedLessonId) {
+      const [existingLessonProg] = await tx
+        .select({
+          id: lessonProgress.id,
+          status: lessonProgress.status,
+          practiceCount: lessonProgress.practiceCount,
+          firstMasteredDateWib: lessonProgress.firstMasteredDateWib,
+        })
+        .from(lessonProgress)
+        .where(
+          and(
+            eq(lessonProgress.characterId, character.id),
+            eq(lessonProgress.lessonId, linkedLessonId),
+          ),
+        )
+        .limit(1);
+
+      const nextPractice = (existingLessonProg?.practiceCount ?? 0) + 1;
+      const shouldPromote =
+        existingLessonProg?.status === "learning" &&
+        nextPractice >= 3 &&
+        fsrsRating >= 3;
+      const nextLessonStatus = shouldPromote
+        ? "mastered"
+        : existingLessonProg?.status === "new" || !existingLessonProg
+          ? "learning"
+          : existingLessonProg.status;
+      const dailyTargetClaimedToday = shouldPromote
+        ? await isDailyTargetClaimedTodayInTx(tx, character.id, todayWib)
+        : false;
+      const masteryTransition = resolveLessonMasteryTransition({
+        prevStatus: existingLessonProg?.status ?? null,
+        prevFirstMasteredDateWib:
+          existingLessonProg?.firstMasteredDateWib ?? null,
+        nextStatus: nextLessonStatus,
+        todayWib,
+        dailyTargetClaimedToday,
+      });
+      newMasteredDelta = masteryTransition.newMasteredDelta;
+
+      if (existingLessonProg) {
+        await tx
+          .update(lessonProgress)
+          .set({
+            status: nextLessonStatus,
+            practiceCount: nextPractice,
+            firstMasteredDateWib: masteryTransition.firstMasteredDateWib,
+            updatedAt: now,
+          })
+          .where(eq(lessonProgress.id, existingLessonProg.id));
+      } else {
+        await tx.insert(lessonProgress).values({
+          id: `lp-${randomUUID()}`,
+          characterId: character.id,
+          lessonId: linkedLessonId,
+          status: nextLessonStatus,
+          practiceCount: nextPractice,
+          firstMasteredDateWib: masteryTransition.firstMasteredDateWib,
+          updatedAt: now,
+        });
+      }
+    }
+
+    const newlyCompletedMissions = isCorrect
+      ? await recordDailyStudyProgressInTx(tx, {
+          characterId: character.id,
+          nowMs: now,
+          newMasteredDelta,
+          questionsCorrectDelta: 1,
+        })
+      : [];
+
     return {
       conflict: false as const,
       charRow: charRow as typeof characters.$inferSelect | undefined,
       scheduled,
+      newlyCompletedMissions,
       damageDealt,
       damageTaken,
       isCritical,
@@ -680,6 +797,10 @@ export async function POST(request: Request) {
       leveledUp,
       levelsGained,
       isGameOver,
+      spiritGauge: nextSpiritGauge,
+      spiritGain,
+      guardBreakApplied,
+      activeSkillBuff: parseActiveSkillBuff(nextActiveSkillBuffJson),
       nextLevel,
       nextExp,
       nextMaxHp,
@@ -721,6 +842,10 @@ export async function POST(request: Request) {
     leveledUp: txResult.leveledUp,
     levelsGained: txResult.levelsGained,
     isGameOver: txResult.isGameOver,
+    spiritGauge: txResult.spiritGauge,
+    spiritGain: txResult.spiritGain,
+    guardBreakApplied: txResult.guardBreakApplied,
+    activeSkillBuff: txResult.activeSkillBuff,
     srsFeedback: {
       cardKey,
       rating: fsrsRating,
@@ -739,5 +864,6 @@ export async function POST(request: Request) {
       lastPlayedJlpt: data.jlptLevel,
     },
     updatedStageHp: txResult.nextStageHp,
+    newlyCompletedMissions: txResult.newlyCompletedMissions,
   });
 }

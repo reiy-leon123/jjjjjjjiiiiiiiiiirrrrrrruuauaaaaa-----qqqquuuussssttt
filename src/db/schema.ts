@@ -32,6 +32,9 @@ export const SRS_CARD_STATES = [
 ] as const;
 export type SrsCardState = (typeof SRS_CARD_STATES)[number];
 
+export const HERO_IDS = ["kenji", "yuki", "fist", "onmyouji"] as const;
+export type HeroId = (typeof HERO_IDS)[number];
+
 export type CharacterGender = "male" | "female";
 export type LessonCategory = "hiragana" | "katakana" | "kanji";
 export type LessonJlptLevel = "BASIC" | JlptLevel;
@@ -58,6 +61,21 @@ export const HONOR_ITEM_TYPES = [
   "emote_pack",
 ] as const;
 export type HonorItemType = (typeof HONOR_ITEM_TYPES)[number];
+
+export const GOAL_MODES = ["deadline", "daily_quota"] as const;
+export type GoalMode = (typeof GOAL_MODES)[number];
+
+export const STUDY_GOAL_TARGETS = ["KANA", "N5", "N4", "N3", "N2"] as const;
+export type StudyGoalTargetJlpt = (typeof STUDY_GOAL_TARGETS)[number];
+
+export const DAILY_MISSION_KEYS = [
+  "daily_target",
+  "dojo_practice",
+  "combat_skill",
+  "all_clear",
+  "streak_7",
+] as const;
+export type DailyMissionKey = (typeof DAILY_MISSION_KEYS)[number];
 
 // --- Tabel Autentikasi Better Auth (Drizzle Adapter SQLite) ---
 
@@ -158,6 +176,7 @@ export const characters = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    heroId: text("hero_id").$type<HeroId>().notNull().default("kenji"),
     gender: text("gender").$type<CharacterGender>().notNull(),
     level: integer("level").notNull().default(1),
     exp: integer("exp").notNull().default(0),
@@ -173,6 +192,19 @@ export const characters = sqliteTable(
       .$type<StudyMode>()
       .notNull()
       .default("mixed"),
+    onboardingGoalDone: integer("onboarding_goal_done", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    onboardingHubTourDone: integer("onboarding_hub_tour_done", {
+      mode: "boolean",
+    })
+      .notNull()
+      .default(false),
+    onboardingCombatTipDone: integer("onboarding_combat_tip_done", {
+      mode: "boolean",
+    })
+      .notNull()
+      .default(false),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -259,6 +291,8 @@ export const lessonProgress = sqliteTable(
       .references(() => lessons.id, { onDelete: "cascade" }),
     status: text("status").$type<LessonStatus>().notNull().default("new"),
     practiceCount: integer("practice_count").notNull().default(0),
+    bestStrokeScore: integer("best_stroke_score").notNull().default(0),
+    firstMasteredDateWib: text("first_mastered_date_wib"),
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [
@@ -520,6 +554,7 @@ export const shadowRecordings = sqliteTable(
       .notNull()
       .references(() => characters.id, { onDelete: "cascade" }),
     characterName: text("character_name").notNull(),
+    heroId: text("hero_id").$type<HeroId>(),
     gender: text("gender").$type<CharacterGender>().notNull(),
     jlptLevel: text("jlpt_level").$type<JlptLevel>().notNull(),
     mmrSnapshot: integer("mmr_snapshot").notNull(),
@@ -614,6 +649,8 @@ export const adventureEncounters = sqliteTable(
     questionsWrongInSegment: integer("questions_wrong_in_segment")
       .notNull()
       .default(0),
+    spiritGauge: integer("spirit_gauge").notNull().default(0),
+    activeSkillBuffJson: text("active_skill_buff_json"),
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [
@@ -685,3 +722,84 @@ export const chatSanctions = sqliteTable(
 
 export type ChatUserBlock = typeof chatUserBlocks.$inferSelect;
 export type ChatSanction = typeof chatSanctions.$inferSelect;
+
+// --- 3 Tabel Target Belajar, Log Harian & Klaim Misi (Fase 8C) ---
+
+export const studyGoals = sqliteTable("study_goals", {
+  characterId: text("character_id")
+    .primaryKey()
+    .references(() => characters.id, { onDelete: "cascade" }),
+  goalMode: text("goal_mode")
+    .$type<GoalMode>()
+    .notNull()
+    .default("daily_quota"),
+  targetJlpt: text("target_jlpt")
+    .$type<StudyGoalTargetJlpt>()
+    .notNull()
+    .default("N5"),
+  targetDays: integer("target_days"),
+  targetDeadlineDate: text("target_deadline_date"),
+  dailyTargetCount: integer("daily_target_count").notNull().default(5),
+  currentStreak: integer("current_streak").notNull().default(0),
+  longestStreak: integer("longest_streak").notNull().default(0),
+  lastStreakDate: text("last_streak_date"),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const dailyStudyLogs = sqliteTable(
+  "daily_study_logs",
+  {
+    id: text("id").primaryKey(),
+    characterId: text("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    dateWib: text("date_wib").notNull(),
+    newMasteredCount: integer("new_mastered_count").notNull().default(0),
+    dojoPracticesCount: integer("dojo_practices_count").notNull().default(0),
+    dojoQuizzesCount: integer("dojo_quizzes_count").notNull().default(0),
+    questionsCorrectCount: integer("questions_correct_count")
+      .notNull()
+      .default(0),
+    skillsCastCount: integer("skills_cast_count").notNull().default(0),
+    targetSnapshotCount: integer("target_snapshot_count").notNull().default(5),
+    targetMet: integer("target_met", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("daily_study_logs_char_date_uidx").on(
+      table.characterId,
+      table.dateWib,
+    ),
+    index("daily_study_logs_char_date_idx").on(
+      table.characterId,
+      table.dateWib,
+    ),
+  ],
+);
+
+export const dailyMissionClaims = sqliteTable(
+  "daily_mission_claims",
+  {
+    id: text("id").primaryKey(),
+    characterId: text("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    dateWib: text("date_wib").notNull(),
+    missionKey: text("mission_key").$type<DailyMissionKey>().notNull(),
+    rewardCoins: integer("reward_coins").notNull(),
+    claimedAt: integer("claimed_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("daily_mission_claims_char_date_key_uidx").on(
+      table.characterId,
+      table.dateWib,
+      table.missionKey,
+    ),
+  ],
+);
+
+export type StudyGoal = typeof studyGoals.$inferSelect;
+export type DailyStudyLog = typeof dailyStudyLogs.$inferSelect;
+export type DailyMissionClaim = typeof dailyMissionClaims.$inferSelect;

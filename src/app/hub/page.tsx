@@ -3,6 +3,7 @@ import {
   getHubProgressBundle,
   requireCharacterPage,
 } from "@/lib/character-service";
+import { getGoalDashboardData, hasCharacterActivity } from "@/lib/goal-service";
 import { EMPTY_EQUIPPED_COSMETICS } from "@/lib/mp-cosmetics";
 import { getWeeklyRaidBoss } from "@/lib/mp-raid-rotation";
 import { getRankByMmr } from "@/lib/mp-ranking";
@@ -20,18 +21,21 @@ interface HubPageProps {
 
 export default async function HubPage({ searchParams }: HubPageProps) {
   const { session, character } = await requireCharacterPage();
-  const [params, bundle, bonuses, mpSummary] = await Promise.all([
-    searchParams,
-    getHubProgressBundle(character.id),
-    getEquippedBonuses(character.id),
-    getCharacterMultiplayerSummary(character.id).catch((err) => {
-      console.error(
-        "[HubPage] Gagal memuat ringkasan multiplayer (pastikan bun run db:push sudah dijalankan di Turso):",
-        err,
-      );
-      return null;
-    }),
-  ]);
+  const [params, bundle, bonuses, mpSummary, goalDashboard, isLegacyAccount] =
+    await Promise.all([
+      searchParams,
+      getHubProgressBundle(character.id),
+      getEquippedBonuses(character.id),
+      getCharacterMultiplayerSummary(character.id).catch((err) => {
+        console.error(
+          "[HubPage] Gagal memuat ringkasan multiplayer (pastikan bun run db:push sudah dijalankan di Turso):",
+          err,
+        );
+        return null;
+      }),
+      getGoalDashboardData(character.id),
+      hasCharacterActivity(character.id),
+    ]);
   const weeklyRaidBoss = getWeeklyRaidBoss();
   const fallbackRank = getRankByMmr(0);
   const accountBanner = getHubAccountBanner(
@@ -49,6 +53,8 @@ export default async function HubPage({ searchParams }: HubPageProps) {
       saveSlotCount={bundle.saveSlotCount}
       adventureLogCount={bundle.adventureLogCount}
       bonuses={bonuses}
+      goalDashboard={goalDashboard}
+      isLegacyAccount={isLegacyAccount}
       mpSummary={{
         honorTokens: mpSummary?.honorTokens ?? 0,
         rankName: mpSummary?.highestRank.name ?? fallbackRank.name,

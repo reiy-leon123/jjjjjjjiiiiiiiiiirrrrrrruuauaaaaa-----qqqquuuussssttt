@@ -1,8 +1,12 @@
 import { z } from "zod";
 import {
+  DAILY_MISSION_KEYS,
+  GOAL_MODES,
+  HERO_IDS,
   JLPT_LEVELS,
   type JlptLevel,
   QUESTION_FORMATS,
+  STUDY_GOAL_TARGETS,
   STUDY_MODES,
   type StudyMode,
 } from "@/db/schema";
@@ -11,6 +15,7 @@ import { expToNextLevel } from "./combat";
 export { expToNextLevel };
 
 export const jlptLevelSchema = z.enum(JLPT_LEVELS);
+export const heroIdSchema = z.enum(HERO_IDS);
 export const characterGenderSchema = z.enum(["male", "female"]);
 export const studyModeSchema = z.enum(STUDY_MODES);
 export const questionFormatSchema = z.enum(QUESTION_FORMATS);
@@ -40,9 +45,13 @@ export const characterNameSchema = z
 export const createCharacterSchema = z
   .object({
     name: characterNameSchema,
-    gender: characterGenderSchema,
+    heroId: heroIdSchema.optional(),
+    gender: characterGenderSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.heroId !== undefined || v.gender !== undefined, {
+    message: "Pilih karakter terlebih dahulu.",
+  });
 
 export type CreateCharacterInput = z.infer<typeof createCharacterSchema>;
 
@@ -84,17 +93,56 @@ export const submitAnswerSchema = z
 export const updateCharacterPreferencesSchema = z
   .object({
     preferredStudyMode: studyModeSchema.optional(),
+    heroId: heroIdSchema.optional(),
     gender: characterGenderSchema.optional(),
     name: characterNameSchema.optional(),
+    onboardingGoalDone: z.boolean().optional(),
+    onboardingHubTourDone: z.boolean().optional(),
+    onboardingCombatTipDone: z.boolean().optional(),
   })
   .strict()
   .refine(
     (v) =>
       v.preferredStudyMode !== undefined ||
+      v.heroId !== undefined ||
       v.gender !== undefined ||
-      v.name !== undefined,
+      v.name !== undefined ||
+      v.onboardingGoalDone !== undefined ||
+      v.onboardingHubTourDone !== undefined ||
+      v.onboardingCombatTipDone !== undefined,
     { message: "Minimal satu perubahan karakter harus disertakan." },
   );
+
+export const goalModeSchema = z.enum(GOAL_MODES);
+export const studyGoalTargetJlptSchema = z.enum(STUDY_GOAL_TARGETS);
+export const dailyMissionKeySchema = z.enum(DAILY_MISSION_KEYS);
+
+export const putStudyGoalSchema = z
+  .object({
+    goalMode: goalModeSchema,
+    targetJlpt: studyGoalTargetJlptSchema,
+    targetDays: z.number().int().min(7).max(730).nullable().optional(),
+    dailyTargetCount: z.number().int().min(1).max(50).optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      (v.goalMode === "deadline" &&
+        typeof v.targetDays === "number" &&
+        v.targetDays >= 7 &&
+        v.targetDays <= 730) ||
+      (v.goalMode === "daily_quota" &&
+        typeof v.dailyTargetCount === "number" &&
+        v.dailyTargetCount >= 1 &&
+        v.dailyTargetCount <= 50),
+    { message: "Isi durasi tenggat (7–730 hari) atau kuota harian (1–50)." },
+  );
+
+export const claimMissionSchema = z
+  .object({
+    missionKey: dailyMissionKeySchema,
+  })
+  .strict();
 
 export const srsOverrideSchema = z
   .object({
@@ -173,11 +221,45 @@ export const dojoLessonsQuerySchema = z
   })
   .strict();
 
+export const userStrokePointSchema = z
+  .object({
+    x: z.number().finite().min(0).max(100),
+    y: z.number().finite().min(0).max(100),
+  })
+  .strict();
+
+export const userStrokesSchema = z
+  .array(z.array(userStrokePointSchema).min(1).max(64))
+  .max(32);
+
+export const skillTriggerModeSchema = z.enum(["writing", "mcq"]);
+
+export const skillChallengeRequestSchema = z
+  .object({
+    jlptLevel: jlptLevelSchema,
+    triggerMode: skillTriggerModeSchema,
+    studyMode: studyModeSchema.optional(),
+  })
+  .strict();
+
+export const skillResolveRequestSchema = z
+  .object({
+    jlptLevel: jlptLevelSchema,
+    challengeToken: z.string().min(10).max(2400),
+    triggerMode: skillTriggerModeSchema,
+    strokes: userStrokesSchema.optional(),
+    usedGuide: z.boolean().optional(),
+    selectedIndex: z.number().int().min(0).max(3).nullable().optional(),
+    timedOut: z.boolean().optional(),
+  })
+  .strict();
+
 export const updateDojoProgressSchema = z
   .object({
     lessonId: z.string().min(1).max(64),
     status: lessonStatusSchema.optional(),
     incrementPractice: z.boolean().default(false),
+    strokes: userStrokesSchema.optional(),
   })
   .strict()
   .refine((v) => v.status !== undefined || v.incrementPractice === true, {

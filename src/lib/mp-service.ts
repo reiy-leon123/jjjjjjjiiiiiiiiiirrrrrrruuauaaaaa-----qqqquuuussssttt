@@ -7,6 +7,7 @@ import {
   characterMpMeta,
   characters,
   db,
+  type HeroId,
   type HonorItemType,
   honorShopItems,
   type JlptLevel,
@@ -18,6 +19,7 @@ import {
   shadowRecordings,
   srsCards,
 } from "@/db";
+import { resolveHeroId } from "./assets";
 import { calculateExpAndLevelUp, calculateSrsNextReview } from "./combat";
 import { scheduleFsrsCard } from "./fsrs";
 import {
@@ -547,6 +549,7 @@ export async function finalizeMultiplayerMatch(
             id: `shd-${randomUUID()}`,
             characterId: charRow.id,
             characterName: charRow.name,
+            heroId: resolveHeroId(charRow.heroId, charRow.gender),
             gender: charRow.gender,
             jlptLevel: payload.jlptLevel,
             mmrSnapshot: deltaResult.mmrAfter,
@@ -750,6 +753,7 @@ export interface LeaderboardEntryDTO {
   rankPosition: number | null;
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   mmr: number;
@@ -834,6 +838,7 @@ export async function getMultiplayerLeaderboard(params: {
             .select({
               characterId: multiplayerRanks.characterId,
               name: characters.name,
+              heroId: characters.heroId,
               gender: characters.gender,
               level: characters.level,
               mmr: multiplayerRanks.mmr,
@@ -872,6 +877,7 @@ export async function getMultiplayerLeaderboard(params: {
             .select({
               characterId: multiplayerRanks.characterId,
               name: characters.name,
+              heroId: characters.heroId,
               gender: characters.gender,
               level: characters.level,
               mmr: multiplayerRanks.mmr,
@@ -901,6 +907,7 @@ export async function getMultiplayerLeaderboard(params: {
         .select({
           id: characters.id,
           name: characters.name,
+          heroId: characters.heroId,
           gender: characters.gender,
           level: characters.level,
         })
@@ -948,6 +955,7 @@ export async function getMultiplayerLeaderboard(params: {
     return {
       characterId: row.characterId,
       name: row.name,
+      heroId: resolveHeroId(row.heroId, row.gender),
       gender: row.gender,
       level: row.level,
       mmr: effective.mmr,
@@ -1004,6 +1012,7 @@ export async function getMultiplayerLeaderboard(params: {
         rankPosition: null,
         characterId: selfChar.id,
         name: selfChar.name,
+        heroId: resolveHeroId(selfChar.heroId, selfChar.gender),
         gender: selfChar.gender,
         level: selfChar.level,
         mmr: effective.mmr,

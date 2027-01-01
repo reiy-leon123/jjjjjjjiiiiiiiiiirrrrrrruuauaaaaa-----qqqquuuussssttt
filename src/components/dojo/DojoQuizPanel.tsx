@@ -28,6 +28,7 @@ import {
   type DojoQuizType,
 } from "@/lib/dojo-quiz";
 import type { DojoLessonDTO } from "@/lib/dojo-service";
+import type { NewlyCompletedMissionDTO } from "@/lib/goal-service";
 import {
   isContinueShortcut,
   OPTION_SHORTCUT_KEYS,
@@ -44,6 +45,7 @@ export interface UpdatedLessonProgressItem {
 interface DojoQuizPanelProps {
   lessons: DojoLessonDTO[];
   onProgressUpdated: (updates: UpdatedLessonProgressItem[]) => void;
+  onMissionsCompleted?: (missions: NewlyCompletedMissionDTO[]) => void;
   onExitToCards: () => void;
 }
 
@@ -58,6 +60,7 @@ const QUIZ_COUNTS = [5, 10, 15, 20] as const;
 export function DojoQuizPanel({
   lessons,
   onProgressUpdated,
+  onMissionsCompleted,
   onExitToCards,
 }: DojoQuizPanelProps) {
   const isSubmittingRef = useRef(false);
@@ -202,6 +205,7 @@ export function DojoQuizPanel({
         });
         const json = (await res.json()) as {
           updatedProgress?: UpdatedLessonProgressItem[];
+          newlyCompletedMissions?: NewlyCompletedMissionDTO[];
           error?: { message?: string };
         };
 
@@ -214,6 +218,12 @@ export function DojoQuizPanel({
         }
 
         onProgressUpdated(json.updatedProgress);
+        if (
+          json.newlyCompletedMissions &&
+          json.newlyCompletedMissions.length > 0
+        ) {
+          onMissionsCompleted?.(json.newlyCompletedMissions);
+        }
         if (promoteCorrectToMastered) {
           setPromotedMastered(true);
           setSaveMessage({
@@ -237,7 +247,7 @@ export function DojoQuizPanel({
         setIsSaving(false);
       }
     },
-    [onProgressUpdated],
+    [onMissionsCompleted, onProgressUpdated],
   );
 
   // Auto-play audio saat soal Listening muncul

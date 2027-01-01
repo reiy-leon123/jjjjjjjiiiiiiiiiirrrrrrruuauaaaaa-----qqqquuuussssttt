@@ -1,4 +1,4 @@
-import type { CharacterGender, JlptLevel } from "@/db/schema";
+import type { CharacterGender, HeroId, JlptLevel } from "@/db/schema";
 import type { EquippedCosmeticsSnapshot } from "./mp-cosmetics";
 
 export type GlobalChatChannel = "umum" | "cari-party";
@@ -7,6 +7,7 @@ export type ChatDifficulty = "normal" | "hard" | "extreme";
 export interface ChatSenderView {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   titleLabel: string | null;
@@ -96,6 +97,7 @@ export interface RoomKickedNotice {
 export interface BlockedCharacterItem {
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   blockedAt: number;

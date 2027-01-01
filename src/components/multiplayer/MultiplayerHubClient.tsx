@@ -22,7 +22,7 @@ import {
   useState,
 } from "react";
 import { AudioToggle } from "@/components/ui/AudioToggle";
-import type { CharacterGender, JlptLevel } from "@/db/schema";
+import type { CharacterGender, HeroId, JlptLevel } from "@/db/schema";
 import { JLPT_LEVELS } from "@/db/schema";
 import { audioEngine } from "@/lib/audio";
 import {
@@ -77,6 +77,7 @@ interface MultiplayerHubClientProps {
   character: {
     id: string;
     name: string;
+    heroId?: HeroId;
     gender: CharacterGender;
     level: number;
   };

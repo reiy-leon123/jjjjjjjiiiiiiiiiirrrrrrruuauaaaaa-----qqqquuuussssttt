@@ -4,7 +4,15 @@ import { db, lessonProgress, lessons, srsCards } from "@/db";
 import { apiError, noStoreJson, parseJsonBodySafe } from "@/lib/api-response";
 import { requireOwnedCharacter } from "@/lib/auth-guard";
 import { scheduleFsrsCard } from "@/lib/fsrs";
+import {
+  isDailyTargetClaimedTodayInTx,
+  recordDailyStudyProgressInTx,
+} from "@/lib/goal-service";
 import { assertSameOriginMutation } from "@/lib/origin-guard";
+import {
+  formatDateWib,
+  resolveLessonMasteryTransition,
+} from "@/lib/study-goal";
 import { practiceRateSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
@@ -124,16 +132,39 @@ export async function POST(request: Request) {
       )
       .limit(1);
 
+    const todayWib = formatDateWib(now);
+    let newMasteredDelta = 0;
+
     if (existingProgress) {
-      const nextStatus =
-        existingProgress.status === "new" && data.isCorrect
+      const nextPractice = existingProgress.practiceCount + 1;
+      const shouldPromote =
+        data.isCorrect &&
+        data.rating >= 3 &&
+        existingProgress.status === "learning" &&
+        nextPractice >= 3;
+      const nextStatus = shouldPromote
+        ? "mastered"
+        : existingProgress.status === "new" && data.isCorrect
           ? "learning"
           : existingProgress.status;
+      const dailyTargetClaimedToday = shouldPromote
+        ? await isDailyTargetClaimedTodayInTx(tx, auth.character.id, todayWib)
+        : false;
+      const masteryTransition = resolveLessonMasteryTransition({
+        prevStatus: existingProgress.status,
+        prevFirstMasteredDateWib: existingProgress.firstMasteredDateWib,
+        nextStatus,
+        todayWib,
+        dailyTargetClaimedToday,
+      });
+      newMasteredDelta = masteryTransition.newMasteredDelta;
+
       await tx
         .update(lessonProgress)
         .set({
           status: nextStatus,
-          practiceCount: existingProgress.practiceCount + 1,
+          practiceCount: nextPractice,
+          firstMasteredDateWib: masteryTransition.firstMasteredDateWib,
           updatedAt: now,
         })
         .where(eq(lessonProgress.id, existingProgress.id));
@@ -148,12 +179,22 @@ export async function POST(request: Request) {
       });
     }
 
-    return { srsFeedback };
+    const newlyCompletedMissions = data.isCorrect
+      ? await recordDailyStudyProgressInTx(tx, {
+          characterId: auth.character.id,
+          nowMs: now,
+          newMasteredDelta,
+          questionsCorrectDelta: 1,
+        })
+      : [];
+
+    return { srsFeedback, newlyCompletedMissions };
   });
 
   return noStoreJson({
     ok: true,
     synced: data.syncToSrs,
     srsFeedback: txResult.srsFeedback,
+    newlyCompletedMissions: txResult.newlyCompletedMissions,
   });
 }

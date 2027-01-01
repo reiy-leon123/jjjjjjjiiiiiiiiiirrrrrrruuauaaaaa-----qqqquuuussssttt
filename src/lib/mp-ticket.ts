@@ -1,5 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { CharacterGender, JlptLevel } from "@/db/schema";
+import {
+  type CharacterGender,
+  HERO_IDS,
+  type HeroId,
+  type JlptLevel,
+} from "@/db/schema";
 import type { EquippedCosmeticsSnapshot } from "./mp-cosmetics";
 import { resolveMultiplayerSecret } from "./mp-internal-guard";
 
@@ -21,6 +26,7 @@ export interface MultiplayerTicketInput {
   userId: string;
   characterId: string;
   name: string;
+  heroId?: HeroId;
   gender: CharacterGender;
   level: number;
   weaponBonus: number;
@@ -126,6 +132,14 @@ export function verifyMultiplayerTicket(
       typeof parsed.exp !== "number" ||
       !parsed.cosmetics ||
       !parsed.consumables
+    ) {
+      return { valid: false, reason: "malformed" };
+    }
+
+    if (
+      parsed.heroId !== undefined &&
+      (typeof parsed.heroId !== "string" ||
+        !(HERO_IDS as readonly string[]).includes(parsed.heroId))
     ) {
       return { valid: false, reason: "malformed" };
     }

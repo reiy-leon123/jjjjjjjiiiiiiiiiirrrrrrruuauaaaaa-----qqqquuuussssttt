@@ -209,4 +209,78 @@ describe("mp-ticket (Short-Lived JWT HS256)", () => {
     expect(rejected.valid).toBe(false);
     if (!rejected.valid) expect(rejected.reason).toBe("malformed");
   });
+
+  test("mendukung heroId opsional valid (fist/onmyouji), legacy tanpa heroId, dan menolak heroId invalid", () => {
+    const nowSec = 1_700_000_000;
+    const base = {
+      userId: "u-h",
+      characterId: "c-h",
+      name: "Hero",
+      gender: "male" as const,
+      level: 2,
+      weaponBonus: 0,
+      cosmetics: EMPTY_EQUIPPED_COSMETICS,
+      consumables: { onigiri: 0, timeScroll: 0 },
+    };
+
+    const fistTicket = signMultiplayerTicket(
+      { ...base, heroId: "fist" },
+      nowSec,
+      TEST_SECRET,
+    );
+    expect(fistTicket).not.toBeNull();
+    if (fistTicket) {
+      const res = verifyMultiplayerTicket(
+        fistTicket.ticket,
+        nowSec + 5,
+        TEST_SECRET,
+      );
+      expect(res.valid).toBe(true);
+      if (res.valid) expect(res.payload.heroId).toBe("fist");
+    }
+
+    const onmyoujiTicket = signMultiplayerTicket(
+      { ...base, gender: "female", heroId: "onmyouji" },
+      nowSec,
+      TEST_SECRET,
+    );
+    expect(onmyoujiTicket).not.toBeNull();
+    if (onmyoujiTicket) {
+      const res = verifyMultiplayerTicket(
+        onmyoujiTicket.ticket,
+        nowSec + 5,
+        TEST_SECRET,
+      );
+      expect(res.valid).toBe(true);
+      if (res.valid) expect(res.payload.heroId).toBe("onmyouji");
+    }
+
+    const legacyTicket = signMultiplayerTicket(base, nowSec, TEST_SECRET);
+    expect(legacyTicket).not.toBeNull();
+    if (legacyTicket) {
+      const res = verifyMultiplayerTicket(
+        legacyTicket.ticket,
+        nowSec + 5,
+        TEST_SECRET,
+      );
+      expect(res.valid).toBe(true);
+      if (res.valid) expect(res.payload.heroId).toBeUndefined();
+    }
+
+    const invalidTicket = signMultiplayerTicket(
+      { ...base, heroId: "ninja" as "kenji" },
+      nowSec,
+      TEST_SECRET,
+    );
+    expect(invalidTicket).not.toBeNull();
+    if (invalidTicket) {
+      const res = verifyMultiplayerTicket(
+        invalidTicket.ticket,
+        nowSec + 5,
+        TEST_SECRET,
+      );
+      expect(res.valid).toBe(false);
+      if (!res.valid) expect(res.reason).toBe("malformed");
+    }
+  });
 });

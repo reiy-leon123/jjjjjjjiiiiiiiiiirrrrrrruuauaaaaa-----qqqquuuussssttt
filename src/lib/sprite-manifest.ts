@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { CharacterGender, JlptLevel } from "@/db/schema";
+import type { CharacterGender, HeroId, JlptLevel } from "@/db/schema";
 import staticManifest from "./asset-manifest.generated.json";
 import { getAssetBaseUrl, resolveAssetUrl } from "./asset-url";
 
@@ -11,6 +11,43 @@ export interface CharacterSpriteManifest {
   attack: string[];
   hurt: string[];
   jump: string[];
+  skill: string[];
+  fx: string[];
+}
+
+export const HERO_SPRITE_FOLDERS: Record<
+  HeroId,
+  { dir: string; prefix: string }
+> = {
+  kenji: { dir: "male", prefix: "male" },
+  yuki: { dir: "female", prefix: "female" },
+  fist: { dir: "fist", prefix: "fist" },
+  onmyouji: { dir: "onmyouji", prefix: "onmyouji" },
+};
+
+const EMPTY_CHARACTER_SPRITE_MANIFEST: CharacterSpriteManifest = {
+  portrait: null,
+  idle: [],
+  run: [],
+  attack: [],
+  hurt: [],
+  jump: [],
+  skill: [],
+  fx: [],
+};
+
+function normalizeManifestHeroId(
+  heroOrGender: HeroId | CharacterGender,
+): HeroId {
+  if (
+    heroOrGender === "kenji" ||
+    heroOrGender === "yuki" ||
+    heroOrGender === "fist" ||
+    heroOrGender === "onmyouji"
+  ) {
+    return heroOrGender;
+  }
+  return heroOrGender === "female" ? "yuki" : "kenji";
 }
 
 export interface AdventureAssetManifest {
@@ -93,6 +130,8 @@ function mapCharacterManifest(
     attack: manifest.attack.map(mapUrl),
     hurt: manifest.hurt.map(mapUrl),
     jump: manifest.jump.map(mapUrl),
+    skill: (manifest.skill ?? []).map(mapUrl),
+    fx: (manifest.fx ?? []).map(mapUrl),
   };
 }
 
@@ -142,12 +181,46 @@ function sortBossFiles(files: CandidateFile[]): string[] {
     .map((f) => f.publicPath);
 }
 
+function getStaticHeroSpriteData(heroId: HeroId): CharacterSpriteManifest {
+  const withHeroes = staticManifest as {
+    heroes?: Partial<Record<HeroId, Partial<CharacterSpriteManifest>>>;
+    character: Record<CharacterGender, Partial<CharacterSpriteManifest>>;
+  };
+  const fromHeroes = withHeroes.heroes?.[heroId];
+  if (fromHeroes) {
+    return {
+      portrait: fromHeroes.portrait ?? null,
+      idle: fromHeroes.idle ?? [],
+      run: fromHeroes.run ?? [],
+      attack: fromHeroes.attack ?? [],
+      hurt: fromHeroes.hurt ?? [],
+      jump: fromHeroes.jump ?? [],
+      skill: fromHeroes.skill ?? [],
+      fx: fromHeroes.fx ?? [],
+    };
+  }
+  if (heroId === "kenji" || heroId === "yuki") {
+    const legacy = withHeroes.character[heroId === "yuki" ? "female" : "male"];
+    return {
+      portrait: legacy?.portrait ?? null,
+      idle: legacy?.idle ?? [],
+      run: legacy?.run ?? [],
+      attack: legacy?.attack ?? [],
+      hurt: legacy?.hurt ?? [],
+      jump: legacy?.jump ?? [],
+      skill: legacy?.skill ?? [],
+      fx: legacy?.fx ?? [],
+    };
+  }
+  return EMPTY_CHARACTER_SPRITE_MANIFEST;
+}
+
 function resolveStaticAdventureManifest(
-  gender: CharacterGender,
+  heroId: HeroId,
   jlptLevel: JlptLevel,
   baseUrl?: string,
 ): AdventureAssetManifest {
-  const charData = staticManifest.character[gender];
+  const charData = getStaticHeroSpriteData(heroId);
   const zoneData = staticManifest.zones[jlptLevel] as {
     monsters: string[];
     miniBosses?: string[];
@@ -177,36 +250,42 @@ function resolveStaticAdventureManifest(
 }
 
 export function resolveAdventureAssetManifest(
-  gender: CharacterGender,
+  heroOrGender: HeroId | CharacterGender,
   jlptLevel: JlptLevel,
   baseUrlOverride?: string,
 ): AdventureAssetManifest {
+  const heroId = normalizeManifestHeroId(heroOrGender);
   const baseUrl = getAssetBaseUrl(baseUrlOverride);
   // Bila memakai Cloudflare R2 atau folder public/ tidak menyertakan aset lokal (mis. di Vercel pasca-migrasi R2),
   // gunakan manifest statis hasil `bun run assets:manifest`.
   if (baseUrl) {
-    return resolveStaticAdventureManifest(gender, jlptLevel, baseUrl);
+    return resolveStaticAdventureManifest(heroId, jlptLevel, baseUrl);
   }
 
-  const prefix = gender === "male" ? "male" : "female";
-  const charDir = path.join(PUBLIC_ROOT, "character", gender);
-  const charFiles = readDeduplicatedImages(charDir, `/character/${gender}`);
-
-  if (charFiles.length === 0) {
-    return resolveStaticAdventureManifest(gender, jlptLevel, baseUrl);
-  }
+  const { dir, prefix } = HERO_SPRITE_FOLDERS[heroId];
+  const charDir = path.join(PUBLIC_ROOT, "character", dir);
+  const charFiles = readDeduplicatedImages(charDir, `/character/${dir}`);
 
   const portrait =
     charFiles.find((f) => f.baseName === prefix)?.publicPath ?? null;
 
-  const character: CharacterSpriteManifest = {
-    portrait,
-    idle: matchFrames(charFiles, new RegExp(`^${prefix}_idle\\d*$`)),
-    run: matchFrames(charFiles, new RegExp(`^${prefix}_run\\d*$`)),
-    attack: matchFrames(charFiles, new RegExp(`^${prefix}_att\\d*$`)),
-    hurt: matchFrames(charFiles, new RegExp(`^${prefix}_hurt\\d*$`)),
-    jump: matchFrames(charFiles, new RegExp(`^${prefix}_jump\\d*$`)),
-  };
+  // Jangan fallback ke sprite Kenji bila folder hero baru (fist/onmyouji) belum diisi;
+  // kembalikan array kosong agar AssetLoader memakai placeholder prosedural unik tanpa 404.
+  const character: CharacterSpriteManifest =
+    charFiles.length === 0
+      ? heroId === "kenji" || heroId === "yuki"
+        ? getStaticHeroSpriteData(heroId)
+        : EMPTY_CHARACTER_SPRITE_MANIFEST
+      : {
+          portrait,
+          idle: matchFrames(charFiles, new RegExp(`^${prefix}_idle\\d*$`)),
+          run: matchFrames(charFiles, new RegExp(`^${prefix}_run\\d*$`)),
+          attack: matchFrames(charFiles, new RegExp(`^${prefix}_att\\d*$`)),
+          hurt: matchFrames(charFiles, new RegExp(`^${prefix}_hurt\\d*$`)),
+          jump: matchFrames(charFiles, new RegExp(`^${prefix}_jump\\d*$`)),
+          skill: matchFrames(charFiles, new RegExp(`^${prefix}_skill\\d*$`)),
+          fx: matchFrames(charFiles, new RegExp(`^${prefix}_fx\\d*$`)),
+        };
 
   const levelSlug = jlptLevel.toLowerCase();
   const levelMonsterDir = path.join(PUBLIC_ROOT, "monsters", levelSlug);

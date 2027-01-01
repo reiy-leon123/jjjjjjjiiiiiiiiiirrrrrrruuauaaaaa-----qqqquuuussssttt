@@ -51,6 +51,7 @@ export interface DojoLessonDTO {
   orderIndex: number;
   status: LessonStatus;
   practiceCount: number;
+  bestStrokeScore: number;
   updatedAt: number | null;
 }
 
@@ -89,6 +90,7 @@ export async function getDojoLessonsForCharacter(
         lessonId: lessonProgress.lessonId,
         status: lessonProgress.status,
         practiceCount: lessonProgress.practiceCount,
+        bestStrokeScore: lessonProgress.bestStrokeScore,
         updatedAt: lessonProgress.updatedAt,
       })
       .from(lessonProgress)
@@ -148,6 +150,7 @@ export async function getDojoLessonsForCharacter(
       orderIndex: lesson.orderIndex,
       status,
       practiceCount: progress?.practiceCount ?? 0,
+      bestStrokeScore: progress?.bestStrokeScore ?? 0,
       updatedAt: progress?.updatedAt ?? null,
     };
   });
