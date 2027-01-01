@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   addDaysWib,
+  BULK_MASTERED_SENTINEL,
   buildStudyChartSeries,
   buildTodayQueue,
   calculateStudyGoalMetrics,
@@ -12,6 +13,7 @@ import {
   getStudyIntensityBadge,
   isLessonInStudyGoalScope,
   resolveActiveStreak,
+  resolveBulkLessonMasteryTransition,
   resolveLessonMasteryTransition,
 } from "./study-goal";
 
@@ -261,5 +263,83 @@ describe("study-goal pure helpers", () => {
     expect(series.cumulative30[29]?.actualMastered).toBe(20);
     expect(series.cumulative30[28]?.actualMastered).toBe(13);
     expect(series.cumulative30[27]?.actualMastered).toBe(6);
+  });
+
+  test("resolveBulkLessonMasteryTransition menjaga anti-farming dan pengurangan jujur hari sama", () => {
+    // Bulk-mark ke mastered -> sentinel "bulk" dan delta 0
+    const bulkMastered = resolveBulkLessonMasteryTransition({
+      prevStatus: "new",
+      prevFirstMasteredDateWib: null,
+      nextStatus: "mastered",
+      todayWib: "2027-01-01",
+      dailyTargetClaimedToday: false,
+    });
+    expect(bulkMastered).toEqual({
+      firstMasteredDateWib: BULK_MASTERED_SENTINEL,
+      newMasteredDelta: 0,
+    });
+
+    // Huruf hasil bulk tidak masuk sebagai selesai hari ini di buildTodayQueue
+    const queue = buildTodayQueue({
+      lessonsInScope: [
+        {
+          id: "l1",
+          symbol: "あ",
+          reading: "a",
+          meaning: "a",
+          category: "hiragana",
+          jlptLevel: "BASIC",
+          orderIndex: 1,
+        },
+        {
+          id: "l2",
+          symbol: "い",
+          reading: "i",
+          meaning: "i",
+          category: "hiragana",
+          jlptLevel: "BASIC",
+          orderIndex: 2,
+        },
+      ],
+      progressMap: new Map([
+        ["l1", { status: "mastered", firstMasteredDateWib: "bulk" }],
+      ]),
+      todayWib: "2027-01-01",
+      dailyTargetCount: 2,
+    });
+    expect(queue.map((q) => q.lessonId)).toEqual(["l2"]);
+
+    // Bulk-demote dari "bulk" lalu single-mark mastered -> tetap delta 0 (anti-farming)
+    const demotedBulk = resolveBulkLessonMasteryTransition({
+      prevStatus: "mastered",
+      prevFirstMasteredDateWib: "bulk",
+      nextStatus: "learning",
+      todayWib: "2027-01-01",
+      dailyTargetClaimedToday: false,
+    });
+    expect(demotedBulk).toEqual({
+      firstMasteredDateWib: "bulk",
+      newMasteredDelta: 0,
+    });
+    expect(
+      resolveLessonMasteryTransition({
+        prevStatus: "learning",
+        prevFirstMasteredDateWib: demotedBulk.firstMasteredDateWib,
+        nextStatus: "mastered",
+        todayWib: "2027-01-01",
+        dailyTargetClaimedToday: false,
+      }),
+    ).toEqual({ firstMasteredDateWib: "bulk", newMasteredDelta: 0 });
+
+    // Bulk-demote huruf yang baru mastered hari ini -> pengurangan jujur -1
+    expect(
+      resolveBulkLessonMasteryTransition({
+        prevStatus: "mastered",
+        prevFirstMasteredDateWib: "2027-01-01",
+        nextStatus: "new",
+        todayWib: "2027-01-01",
+        dailyTargetClaimedToday: false,
+      }),
+    ).toEqual({ firstMasteredDateWib: null, newMasteredDelta: -1 });
   });
 });

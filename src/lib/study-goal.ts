@@ -576,6 +576,49 @@ export function resolveLessonMasteryTransition(params: {
   };
 }
 
+export const BULK_MASTERED_SENTINEL = "bulk";
+
+export function resolveBulkLessonMasteryTransition(params: {
+  prevStatus: LessonStatus | null;
+  prevFirstMasteredDateWib: string | null;
+  nextStatus: LessonStatus;
+  todayWib: string;
+  dailyTargetClaimedToday: boolean;
+}): {
+  firstMasteredDateWib: string | null;
+  newMasteredDelta: number;
+} {
+  const prevStatus = params.prevStatus ?? "new";
+
+  if (params.nextStatus === "mastered") {
+    return {
+      firstMasteredDateWib:
+        params.prevFirstMasteredDateWib ?? BULK_MASTERED_SENTINEL,
+      newMasteredDelta: 0,
+    };
+  }
+
+  if (prevStatus === "mastered") {
+    if (params.prevFirstMasteredDateWib === params.todayWib) {
+      return {
+        firstMasteredDateWib: params.dailyTargetClaimedToday
+          ? params.todayWib
+          : null,
+        newMasteredDelta: -1,
+      };
+    }
+    return {
+      firstMasteredDateWib: params.prevFirstMasteredDateWib,
+      newMasteredDelta: 0,
+    };
+  }
+
+  return {
+    firstMasteredDateWib: params.prevFirstMasteredDateWib,
+    newMasteredDelta: 0,
+  };
+}
+
 export function evaluateDailyMissions(params: {
   log: DailyLogSnapshot;
   activeStreak: number;

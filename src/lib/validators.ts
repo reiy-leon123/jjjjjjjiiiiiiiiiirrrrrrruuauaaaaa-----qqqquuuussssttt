@@ -266,6 +266,16 @@ export const updateDojoProgressSchema = z
     message: "Harus menyertakan status atau latihan selesai.",
   });
 
+export const bulkDojoProgressSchema = z
+  .object({
+    lessonIds: z
+      .array(z.string().min(1).max(64))
+      .min(1, "Pilih minimal 1 huruf.")
+      .max(1200, "Maksimal 1.200 huruf per aksi."),
+    status: lessonStatusSchema,
+  })
+  .strict();
+
 export const dojoQuizCompleteSchema = z
   .object({
     results: z

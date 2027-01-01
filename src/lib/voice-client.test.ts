@@ -27,6 +27,9 @@ class FakeTrack {
   public readyState: "live" | "ended" = "live";
   public stoppedCount = 0;
   public readonly id: string;
+  public onended: (() => void) | null = null;
+  public onmute: (() => void) | null = null;
+  public onunmute: (() => void) | null = null;
 
   constructor(id = "track-1") {
     this.id = id;
@@ -35,6 +38,7 @@ class FakeTrack {
   stop(): void {
     this.readyState = "ended";
     this.stoppedCount += 1;
+    this.onended?.();
   }
 }
 
@@ -309,6 +313,7 @@ class FakeRTCPeerConnection {
 
 function createHarness(opts?: {
   pttReleaseGraceMs?: number;
+  micMuteInterruptGraceMs?: number;
   listeningDuckFailsafeMs?: number;
   iceDisconnectedGraceMs?: number;
   createAudioContext?: () => AudioContext | null;
@@ -356,6 +361,7 @@ function createHarness(opts?: {
     attachHiddenAudioElement:
       opts?.attachHiddenAudioElement ?? (() => () => {}),
     pttReleaseGraceMs: opts?.pttReleaseGraceMs ?? 40,
+    micMuteInterruptGraceMs: opts?.micMuteInterruptGraceMs ?? 40,
     listeningDuckFailsafeMs: opts?.listeningDuckFailsafeMs ?? 50,
     iceDisconnectedGraceMs: opts?.iceDisconnectedGraceMs ?? 30,
     speakingPollIntervalMs: 60_000,
@@ -929,8 +935,47 @@ describe("VoiceClient controller", () => {
     h.client.destroy();
   });
 
-  test("handleVisibilityState(true) membisukan mikrofon otomatis tanpa memutus sesi voice", async () => {
+  test("handleVisibilityState(true) menjaga Open Mic tetap aktif dan melepas Push-to-Talk", async () => {
     const h = createHarness();
+    h.client.join();
+    h.client.handleServerMessage({
+      type: "VOICE_JOINED",
+      iceServers: [],
+      canSpeak: true,
+      speakBlockedReason: null,
+      speakBlockedMessage: null,
+      participants: [],
+    });
+    await flushMicrotasks(6);
+
+    // Open Mic tetap aktif di latar belakang agar bisa mendengar dan menjawab
+    h.client.setMuted(false);
+    await flushMicrotasks(6);
+    expect(h.client.getSnapshot().muted).toBe(false);
+
+    h.client.handleVisibilityState(true);
+    expect(h.client.getSnapshot().status).toBe("connected");
+    expect(h.client.getSnapshot().muted).toBe(false);
+    expect(h.client.getSnapshot().notice).toBeNull();
+
+    h.client.handleVisibilityState(false);
+    expect(h.client.getSnapshot().status).toBe("connected");
+    expect(h.client.getSnapshot().muted).toBe(false);
+
+    // PTT dilepas saat keluar tab agar tombol tahan tidak nyangkut
+    h.client.setMuted(true);
+    await flushMicrotasks(4);
+    h.client.startPushToTalk();
+    await flushMicrotasks(6);
+    expect(h.client.getSnapshot().pttActive).toBe(true);
+    h.client.handleVisibilityState(true);
+    expect(h.client.getSnapshot().pttActive).toBe(false);
+    expect(h.client.getSnapshot().status).toBe("connected");
+    h.client.destroy();
+  });
+
+  test("interupsi OS membedakan onmute singkat (pulih otomatis), onmute lama (auto-mute), dan onended", async () => {
+    const h = createHarness({ micMuteInterruptGraceMs: 40 });
     h.client.join();
     h.client.handleServerMessage({
       type: "VOICE_JOINED",
@@ -946,16 +991,66 @@ describe("VoiceClient controller", () => {
     await flushMicrotasks(6);
     expect(h.client.getSnapshot().muted).toBe(false);
 
-    h.client.handleVisibilityState(true);
-    expect(h.client.getSnapshot().status).toBe("connected");
-    expect(h.client.getSnapshot().muted).toBe(true);
-    expect(h.client.getSnapshot().pttActive).toBe(false);
-    expect(h.client.getSnapshot().notice).toContain("keluar tab");
+    // 1. onmute singkat diikuti onunmute (rekam layar / ganti headset) -> pulih otomatis
+    const activeTrack = h.createdTracks[0];
+    expect(activeTrack).toBeDefined();
+    activeTrack?.onmute?.();
+    expect(h.client.getSnapshot().muted).toBe(false);
+    expect(h.client.getSnapshot().notice).toContain("dijeda sementara");
+    activeTrack?.onunmute?.();
+    expect(h.client.getSnapshot().muted).toBe(false);
+    expect(h.client.getSnapshot().notice).toBeNull();
 
-    // Kembali ke tab tidak membuka mikrofon otomatis demi privasi
-    h.client.handleVisibilityState(false);
+    // 2. onmute bertahan >= grace ms (telepon/WA/Discord) -> auto-mute rapi tanpa putus room
+    activeTrack?.onmute?.();
+    await new Promise((r) => setTimeout(r, 65));
     expect(h.client.getSnapshot().status).toBe("connected");
     expect(h.client.getSnapshot().muted).toBe(true);
+    expect(h.client.getSnapshot().publishing).toBe(false);
+    expect(h.client.getSnapshot().notice).toContain("aplikasi lain");
+
+    // 3. setMuted(false) menghapus notice lama; mute manual tidak memicu notice aplikasi lain
+    h.client.setMuted(false);
+    await flushMicrotasks(6);
+    expect(h.client.getSnapshot().muted).toBe(false);
+    expect(h.client.getSnapshot().notice).toBeNull();
+    h.client.setMuted(true);
+    await flushMicrotasks(4);
+    expect(h.client.getSnapshot().muted).toBe(true);
+    expect(h.client.getSnapshot().notice ?? "").not.toContain("aplikasi lain");
+
+    // 4. Interupsi onended langsung auto-mute dengan rapi
+    h.client.setMuted(false);
+    await flushMicrotasks(6);
+    const secondTrack = h.createdTracks[h.createdTracks.length - 1];
+    secondTrack?.onended?.();
+    expect(h.client.getSnapshot().status).toBe("connected");
+    expect(h.client.getSnapshot().muted).toBe(true);
+    expect(h.client.getSnapshot().notice).toContain("aplikasi lain");
+    h.client.destroy();
+  });
+
+  test("pagehide persisted=true mempertahankan sesi voice sedangkan persisted=false memutus penuh", async () => {
+    const h = createHarness();
+    const internal = h.client as unknown as {
+      handlePageHide: (event?: { persisted?: boolean }) => void;
+    };
+    h.client.join();
+    h.client.handleServerMessage({
+      type: "VOICE_JOINED",
+      iceServers: [],
+      canSpeak: true,
+      speakBlockedReason: null,
+      speakBlockedMessage: null,
+      participants: [],
+    });
+    await flushMicrotasks(6);
+
+    internal.handlePageHide({ persisted: true });
+    expect(h.client.getSnapshot().status).toBe("connected");
+
+    internal.handlePageHide({ persisted: false });
+    expect(h.client.getSnapshot().status).toBe("idle");
     h.client.destroy();
   });
 });

@@ -129,19 +129,22 @@ export function GoalSetupWizardModal({
     }
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
-    setSaving(true);
+    onSkipOrClose();
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 3000);
     try {
       await fetch("/api/character", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ onboardingGoalDone: true }),
+        signal: controller.signal,
       });
     } catch {
-      // Tetap tutup modal wizard agar pengguna dapat langsung menjelajahi Hub
+      // Tetap tutup modal wizard secara optimistis agar pengguna tidak terjebak jaringan lambat
     } finally {
+      window.clearTimeout(timeoutId);
       isSubmittingRef.current = false;
-      setSaving(false);
-      onSkipOrClose();
     }
   }
 

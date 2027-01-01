@@ -2,7 +2,9 @@
 
 import {
   BookOpen,
+  Check,
   CheckCircle2,
+  CheckSquare,
   Clock,
   Headphones,
   PenTool,
@@ -10,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MissionToastBanner } from "@/components/goals/MissionToastBanner";
+import { Modal } from "@/components/ui/Modal";
 import { KANJI_THEMES, type KanjiThemeId } from "@/db/lessons/kanji-themes";
 import {
   JLPT_LEVELS,
@@ -98,6 +101,14 @@ export function DojoClient({
   const [isSaving, setIsSaving] = useState(false);
   const [modalFeedback, setModalFeedback] = useState<{
     type: "error" | "success";
+    message: string;
+  } | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkConfirmStatus, setBulkConfirmStatus] =
+    useState<LessonStatus | null>(null);
+  const [bulkFeedback, setBulkFeedback] = useState<{
+    type: "success" | "error";
     message: string;
   } | null>(null);
 
@@ -350,6 +361,89 @@ export function DojoClient({
     });
   }
 
+  async function applyBulkStatus(targetStatus: LessonStatus) {
+    if (isSubmittingRef.current || selectedIds.size === 0) return;
+    isSubmittingRef.current = true;
+    setIsSaving(true);
+    setBulkFeedback(null);
+    const idsToUpdate = [...selectedIds];
+
+    try {
+      const res = await fetch("/api/dojo/progress/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lessonIds: idsToUpdate,
+          status: targetStatus,
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        updatedIds?: string[];
+        status?: LessonStatus;
+        updatedAt?: number;
+        error?: { message?: string };
+      } | null;
+
+      if (!res.ok || !json?.updatedIds || !json.status) {
+        setBulkFeedback({
+          type: "error",
+          message:
+            json?.error?.message ?? "Gagal memperbarui status huruf massal.",
+        });
+        return;
+      }
+
+      const updatedSet = new Set(json.updatedIds);
+      const nextStatus = json.status;
+      const nextUpdatedAt = json.updatedAt ?? Date.now();
+      setLessons((prev) => {
+        const next = prev.map((item) =>
+          updatedSet.has(item.id)
+            ? { ...item, status: nextStatus, updatedAt: nextUpdatedAt }
+            : item,
+        );
+        setSummary(recomputeSummary(next));
+        return next;
+      });
+      audioEngine.playSfx("correct");
+      setBulkFeedback({
+        type: "success",
+        message: `${json.updatedIds.length} huruf berhasil ditandai "${CARD_STATUS_STYLES[nextStatus].label}".`,
+      });
+      setSelectedIds(new Set());
+      setBulkConfirmStatus(null);
+    } catch {
+      setBulkFeedback({
+        type: "error",
+        message: "Koneksi terputus saat memperbarui status massal.",
+      });
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSaving(false);
+    }
+  }
+
+  function handleBulkActionClick(targetStatus: LessonStatus) {
+    if (selectedIds.size === 0 || isSaving) return;
+    if (selectedIds.size > 50) {
+      setBulkConfirmStatus(targetStatus);
+      return;
+    }
+    void applyBulkStatus(targetStatus);
+  }
+
+  function toggleCardSelection(lessonId: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(lessonId)) {
+        next.delete(lessonId);
+      } else {
+        next.add(lessonId);
+      }
+      return next;
+    });
+  }
+
   function handleNavigate(direction: "prev" | "next") {
     if (selectedIndex === -1) return;
     const nextIdx =
@@ -426,6 +520,9 @@ export function DojoClient({
           type="button"
           onClick={() => {
             setSelectedLessonId(null);
+            setSelectionMode(false);
+            setSelectedIds(new Set());
+            setBulkConfirmStatus(null);
             setDojoMode("quiz");
           }}
           className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold transition ${
@@ -586,8 +683,127 @@ export function DojoClient({
                   ))}
                 </select>
               ) : null}
+
+              <button
+                type="button"
+                aria-pressed={selectionMode}
+                onClick={() => {
+                  setSelectionMode((prev) => {
+                    if (prev) {
+                      setSelectedIds(new Set());
+                      setBulkConfirmStatus(null);
+                    }
+                    return !prev;
+                  });
+                  setSelectedLessonId(null);
+                  setBulkFeedback(null);
+                }}
+                className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  selectionMode
+                    ? "border-gold-400 bg-gold-500/20 text-gold-200"
+                    : "border-slate-700/80 bg-night-950 text-slate-200 hover:border-gold-400/60 hover:text-gold-300"
+                }`}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                <span>{selectionMode ? "Selesai Pilih" : "Pilih"}</span>
+              </button>
             </div>
           </div>
+
+          {/* Toolbar Pilih Cepat (Mode Pilih) */}
+          {selectionMode ? (
+            <div className="mt-4 space-y-2.5 rounded-2xl border border-gold-400/40 bg-gold-500/10 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-gold-200">
+                  Mode Pilih Aktif · {selectedIds.size} dari{" "}
+                  {visibleLessons.length} huruf dipilih
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={visibleLessons.length === 0}
+                    onClick={() =>
+                      setSelectedIds(new Set(visibleLessons.map((l) => l.id)))
+                    }
+                    className="rounded-lg border border-gold-400/50 bg-night-950/90 px-2.5 py-1 text-[11px] font-bold text-gold-200 transition hover:bg-gold-500/20 disabled:opacity-40"
+                  >
+                    Pilih Semua ({visibleLessons.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedIds(
+                        new Set(
+                          visibleLessons
+                            .filter((l) => l.status !== "mastered")
+                            .map((l) => l.id),
+                        ),
+                      )
+                    }
+                    className="rounded-lg border border-amber-500/45 bg-night-950/90 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/20"
+                  >
+                    Belum Hafal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedIds(
+                        new Set(
+                          visibleLessons
+                            .filter((l) => l.status === "new")
+                            .map((l) => l.id),
+                        ),
+                      )
+                    }
+                    className="rounded-lg border border-slate-700 bg-night-950/90 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition hover:border-slate-500"
+                  >
+                    Baru
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedIds(
+                        new Set(
+                          visibleLessons
+                            .filter((l) => l.status === "mastered")
+                            .map((l) => l.id),
+                        ),
+                      )
+                    }
+                    className="rounded-lg border border-emerald-500/45 bg-night-950/90 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+                  >
+                    Hafal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedIds.size === 0}
+                    onClick={() => setSelectedIds(new Set())}
+                    className="rounded-lg border border-slate-700 bg-night-950/90 px-2.5 py-1 text-[11px] font-semibold text-slate-400 transition hover:text-slate-100 disabled:opacity-40"
+                  >
+                    Batal Pilih
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-amber-100/80">
+                Klik kartu untuk mencentang/batal centang. Tandai Hafal massal
+                langsung memperbarui progres &amp; antrean belajar tanpa
+                koin/streak harian.
+              </p>
+            </div>
+          ) : null}
+
+          {bulkFeedback ? (
+            <div
+              role={bulkFeedback.type === "error" ? "alert" : "status"}
+              className={`mt-3 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+                bulkFeedback.type === "success"
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                  : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+              }`}
+            >
+              {bulkFeedback.message}
+            </div>
+          ) : null}
 
           {/* Grid Kartu */}
           {visibleLessons.length === 0 ? (
@@ -599,22 +815,49 @@ export function DojoClient({
               <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {renderedLessons.map((lesson) => {
                   const style = CARD_STATUS_STYLES[lesson.status];
+                  const isSelected =
+                    selectionMode && selectedIds.has(lesson.id);
                   return (
                     <button
                       key={lesson.id}
                       type="button"
+                      aria-pressed={selectionMode ? isSelected : undefined}
                       onClick={() => {
+                        if (selectionMode) {
+                          toggleCardSelection(lesson.id);
+                          return;
+                        }
                         setModalFeedback(null);
                         setSelectedLessonId(lesson.id);
                       }}
-                      className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${style.card}`}
+                      className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 ${style.card} ${
+                        isSelected
+                          ? "border-gold-400 ring-2 ring-gold-400/70"
+                          : ""
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${style.badge}`}
-                        >
-                          {style.label}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {selectionMode ? (
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                isSelected
+                                  ? "border-gold-400 bg-gold-500 text-night-950"
+                                  : "border-slate-600 bg-night-950/90"
+                              }`}
+                            >
+                              {isSelected ? (
+                                <Check className="h-3 w-3 stroke-[3]" />
+                              ) : null}
+                            </span>
+                          ) : null}
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${style.badge}`}
+                          >
+                            {style.label}
+                          </span>
+                        </div>
                         <span className="text-[10px] font-semibold text-slate-500">
                           {lesson.jlptLevel}
                         </span>
@@ -661,8 +904,89 @@ export function DojoClient({
                   </button>
                 </div>
               ) : null}
+              {selectionMode ? (
+                <div className="sticky bottom-4 z-30 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold-400/50 bg-night-900/95 p-3.5 shadow-2xl shadow-black/70 backdrop-blur-sm">
+                  <span className="text-xs font-bold text-gold-200">
+                    {selectedIds.size} huruf dipilih
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={selectedIds.size === 0 || isSaving}
+                      onClick={() => handleBulkActionClick("new")}
+                      className="rounded-xl border border-slate-700 bg-night-950 px-3 py-1.5 text-xs font-bold text-slate-200 transition hover:border-slate-500 disabled:opacity-40"
+                    >
+                      Belum Dipelajari (Baru)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedIds.size === 0 || isSaving}
+                      onClick={() => handleBulkActionClick("learning")}
+                      className="rounded-xl border border-amber-500/45 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-40"
+                    >
+                      Sedang Dipelajari
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedIds.size === 0 || isSaving}
+                      onClick={() => handleBulkActionClick("mastered")}
+                      className="rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-400 px-3.5 py-1.5 text-xs font-bold text-night-950 transition hover:from-emerald-400 hover:to-emerald-300 disabled:opacity-40"
+                    >
+                      {isSaving ? "Menyimpan..." : "Sudah Hafal"}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
             </>
           )}
+
+          <Modal
+            open={bulkConfirmStatus !== null}
+            onClose={() => {
+              if (!isSaving) setBulkConfirmStatus(null);
+            }}
+            title="Konfirmasi Ubah Status Massal"
+            description={
+              bulkConfirmStatus
+                ? `Tandai ${selectedIds.size} huruf sebagai "${CARD_STATUS_STYLES[bulkConfirmStatus].label}"?`
+                : undefined
+            }
+            dismissible={!isSaving}
+            maxWidthClass="max-w-md"
+          >
+            <div className="space-y-4">
+              <p className="text-xs leading-relaxed text-slate-300">
+                Perubahan massal akan langsung memperbarui persentase progres,
+                sisa huruf, dan Antrean Huruf Hari Ini. Menandai Hafal secara
+                massal tidak menambah Target Hari Ini, Daily Streak, ataupun
+                bonus koin misi harian.
+              </p>
+              <div className="flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => setBulkConfirmStatus(null)}
+                  className="rounded-xl border border-slate-700 bg-night-950 px-4 py-2 text-xs font-semibold text-slate-300 transition hover:border-slate-500 disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isSaving || !bulkConfirmStatus}
+                  onClick={() => {
+                    if (bulkConfirmStatus) {
+                      void applyBulkStatus(bulkConfirmStatus);
+                    }
+                  }}
+                  className="rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-400 px-4 py-2 text-xs font-bold text-night-950 transition hover:from-emerald-400 hover:to-emerald-300 disabled:opacity-50"
+                >
+                  {isSaving
+                    ? "Menyimpan..."
+                    : `Ya, Tandai ${selectedIds.size} Huruf`}
+                </button>
+              </div>
+            </div>
+          </Modal>
 
           <LessonDetailModal
             lesson={selectedLesson}

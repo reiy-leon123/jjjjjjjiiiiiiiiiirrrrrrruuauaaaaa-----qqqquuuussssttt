@@ -142,6 +142,7 @@ export interface VoiceClientOptions {
     muted?: boolean,
   ) => () => void;
   pttReleaseGraceMs?: number;
+  micMuteInterruptGraceMs?: number;
   listeningDuckFailsafeMs?: number;
   iceDisconnectedGraceMs?: number;
   speakingPollIntervalMs?: number;
@@ -150,6 +151,8 @@ export interface VoiceClientOptions {
 }
 
 export const MAX_VOICE_BITRATE_BPS = 24_000;
+export const MIC_MUTE_INTERRUPT_GRACE_MS = 10_000;
+const MIC_TEMP_PAUSED_NOTICE = "Mikrofon dijeda sementara oleh perangkat...";
 export const VOICE_PEER_VOLUME_MIN = 0;
 export const VOICE_PEER_VOLUME_MAX = 150;
 export const VOICE_PEER_VOLUME_DEFAULT = 100;
@@ -452,6 +455,7 @@ export class VoiceClient {
     muted?: boolean,
   ) => () => void;
   private readonly pttReleaseGraceMs: number;
+  private readonly micMuteInterruptGraceMs: number;
   private readonly listeningDuckFailsafeMs: number;
   private readonly iceDisconnectedGraceMs: number;
   private readonly speakingPollIntervalMs: number;
@@ -517,6 +521,7 @@ export class VoiceClient {
   private readonly analyserBuffer = new Uint8Array(ANALYSER_FFT_SIZE);
 
   private pttReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private micMuteInterruptTimer: ReturnType<typeof setTimeout> | null = null;
   private pullRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private speakingTimer: ReturnType<typeof setInterval> | null = null;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
@@ -527,7 +532,12 @@ export class VoiceClient {
   private pageUnloadBound = false;
   private destroyed = false;
 
-  private readonly handlePageHide = () => {
+  private readonly handlePageHide = (event?: PageTransitionEvent) => {
+    if (event?.persisted) return;
+    this.leave();
+  };
+
+  private readonly handleBeforeUnload = () => {
     this.leave();
   };
 
@@ -536,9 +546,92 @@ export class VoiceClient {
     this.handleVisibilityState(document.hidden);
   };
 
+  private syncMediaSession(active: boolean): void {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) {
+      return;
+    }
+    try {
+      navigator.mediaSession.playbackState = active ? "playing" : "none";
+      if (active && typeof MediaMetadata === "function") {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: "Live Voice Aktif",
+          artist: "Aruji Quest",
+        });
+      } else if (!active) {
+        navigator.mediaSession.metadata = null;
+      }
+    } catch {
+      // Abaikan bila browser membatasi akses MediaSession API pada konteks ini
+    }
+  }
+
+  private clearMicMuteInterruptTimer(): void {
+    if (this.micMuteInterruptTimer !== null) {
+      clearTimeout(this.micMuteInterruptTimer);
+      this.micMuteInterruptTimer = null;
+    }
+  }
+
+  private bindLocalTrackInterruptionHandlers(track: MediaStreamTrack): void {
+    const handleHardInterruption = () => {
+      if (this.destroyed || this.localTrack !== track) return;
+      if (
+        this.snapshot.muted &&
+        !this.snapshot.pttActive &&
+        !this.snapshot.publishing
+      ) {
+        return;
+      }
+      this.clearPttReleaseTimer();
+      this.clearMicMuteInterruptTimer();
+      this.stopLocalPublishing(true);
+      this.updateSnapshot({
+        muted: true,
+        pttActive: false,
+        notice:
+          "Mikrofon dialihkan ke aplikasi lain. Nyalakan ulang mic jika ingin bicara.",
+      });
+    };
+    track.onended = handleHardInterruption;
+    track.onmute = () => {
+      if (this.destroyed || this.localTrack !== track) return;
+      if (
+        this.snapshot.muted &&
+        !this.snapshot.pttActive &&
+        !this.snapshot.publishing
+      ) {
+        return;
+      }
+      this.clearMicMuteInterruptTimer();
+      this.updateSnapshot({ notice: MIC_TEMP_PAUSED_NOTICE });
+      this.micMuteInterruptTimer = setTimeout(() => {
+        this.micMuteInterruptTimer = null;
+        if (this.destroyed || this.localTrack !== track) return;
+        handleHardInterruption();
+      }, this.micMuteInterruptGraceMs);
+    };
+    track.onunmute = () => {
+      if (this.destroyed || this.localTrack !== track) return;
+      this.clearMicMuteInterruptTimer();
+      if (this.snapshot.notice === MIC_TEMP_PAUSED_NOTICE) {
+        this.updateSnapshot({ notice: null });
+      }
+    };
+  }
+
+  private unbindLocalTrackInterruptionHandlers(
+    track: MediaStreamTrack | null,
+  ): void {
+    this.clearMicMuteInterruptTimer();
+    if (!track) return;
+    track.onended = null;
+    track.onmute = null;
+    track.onunmute = null;
+  }
+
   /**
-   * Menghentikan polling analyser/stats & membisukan mikrofon otomatis saat keluar tab
-   * (demi privasi & baterai HP), tanpa langsung memutus koneksi room WebSocket.
+   * Menjaga Live Voice (Open Mic & suara teman) tetap aktif saat pindah tab/aplikasi.
+   * Hanya menghentikan polling visual (hemat baterai) dan melepas Push-to-Talk agar tidak nyangkut.
    */
   public handleVisibilityState(hidden: boolean): void {
     if (this.destroyed) return;
@@ -551,24 +644,25 @@ export class VoiceClient {
         clearInterval(this.statsTimer);
         this.statsTimer = null;
       }
-      if (
-        !this.snapshot.muted ||
-        this.snapshot.pttActive ||
-        this.snapshot.publishing
-      ) {
+      if (this.snapshot.pttActive) {
         this.clearPttReleaseTimer();
-        this.updateSnapshot({
-          muted: true,
-          pttActive: false,
-          notice: "Mikrofon dibisukan otomatis saat keluar tab.",
-        });
-        this.stopLocalPublishing(true);
+        this.updateSnapshot({ pttActive: false });
+        if (this.snapshot.muted) {
+          this.stopLocalPublishing(true);
+        }
+      }
+      if (this.isConnectedLike()) {
+        this.ensureAudioContext();
       }
       return;
     }
 
     if (this.isConnectedLike()) {
+      this.ensureAudioContext();
       this.startPollingLoops();
+      if (this.pc?.iceConnectionState === "failed") {
+        this.scheduleIsolatedReconnect();
+      }
     }
   }
 
@@ -584,6 +678,8 @@ export class VoiceClient {
     this.attachHiddenAudioElementFn =
       options.attachHiddenAudioElement ?? defaultAttachHiddenAudioElement;
     this.pttReleaseGraceMs = options.pttReleaseGraceMs ?? PTT_RELEASE_GRACE_MS;
+    this.micMuteInterruptGraceMs =
+      options.micMuteInterruptGraceMs ?? MIC_MUTE_INTERRUPT_GRACE_MS;
     this.listeningDuckFailsafeMs =
       options.listeningDuckFailsafeMs ?? LISTENING_DUCK_FAILSAFE_MS;
     this.iceDisconnectedGraceMs =
@@ -650,6 +746,19 @@ export class VoiceClient {
       const created = this.createAudioContextFn();
       if (!created) return null;
       this.audioCtx = created;
+      created.onstatechange = () => {
+        if (
+          !this.destroyed &&
+          this.isConnectedLike() &&
+          !this.snapshot.deafened &&
+          this.audioCtx?.state === "suspended" &&
+          typeof this.audioCtx.resume === "function"
+        ) {
+          void this.audioCtx.resume().catch(() => {
+            // AudioContext akan dipulihkan ulang saat pengguna kembali ke tab
+          });
+        }
+      };
       if (typeof created.createGain === "function") {
         const master = created.createGain();
         master.connect(created.destination);
@@ -731,7 +840,7 @@ export class VoiceClient {
     if (this.pageUnloadBound || typeof window === "undefined") return;
     this.pageUnloadBound = true;
     window.addEventListener("pagehide", this.handlePageHide);
-    window.addEventListener("beforeunload", this.handlePageHide);
+    window.addEventListener("beforeunload", this.handleBeforeUnload);
     if (typeof document !== "undefined") {
       document.addEventListener(
         "visibilitychange",
@@ -744,7 +853,7 @@ export class VoiceClient {
     if (!this.pageUnloadBound || typeof window === "undefined") return;
     this.pageUnloadBound = false;
     window.removeEventListener("pagehide", this.handlePageHide);
-    window.removeEventListener("beforeunload", this.handlePageHide);
+    window.removeEventListener("beforeunload", this.handleBeforeUnload);
     if (typeof document !== "undefined") {
       document.removeEventListener(
         "visibilitychange",
@@ -758,6 +867,7 @@ export class VoiceClient {
       clearTimeout(this.pttReleaseTimer);
       this.pttReleaseTimer = null;
     }
+    this.clearMicMuteInterruptTimer();
     if (this.speakingTimer !== null) {
       clearInterval(this.speakingTimer);
       this.speakingTimer = null;
@@ -892,6 +1002,7 @@ export class VoiceClient {
     this.clearPttReleaseTimer();
     this.updateSnapshot({
       muted: false,
+      notice: null,
       error: null,
       errorCode: null,
       forcedMuteReason: null,
@@ -913,6 +1024,7 @@ export class VoiceClient {
     this.clearPttReleaseTimer();
     this.updateSnapshot({
       pttActive: true,
+      notice: null,
       error: null,
       errorCode: null,
       forcedMuteReason: null,
@@ -1030,6 +1142,7 @@ export class VoiceClient {
       const ctx = this.audioCtx;
       this.audioCtx = null;
       this.masterVoiceGain = null;
+      ctx.onstatechange = null;
       if (typeof ctx.close === "function") {
         void ctx.close().catch(() => {
           // Penutupan AudioContext bisa melempar galat bila sudah closed
@@ -1130,6 +1243,7 @@ export class VoiceClient {
     this.audioDucking.setVoiceDucking(!this.snapshot.deafened);
     this.bindPageUnload();
     this.startPollingLoops();
+    this.syncMediaSession(true);
 
     this.updateSnapshot({
       status: "connected",
@@ -1233,6 +1347,7 @@ export class VoiceClient {
 
         this.localStream = stream;
         this.localTrack = track;
+        this.bindLocalTrackInterruptionHandlers(track);
         this.attachLocalAnalyser(stream);
         this.publishInFlight = false;
         this.enqueueLocalPublishOffer();
@@ -1610,6 +1725,8 @@ export class VoiceClient {
     }
 
     this.disposeLocalAnalyser();
+    // Lepaskan listener interupsi sebelum stop() disengaja agar mute manual tidak memicu notice aplikasi lain
+    this.unbindLocalTrackInterruptionHandlers(this.localTrack);
     if (this.localStream) {
       this.stopStreamTracks(this.localStream);
       this.localStream = null;
@@ -1896,6 +2013,7 @@ export class VoiceClient {
         }
       }
       if (this.snapshot.reconnectAttempt > 0) {
+        this.syncMediaSession(true);
         this.updateSnapshot({ reconnectAttempt: 0, status: "connected" });
       }
       return;
@@ -2151,6 +2269,7 @@ export class VoiceClient {
     this.clearTimerHandles();
     this.teardownPeerResourcesOnly();
     this.unbindPageUnload();
+    this.syncMediaSession(false);
 
     if (this.unsubscribeSpeechFeedback) {
       this.unsubscribeSpeechFeedback();

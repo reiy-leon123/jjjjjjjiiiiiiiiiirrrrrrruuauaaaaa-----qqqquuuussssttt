@@ -111,6 +111,11 @@ export const RATE_LIMIT_POLICIES = {
     limit: 30,
     windowMs: 60 * 1000,
   },
+  dojoBulkProgress: {
+    scope: "dojo:progress-bulk",
+    limit: 20,
+    windowMs: 60 * 1000,
+  },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 /**
